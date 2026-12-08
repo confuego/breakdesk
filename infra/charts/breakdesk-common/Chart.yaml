@@ -1,0 +1,5 @@
+apiVersion: v2
+name: breakdesk-common
+description: Shared templates for BreakDesk service charts (deployment, service, network policy, probes).
+type: library
+version: 0.1.0

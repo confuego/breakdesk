@@ -1,0 +1,6 @@
+apiVersion: v2
+name: breakdesk
+description: Installs all of BreakDesk. Services are added as subcharts as they are built.
+type: application
+version: 0.1.0
+appVersion: '0.1.0'

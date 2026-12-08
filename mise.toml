@@ -1,0 +1,44 @@
+# Everything needed to work on BreakDesk. Run `mise install` in this folder: it installs the
+# tools below, then (postinstall hook) the JavaScript and Python dependencies.
+# Docker and the NVIDIA driver are system packages, not managed here.
+
+[tools]
+node = "26.14.0" # current LTS
+pnpm = "12.26.0"
+python = "3.12.16"
+uv = "0.13.13" # Python's package and environment manager (like pnpm + nvm for Python)
+kubectl = "1.37.3"
+helm = "4.3.2"
+minikube = "1.39.0"
+ctlptl = "0.9.6" # Tilt's tool for declaring local clusters (see infra/local/cluster.yaml)
+kind = "0.33.0" # temporary clusters, matches CI
+tilt = "0.38.0"
+gh = "2.106.1" # GitHub CLI
+kubeconform = "0.8.0" # validates rendered Helm charts
+yq = "4.54.3" # reads YAML in scripts (Tiltfile, CI)
+"github:sbdchd/squawk" = "2.75.0" # lints Postgres migrations (.squawk.toml)
+jq = "1.8.1" # reads and writes JSON in scripts (Tiltfile, restore test)
+
+[settings]
+lockfile = true # writes mise.lock with checksums, so every machine gets identical binaries
+
+[hooks]
+postinstall = { task = "deps" }
+
+[tasks.deps]
+description = "Install JavaScript and Python dependencies"
+run = ["pnpm install", "uv sync --directory python"]
+
+[tasks.up]
+description = "Create the local Kubernetes cluster if needed, then start Tilt"
+run = ["ctlptl apply -f infra/local/cluster.yaml", "tilt up"]
+# Give Tilt the terminal directly, so its screen works and Ctrl+C reaches it.
+interactive = true
+
+[tasks."backup:test-restore"]
+description = "Prove a bad migration can be undone: back up, break a table, restore to just before (needs `mise run up`)"
+run = "infra/local/test-restore.sh"
+
+[tasks.down]
+description = "Stop Tilt's resources and delete the local cluster"
+run = ["tilt down", "ctlptl delete -f infra/local/cluster.yaml"]

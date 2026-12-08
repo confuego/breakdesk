@@ -1,0 +1,41 @@
+# Re-checks that Testcontainers is dependable on GitHub's runners: runs the business tests many times,
+# each with a fresh Postgres container, and fails unless every run passes and every container starts
+# in under 10 seconds. Started by hand. Background and results: docs/adr/0001-testcontainers-for-test-databases.md
+name: Testcontainers trial
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many times to run the tests
+        default: '50'
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    name: Run the business tests repeatedly and time container start-up
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools and dependencies (mise, pnpm, uv)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with: { install_args: 'node pnpm uv python yq' }
+
+      - name: Pull the Postgres image once, so the trial times container start-up and not the download
+        run: docker pull "$(yq '.postgres.image' infra/charts/breakdesk/values.yaml)"
+
+      - name: Run the trial
+        shell: bash # explicit bash adds pipefail, so a failed trial isn't hidden by tee
+        env:
+          RUNS: ${{ inputs.runs }}
+        run: pnpm --filter @breakdesk/acceptance-tests trial "$RUNS" | tee trial.log
+
+      - name: Save the trial log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: testcontainers-trial, path: trial.log }

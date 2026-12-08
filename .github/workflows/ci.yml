@@ -1,0 +1,108 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write # to post the PR report comment
+
+# One run per PR: a new commit cancels the run for the previous one, so the PR report only ever shows the
+# latest commit. Runs on main are never cancelled.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Lint, type-check and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+
+      - name: Install pinned tools and dependencies (mise, pnpm, uv)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        # Only the tools CI needs. mise.toml's postinstall hook then runs pnpm install and uv sync.
+        with: { install_args: 'node pnpm uv python gh github:sbdchd/squawk' }
+
+      - name: Check formatting (oxfmt for TypeScript, ruff for Python)
+        run: pnpm format:check
+
+      - name: Lint (oxlint, type-aware)
+        run: pnpm nx run-many -t lint
+
+      - name: Check each package declares exactly the dependencies it imports (knip)
+        run: pnpm exec knip
+
+      - name: Type-check (TypeScript 7)
+        run: pnpm nx run-many -t typecheck
+
+      - name: Run business tests against real Postgres, and fail under 80% coverage
+        run: pnpm nx run-many -t test
+
+      # Migrations are forward-only: docs/adr/0002-forward-only-migrations.md. The checkout is GitHub's merge
+      # of the PR into main, so its first parent (HEAD^1) is main: the code running in production.
+      - name: Check migrations on main are unchanged, and new ones sort after them and pass Squawk
+        if: github.event_name == 'pull_request'
+        run: node .github/scripts/check-migrations.mjs HEAD^1
+
+      - name: Run main's business tests against this PR's schema, so rolling back the app stays safe
+        if: github.event_name == 'pull_request'
+        # Main's code and scenarios, on this PR's database: its migrations (which only add, never edit) and
+        # its chart values (the Postgres image and the roles that migrations grant to).
+        run: |
+          git worktree add --detach ../previous HEAD^1
+          for dir in packages/*-data/src/migrations; do
+            mkdir -p "../previous/$dir" && cp -r "$dir/." "../previous/$dir/"
+          done
+          cp infra/charts/breakdesk/values.yaml ../previous/infra/charts/breakdesk/values.yaml
+          cd ../previous
+          pnpm install --frozen-lockfile
+          pnpm nx run @breakdesk/acceptance-tests:test --skip-nx-cache
+
+      # The PR report: a coverage table and what Nx Release would publish if this PR were merged now.
+      # It runs even when the tests fail, so the comment always describes the latest commit.
+      - name: Simulate the squash merge, so the release preview reads the PR title as the commit message
+        if: always() && github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        # The checkout is GitHub's merge of the PR into main: its first parent is main.
+        run: |
+          git reset --soft HEAD^1
+          git -c user.name="$PR_AUTHOR" -c user.email="$PR_AUTHOR@users.noreply.github.com" \
+            commit --quiet --no-verify --message "$PR_TITLE"
+
+      - name: Write the PR report (coverage table and release preview)
+        if: always() && github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/pr-report.mjs pr-report.md
+
+      - name: Post the PR report, replacing the previous one
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR_NUMBER" --edit-last --create-if-none --body-file pr-report.md
+
+      - name: Rehearse the release for real on the simulated merge (commits and tags locally, pushes nothing)
+        if: github.event_name == 'pull_request'
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        # The job's token is read-only and nothing here pushes, so the commit and tags die with the runner.
+        # A second run must find nothing left to release, or versions would bump twice.
+        run: |
+          node .github/scripts/release.mjs
+          git log -1 --format='Release commit: %s'
+          git tag --points-at HEAD
+          node .github/scripts/release.mjs --dry-run | tee second-run.txt
+          grep -qx 'Nothing to release.' second-run.txt

@@ -1,0 +1,57 @@
+# Postgres via the CloudNativePG operator (installed separately, see Tiltfile).
+# The ImageCatalog lets us run the pinned pgvector image: its tag starts with the
+# pgvector version, so CloudNativePG can't detect the Postgres major from it.
+apiVersion: postgresql.cnpg.io/v1
+kind: ImageCatalog
+metadata:
+  name: {{ .Release.Name }}-pg
+spec:
+  images:
+    - major: {{ .Values.postgres.major }}
+      image: {{ .Values.postgres.image }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .Release.Name }}-pg
+spec:
+  instances: {{ .Values.postgres.instances }}
+  imageCatalogRef:
+    apiGroup: postgresql.cnpg.io
+    kind: ImageCatalog
+    name: {{ .Release.Name }}-pg
+    major: {{ .Values.postgres.major }}
+  # The official postgres image (base of pgvector/pgvector) runs as uid/gid 999, not CloudNativePG's 26.
+  postgresUID: 999
+  postgresGID: 999
+  storage:
+    size: {{ .Values.postgres.storage }}
+  {{- if .Values.postgres.backup.enabled }}
+  # Archive every WAL file to the object store as soon as it's complete (see backup.yaml).
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ .Release.Name }}-pg-backups
+  {{- end }}
+  enableSuperuserAccess: false
+  managed:
+    roles:
+      {{- range .Values.postgres.roles }}
+      - name: {{ .name }}
+        ensure: present
+        login: true
+        inRoles: {{ toJson (.inRoles | default list) }}
+        passwordSecret:
+          name: {{ $.Release.Name }}-pg-{{ .name | replace "_" "-" }}
+      {{- end }}
+  bootstrap:
+    initdb:
+      database: {{ .Values.postgres.database }}
+      owner: {{ .Values.postgres.owner }}
+      encoding: UTF8
+      localeProvider: {{ .Values.postgres.localeProvider }}
+      builtinLocale: {{ .Values.postgres.builtinLocale }}
+      # Runs once, as superuser, in the app database. The app user can't create extensions.
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS vector

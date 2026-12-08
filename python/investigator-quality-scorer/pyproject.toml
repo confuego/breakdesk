@@ -1,0 +1,14 @@
+[project]
+name = "investigator-quality-scorer"
+version = "0.0.0"
+description = "Scores the AI investigator on support cases with known answers: right cause found, real evidence cited (week 5)."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.9"]
+build-backend = "uv_build"
+
+# Shared ruff rules live in the workspace root; this table also tells Nx to add lint and format targets.
+[tool.ruff]
+extend = "../pyproject.toml"

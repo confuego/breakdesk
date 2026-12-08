@@ -1,0 +1,19 @@
+---
+name: verify
+description: Run the affected BreakDesk test suites and check every acceptance check has a passing scenario. Use when the user types /verify, or before saying a change is done or opening a PR.
+---
+
+# /verify
+
+Acceptance checks come from the `.feature` files changed on this branch (`git diff --name-only main...HEAD -- features/`,
+plus uncommitted ones) and, if a PR exists, its description's checklist (`gh pr view --json body`).
+
+1. **Run affected suites:** `pnpm nx affected -t lint test` (falls back to `pnpm test` if there is no base yet). Report pass/fail per project, with failing scenario names and the first assertion message.
+2. **Match checks to scenarios.** List:
+   - PR checklist items with **no scenario**
+   - scenarios whose steps have **no step definition** (QuickPickle reports these as undefined)
+   - `@ui` scenarios that ran only at API level
+3. **Report** as a short table: check, scenario, result. Then one line: "Verified" only if every check has a passing scenario and all affected suites pass. Otherwise "Not verified" plus the list of gaps.
+4. **Don't fix anything in this skill.** Offer to fill the gaps; the user decides.
+
+Never count a check as covered by a test that is skipped, `.todo`, or passes only on retry. Report retries as flaky.

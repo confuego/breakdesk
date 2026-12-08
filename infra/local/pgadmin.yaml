@@ -1,0 +1,78 @@
+# pgAdmin for local development only (never part of the BreakDesk chart).
+# Tilt deploys it and forwards http://localhost:5050. It opens without a login, already
+# connected to the BreakDesk database as the app user (password read from the cluster's secret).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pgadmin-servers
+data:
+  servers.json: |
+    {
+      "Servers": {
+        "1": {
+          "Name": "BreakDesk (local)",
+          "Group": "BreakDesk",
+          "Host": "breakdesk-pg-rw",
+          "Port": 5432,
+          "MaintenanceDB": "breakdesk",
+          "Username": "breakdesk",
+          "SSLMode": "require",
+          "PassFile": "/pgpass/pgpass"
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgadmin
+  labels: { app.kubernetes.io/name: pgadmin }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: pgadmin }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: pgadmin }
+    spec:
+      securityContext:
+        runAsUser: 5050
+        runAsGroup: 5050
+        fsGroup: 5050
+      initContainers:
+        # libpq ignores a password file readable by anyone but its owner, and secret volumes
+        # can't be owned by pgAdmin's user, so copy it into a private file first.
+        - name: copy-pgpass
+          image: dpage/pgadmin4:9.19.0
+          command: [sh, -c, 'cp /secret/pgpass /pgpass/pgpass && chmod 600 /pgpass/pgpass']
+          volumeMounts:
+            - { name: app-secret, mountPath: /secret, readOnly: true }
+            - { name: pgpass, mountPath: /pgpass }
+      containers:
+        - name: pgadmin
+          image: dpage/pgadmin4:9.19.0
+          env:
+            # Desktop mode: no pgAdmin login screen. Fine on localhost, never on a shared server.
+            - { name: PGADMIN_CONFIG_SERVER_MODE, value: 'False' }
+            - { name: PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED, value: 'False' }
+            # pgAdmin still requires a default account; .local must be allowed explicitly.
+            - { name: PGADMIN_CONFIG_ALLOW_SPECIAL_EMAIL_DOMAINS, value: "['local']" }
+            - { name: PGADMIN_DEFAULT_EMAIL, value: 'dev@breakdesk.local' }
+            - { name: PGADMIN_DEFAULT_PASSWORD, value: 'unused-in-desktop-mode' }
+            - { name: PGADMIN_LISTEN_PORT, value: '5050' }
+          ports:
+            - { name: http, containerPort: 5050 }
+          readinessProbe:
+            httpGet: { path: /misc/ping, port: http }
+          volumeMounts:
+            - { name: servers, mountPath: /pgadmin4/servers.json, subPath: servers.json, readOnly: true }
+            - { name: pgpass, mountPath: /pgpass }
+      volumes:
+        - name: servers
+          configMap: { name: pgadmin-servers }
+        - name: app-secret
+          secret:
+            secretName: breakdesk-pg-app # created by CloudNativePG
+            items: [{ key: pgpass, path: pgpass }]
+        - name: pgpass
+          emptyDir: {}

@@ -1,0 +1,34 @@
+postgres:
+  # The single source of truth for the Postgres image: the tests read it from here too
+  # (packages/acceptance-tests/src/postgres.global-setup.ts; POSTGRES_IMAGE overrides it for a test run).
+  image: pgvector/pgvector:0.8.1-pg18
+  major: 18
+  instances: 1
+  storage: 2Gi
+  database: breakdesk
+  owner: breakdesk
+  # Deterministic, OS-independent sorting. The tests initialise Postgres the same way.
+  localeProvider: builtin
+  builtinLocale: C.UTF-8
+  # Login roles besides the owner, created by CloudNativePG (managed roles) and, identically, by the tests.
+  # A scenario connects as one with the @db-role:<name> tag. Each role's password is in the
+  # secret breakdesk-pg-<name, with - for _> (made by the Tiltfile locally).
+  roles:
+    # The OMS MCP server's login. Least privilege: no built-in rights (never pg_read_all_data, which would
+    # expose every table, personal data included). Migrations grant SELECT on exactly the tables, or
+    # columns, its tools need, so a new table stays hidden from it until someone decides otherwise.
+    - name: oms_mcp
+
+  # Continuous backups: every WAL file plus a daily base backup, stored in S3-compatible object storage by
+  # CloudNativePG's Barman Cloud plugin. Lets us restore to any moment within the retention window
+  # (point-in-time recovery). Locally the store is SeaweedFS (infra/local/object-store.yaml).
+  backup:
+    enabled: true
+    destinationPath: s3://breakdesk-backups/
+    # Leave empty for AWS S3; set for any other S3-compatible store.
+    endpointURL: http://object-store:8333
+    # Secret with ACCESS_KEY_ID and ACCESS_SECRET_KEY.
+    credentialsSecret: object-store-credentials
+    retention: 7d
+    # Daily base backup (seconds minutes hours day-of-month month day-of-week).
+    schedule: '0 0 3 * * *'

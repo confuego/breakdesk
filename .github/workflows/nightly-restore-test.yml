@@ -1,0 +1,72 @@
+# Every night, starts BreakDesk in a temporary cluster and proves a Postgres backup can be restored:
+# back up, run a bad migration, restore to just before it, and check every row came back.
+# Catches a broken backup setup within a day. Background: docs/adr/0005-resilience-testing.md
+name: Nightly restore test
+
+on:
+  schedule:
+    - cron: '17 5 * * *' # 05:17 UTC daily (off the hour, when GitHub's scheduler is less busy)
+  workflow_dispatch: # also runnable by hand from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-restore-test
+  cancel-in-progress: true # a newer run replaces an older one still going (a cancelled run opens no issue)
+
+jobs:
+  restore-test:
+    name: Start BreakDesk in a temporary cluster and prove a backup restores
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write # open, comment on and close the "restore test failed" issue
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      LABEL: nightly-restore-test
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools (mise)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        # mise.toml's postinstall hook needs node, pnpm, uv and python too.
+        with: { install_args: 'node pnpm uv python kubectl helm kind ctlptl tilt jq yq' }
+
+      - name: Create a temporary Kubernetes cluster (kind)
+        run: ctlptl apply -f infra/ci/cluster.yaml
+
+      - name: Start the stack (operator, backup plugin, object store, Postgres) and wait until healthy
+        run: tilt ci --timeout 20m
+
+      - name: Back up, run a bad migration, restore to just before it, and check the data
+        run: infra/local/test-restore.sh
+
+      - name: Show the cluster's state, to diagnose a failure
+        if: failure()
+        run: |
+          kubectl get pods --all-namespaces -o wide
+          kubectl get clusters.postgresql.cnpg.io,backups.postgresql.cnpg.io --all-namespaces -o wide
+          kubectl describe clusters.postgresql.cnpg.io --all-namespaces
+          kubectl logs --all-containers --tail=200 -l cnpg.io/cluster --prefix
+
+      - name: Open an issue for the failure, or comment on the one already open
+        if: failure()
+        run: |
+          gh label create "$LABEL" --color B60205 --description 'Opened by the nightly restore test' --force
+          open=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --label "$LABEL" --title 'Nightly restore test failed' \
+              --body "The nightly restore test failed: $RUN_URL. Backups may not be restorable until this is fixed. This issue closes itself when the test passes again (docs/adr/0005-resilience-testing.md)."
+          fi
+
+      - name: Close the failure issue now that the test passes again
+        if: success()
+        run: |
+          gh issue list --label "$LABEL" --state open --json number --jq '.[].number' |
+            while read -r number; do gh issue close "$number" --comment "Passing again: $RUN_URL"; done

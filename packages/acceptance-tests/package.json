@@ -1,0 +1,34 @@
+{
+  "name": "@breakdesk/acceptance-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./seed": "./src/seed.ts",
+    "./seeds/*": "./src/seeds/*.seed.ts"
+  },
+  "scripts": {
+    "test": "vitest run --coverage",
+    "lint": "cd ../.. && oxlint --type-aware packages/acceptance-tests features",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "trial": "node scripts/testcontainers-trial.mjs"
+  },
+  "dependencies": {
+    "arktype": "3.0.5",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@breakdesk/oms-data": "workspace:*",
+    "@testcontainers/postgresql": "12.2.2",
+    "@types/pg": "8.23.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "pg": "8.23.1",
+    "quickpickle": "1.11.2",
+    "vitest": "5.1.2"
+  },
+  "nx": {
+    "tags": [
+      "type:test"
+    ]
+  }
+}

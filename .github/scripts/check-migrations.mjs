@@ -1,0 +1,78 @@
+// Checks this branch's migrations against main's, so production never meets a migration it can't apply.
+// Migrations are forward-only (docs/adr/0002-forward-only-migrations.md), which means:
+//
+//   1. A migration on main is never edited, renamed or deleted: production has already run it,
+//      and Kysely never runs a migration twice, so the edit would only reach fresh databases.
+//   2. A new migration's name sorts after every migration on main. Kysely refuses to run a migration
+//      that sorts before one it already ran, so a PR that falls behind would fail its deploy.
+//      Rebase and renumber instead.
+//   3. A new migration passes Squawk (.squawk.toml), which flags changes that lock busy tables, lose data
+//      or break the running app. Its SQL comes from the package's scripts/to-migration-sql.ts.
+//
+//   node .github/scripts/check-migrations.mjs origin/main
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { glob } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { DiffNameStatus, simpleGit } from 'simple-git';
+
+// Each data package keeps its migrations in one folder; Kysely runs every file in it, in name order.
+const MIGRATION_FOLDERS = 'packages/*-data/src/migrations';
+
+const base = process.argv[2];
+if (!base) throw new Error('usage: check-migrations.mjs <base-ref>');
+
+const git = simpleGit();
+const problems = [];
+let added = 0;
+
+for await (const folder of glob(MIGRATION_FOLDERS)) {
+  const latestOnMain = (await migrationsOnMain(folder)).toSorted().at(-1);
+  const { files } = await git.diffSummary(['--name-status', base, '--', folder]);
+  const newMigrations = [];
+
+  for (const { file, status } of files) {
+    if (status !== DiffNameStatus.ADDED) {
+      problems.push(`${file} is on main and was changed (${status}). Add a new migration instead.`);
+    } else if (latestOnMain !== undefined && basename(file) <= latestOnMain) {
+      problems.push(`${file} sorts before ${latestOnMain}, which main already has. Rename it to come after.`);
+    } else {
+      newMigrations.push(basename(file, '.ts'));
+    }
+  }
+
+  if (newMigrations.length > 0 && !squawkPasses(folder, newMigrations)) {
+    problems.push(`Squawk found problems in ${newMigrations.join(', ')} (above).`);
+  }
+  added += newMigrations.length;
+}
+
+if (problems.length > 0) {
+  console.error(problems.join('\n'));
+  process.exit(1);
+}
+console.log(`Migrations OK: ${added} new, all passing Squawk; none on main changed.`);
+
+/** File names of the migrations in this folder on main; none if the package is new in this PR. */
+async function migrationsOnMain(folder) {
+  const listing = await git.raw(['ls-tree', '--name-only', `${base}:${folder}`]).catch(() => '');
+  return listing.split('\n').filter((name) => name.endsWith('.ts'));
+}
+
+/** Writes the package's migrations as SQL, and runs Squawk on the new ones. Squawk prints what it finds. */
+function squawkPasses(folder, names) {
+  const packageDir = folder.replace(/\/src\/migrations$/, '');
+  const sqlDir = mkdtempSync(join(tmpdir(), 'migration-sql-'));
+  execFileSync('node', [join(packageDir, 'scripts/to-migration-sql.ts'), sqlDir], { stdio: 'inherit' });
+  try {
+    execFileSync(
+      'squawk',
+      names.map((name) => join(sqlDir, `${name}.sql`)),
+      { stdio: 'inherit' },
+    );
+    return true;
+  } catch {
+    return false; // Squawk exits non-zero when it reports a problem
+  }
+}

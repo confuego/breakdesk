@@ -1,0 +1,8 @@
+{
+  // Cucumber extension: autocomplete steps and flag steps with no definition while editing .feature files.
+  "cucumber.features": ["features/**/*.feature"],
+  "cucumber.glue": ["packages/acceptance-tests/src/**/*.ts"],
+  // Format with oxfmt (via the Oxc extension) on save, the same formatter CI checks.
+  "editor.defaultFormatter": "oxc.oxc-vscode",
+  "editor.formatOnSave": true
+}

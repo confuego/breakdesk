@@ -1,0 +1,18 @@
+// knip checks that each package's package.json matches what its code imports:
+// no undeclared imports, no unused dependencies. Run it with `pnpm exec knip`.
+// Only dependency checks are on; unused files and exports are not checked yet.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "include": ["dependencies", "unlisted", "unresolved", "binaries"],
+  // Installed by mise, not npm.
+  "ignoreBinaries": ["uv", "squawk"],
+  "workspaces": {
+    ".": {
+      // Feature-local seeds and CI scripts import packages through the root package.json.
+      "entry": ["features/**/*.ts", ".github/scripts/*.mjs"],
+      // Vitest compiles each features/**/*.feature file into code that imports quickpickle from the repo
+      // root; knip doesn't read .feature files, so it can't see that import.
+      "ignoreDependencies": ["quickpickle"],
+    },
+  },
+}

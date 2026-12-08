@@ -1,0 +1,22 @@
+# uv workspace for BreakDesk's Python tools: investigator-quality-scorer, audit-chain-verifier, model-fine-tuning and local-gpu-eval-runner.
+# Members are added as each is built; investigator-quality-scorer comes first (week 5).
+# This root names no package, so it isn't an Nx project; each member is one (via @nxlv/python).
+[tool.uv.workspace]
+members = ["investigator-quality-scorer"]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.6"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+
+[tool.ruff.lint.per-file-ignores]
+# pytest checks with plain assert, which bandit (S101) flags for production code.
+"**/tests/**" = ["S101"]

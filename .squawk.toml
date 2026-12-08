@@ -1,0 +1,4 @@
+# Squawk lints the SQL of new migrations in CI (.github/scripts/check-migrations.mjs).
+# Kysely runs all pending migrations in one transaction, so "can't rerun after failing half-way" can't happen.
+assume_in_transaction = true
+pg_version = "18.0"

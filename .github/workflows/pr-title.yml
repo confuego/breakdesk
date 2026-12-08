@@ -1,0 +1,28 @@
+# The PR title becomes the squash commit on main, so it must be a lowercase conventional commit.
+# Rules live in commitlint.config.mjs; run the same check locally with: echo "<title>" | pnpm exec commitlint
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    name: Check PR title is a lowercase conventional commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools and dependencies (mise, pnpm, uv)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with: { install_args: 'node pnpm uv python' }
+
+      - name: Check the PR title with commitlint
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s' "$PR_TITLE" | pnpm exec commitlint

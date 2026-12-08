@@ -1,0 +1,61 @@
+# Working on BreakDesk
+
+Rules for anyone changing this repo, people and AI agents alike.
+
+## Git and pull requests
+
+- Every change goes through a pull request; nothing is pushed to `main` directly.
+- PRs are squash-merged, and the PR title becomes the commit on `main`.
+- Commit messages and PR titles are [Conventional Commits](https://www.conventionalcommits.org), with the
+  first line all lowercase: `feat(gateway): refuse calls over the monthly budget`. The `PR title` check enforces it.
+- Versions and changelogs come from those commit types (Nx Release); don't edit versions by hand.
+
+## CI
+
+- Every workflow, job and step has a plain-English `name:` that says what it does or checks,
+  e.g. "Run business tests against real Postgres", never just `test` or the action's name.
+- Prefer a pinned CLI from the repo's own dependencies (run with `pnpm exec`) over a third-party action.
+- Before adding a third-party action, check and note in the PR: who maintains it (GitHub, a verified creator,
+  or a well-known project), that it's actively released, its usage, its OpenSSF Scorecard
+  (`https://scorecard.dev/viewer/?uri=github.com/<owner>/<repo>`), and the permissions and secrets it needs.
+  Grant it the least `permissions:` that work.
+- Third-party actions are pinned to a full commit SHA, with the version in a comment.
+- Untrusted input (PR titles, branch names, comments) reaches scripts through `env:`, never `${{ }}` inside `run:`.
+
+## Code
+
+- TypeScript is strict. No type assertions (`as`), no non-null assertions (`!`) and no `any`: narrow types with
+  checks instead. oxlint enforces all three (`pnpm nx run-many -t lint`); type-checking uses TypeScript 7 (`-t typecheck`).
+- Code is formatted by oxfmt (`pnpm format`); CI fails on unformatted files.
+- Validate data from outside the program (requests, tool inputs, files) at the boundary with ArkType.
+- Expected failures (not found, over budget, a migration failing) are returned as a `Result`, not thrown
+  ([ADR 0004](docs/adr/0004-expected-failures-are-returned-as-results.md)). Throw only for bugs and broken infrastructure.
+- Database access goes through a data package (e.g. `packages/oms-data`): schema types, Kysely migrations and
+  one repository class per aggregate (`OrderRepository`, `AllocationRepository`). Other code connects with the
+  package's entry class (`OmsData.connect(...)`) and calls repositories; it never imports Kysely or writes SQL.
+  oxlint blocks `kysely` imports outside `packages/*-data`. A new query is a new repository method.
+- Migrations are forward-only ([ADR 0002](docs/adr/0002-forward-only-migrations.md)): no `down()`, and a
+  migration on `main` is never edited, renamed or deleted; fix it with a new one. Keep the previous release
+  working on the new schema: rename or remove over several releases (expand, then contract; see the ADR's
+  example). CI checks both. A migration imports only Kysely, so later code changes can't alter it. `migrate()`
+  sets `lock_timeout` and `statement_timeout` before each one, and new ones must pass Squawk (see the ADR).
+- Each package declares every dependency it imports, and nothing it doesn't; `pnpm exec knip` checks this in CI.
+- Pin dependency versions exactly. Prefer a maintained library over hand-written code for solved problems.
+- Keep related files together: a script lives in the package it serves.
+
+## Tests
+
+- Business behaviour is tested with Gherkin `.feature` files in `features/`, run by Vitest through QuickPickle,
+  against real Postgres (Testcontainers). No isolated unit tests of internals.
+- A feature declares what it needs with tags, e.g. `@postgres` for a database. There are no global hooks.
+  Every tag is listed in [`features/README.md`](features/README.md); add a new tag there when you add its hook.
+- Each scenario gets its own database, cloned from a migrated template, so scenarios never see each other's data.
+- Feature files describe things by role ("an order", "an unknown account"), not by ID. Steps generate IDs
+  and keep them on the World.
+- The scenarios must exercise at least 80% of product code (lines, branches, functions); CI fails below that.
+  Cover a gap with a scenario for the behaviour, not a test of the internals.
+- Shared steps live in `packages/acceptance-tests/src/steps/`, one file per domain.
+
+## Data
+
+- Synthetic data only. No real firms, clients, accounts or former-employer material.

@@ -1,0 +1,15 @@
+# The local Kubernetes cluster, declared for ctlptl (Tilt's cluster tool).
+# `mise run up` applies this: it creates the cluster if it's missing and leaves it alone if it matches.
+apiVersion: ctlptl.dev/v1alpha1
+kind: Cluster
+name: breakdesk # also the minikube profile and the kubectl context the Tiltfile allows
+product: minikube
+kubernetesVersion: v1.37.0
+minikube:
+  # Docker runtime: Tilt builds images straight into the cluster's Docker, no registry or image copying.
+  containerRuntime: docker
+  startFlags:
+    - --driver=docker
+    - --cpus=8
+    - --memory=16g
+    - --cni=calico # enforces NetworkPolicies (e.g. the UI can't reach the OMS)

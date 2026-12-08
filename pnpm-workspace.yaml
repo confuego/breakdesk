@@ -1,0 +1,10 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+allowBuilds:
+  nx: true
+  # Pulled in by Testcontainers; not needed (Docker over SSH, optional native speedups).
+  cpu-features: false
+  ssh2: false
+  protobufjs: false
+saveExact: true

@@ -1,0 +1,7 @@
+# A temporary Kubernetes cluster for CI, declared for ctlptl like the local one (infra/local/cluster.yaml).
+# kind runs Kubernetes inside Docker, so it starts in about a minute on a GitHub runner and disappears with it.
+# Same Kubernetes version as the local cluster (kind's default node image is 1.37.0).
+apiVersion: ctlptl.dev/v1alpha1
+kind: Cluster
+name: kind-breakdesk-ci # the kubectl context the Tiltfile allows in CI
+product: kind

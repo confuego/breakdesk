@@ -1,0 +1,23 @@
+node_modules/
+dist/
+coverage/
+.nx/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
+
+# Private study material: never published.
+study/
+.claude/skills/explain/
+
+# Draft stories from /story, until their PR is opened
+.stories/
+
+# Written by CI scripts when run locally
+pr-report.md
+second-run.txt

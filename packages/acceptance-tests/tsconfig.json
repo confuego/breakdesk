@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    // Vitest runs this code through Vite, a bundler, so resolve imports the way Vite does. This also matters
+    // because QuickPickle's type files use extensionless imports, which nodenext can't resolve: under nodenext
+    // its types silently became `any`.
+    "module": "preserve",
+    "moduleResolution": "bundler"
+  },
+  "include": ["src", "vitest.config.ts", "../../features/**/*.ts"]
+}
