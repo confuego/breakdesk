@@ -23,8 +23,12 @@ sees) or a **general problem** many programs share?
 1. **Node's standard library.** It covers more than people expect: `util.parseArgs` (CLI flags),
    `util.styleText` (terminal colours), `fs.glob`, `fetch`, `AbortSignal.timeout`, `structuredClone`,
    `crypto.randomUUID`, `Intl` (numbers, dates, plurals), `URL`.
-2. **A library already in the repo** for the job: ArkType (validation), `yaml`, Kysely (SQL), `simple-git`,
-   `@nx/devkit`, Testcontainers. Check `package.json` files before adding a second library for the same job.
+2. **A library already in the repo** for the job: ArkType (validation), `yaml`, Kysely (SQL), `simple-git`
+   (running git from code), `@nx/devkit`, Testcontainers. Check `package.json`
+   files before adding a second library for the same job. **Once the repo has a library for a job, use it
+   everywhere that job is done**, even where the hand-written version would be one line: one way to do a thing
+   is easier to read and to change. The only exception is when the library can't do it (e.g. running a person's
+   own `git` command with its output streaming to the terminal), and the code says so.
 3. **A new library.** Continue to step 3.
 
 ### For a skill, command or agent workflow
@@ -46,18 +50,20 @@ and only a person can start it; we need a plan approved first and a watcher that
 
 ## 3. Check a candidate library
 
-All of these, and note the answers in the PR description:
+All of these, **for every package you add, including type packages and anything that arrives with it as a new
+dependency**, and note the answers in the PR description:
 
-| Check                 | Where                                                                 | Good enough                                                                         |
-| --------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Maintainer            | the repo, npm page                                                    | a known organisation, a well-known author, or an active team; not an abandoned fork |
-| Recent releases       | npm versions, GitHub releases                                         | a release in the last year, and issues answered                                     |
-| Usage                 | weekly downloads, dependents                                          | widely used for this job                                                            |
-| Licence               | `package.json`                                                        | MIT, Apache-2.0, BSD or ISC. Ask before anything else (AGPL, source-available)      |
-| Types                 | the package                                                           | ships its own TypeScript types, or has maintained `@types/*`                        |
-| Size and dependencies | `pnpm view <pkg> dependencies`, the repo                              | few dependencies; no native build step                                              |
-| Security              | [OpenSSF Scorecard](https://scorecard.dev), `pnpm audit` after adding | no open advisories; a reasonable Scorecard                                          |
-| Fit                   | its README                                                            | does the job without wrappers or workarounds; ESM                                   |
+| Check                 | Where                                                                 | Good enough                                                                                   |
+| --------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Maintainer            | the repo, npm page                                                    | a known organisation, a well-known author, or an active team; not an abandoned fork           |
+| Recent releases       | npm versions, GitHub releases                                         | a release in the last year, and issues answered                                               |
+| Usage                 | weekly downloads, dependents                                          | widely used for this job                                                                      |
+| Licence               | `package.json`                                                        | MIT, Apache-2.0, BSD, ISC or BlueOak-1.0.0. Ask before anything else (AGPL, source-available) |
+| Types                 | the package                                                           | ships its own TypeScript types, or has maintained `@types/*`                                  |
+| Size and dependencies | `pnpm view <pkg> dependencies`, the repo                              | few dependencies; no native build step                                                        |
+| Security              | [OpenSSF Scorecard](https://scorecard.dev), `pnpm audit` after adding | no open advisories; a reasonable Scorecard                                                    |
+| Provenance            | `pnpm view <pkg>@<version> dist.attestations`                         | published with npm provenance (built by CI from its public repo), or say why not              |
+| Fit                   | its README                                                            | does the job without wrappers or workarounds; ESM                                             |
 
 If two libraries pass, prefer the one with fewer dependencies and the smaller API. If none passes, write it
 yourself (step 5) and say which libraries you rejected and why.
@@ -87,7 +93,13 @@ assembling whole documents from arrays of strings is a solved problem: use a lib
 - A doc comment with an example of input and output.
 - Covered by the business scenarios like any other product code (80% bar).
 
-## 6. If you add a library
+## 6. Before opening a PR
+
+Skills only run when someone runs them, so it's easy to write a helper without stopping to check. Before every
+PR, run this skill over the diff (`git diff main...HEAD`): every new function, regular expression, string-built
+format, and every `child_process` call. Anything that should have used a library gets fixed on the branch.
+
+## 7. If you add a library
 
 - Add it to the package that imports it, pinned exactly: `pnpm --filter <package> add --save-exact <pkg>@<version>`.
   knip fails CI if it's declared in the wrong place or unused.
