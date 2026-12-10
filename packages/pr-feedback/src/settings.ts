@@ -1,25 +1,32 @@
 // The settings file: which GitHub App ("bot") pushes and opens PRs on which repos. It lives outside every repo,
 // in ~/.config/pr-feedback/config.json (or $XDG_CONFIG_HOME, or $PR_FEEDBACK_CONFIG), so nobody's settings or
-// keys are committed. The setup screen will write it; until then, write it by hand:
+// keys are committed. `pr-feedback setup` writes it; it can also be written by hand:
 //
 //   { "bots": [{ "name": "confuego-bot", "appId": "6153706",
 //                "privateKeyPath": "~/.config/pr-feedback/confuego-bot.pem", "repos": ["confuego/breakdesk"] }] }
 import { type } from 'arktype';
 import { Result } from 'better-result';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { NoBotForRepo, SettingsInvalid, SettingsMissing } from './errors.ts';
+import { dirname, join } from 'node:path';
+import { NoBotForRepo, SettingsInvalid, SettingsMissing, SettingsUnwritable } from './errors.ts';
+
+/** The rule for each field of a bot, so the setup screen checks answers the same way. */
+export const BotField = {
+  /** The app's slug, as in its URL (github.com/apps/<name>); commits show as `<name>[bot]`. */
+  name: type(/^[a-z0-9-]+$/),
+  appId: type(/^\d+$/),
+  privateKeyPath: type('string > 0'),
+  /** A repo, as `owner/repo`. */
+  repo: type(/^[\w.-]+\/[\w.-]+$/),
+};
 
 const Bot = type({
-  /** The app's slug, as in its URL (github.com/apps/<name>); commits show as `<name>[bot]`. */
-  name: /^[a-z0-9-]+$/,
-  appId: /^\d+$/,
-  privateKeyPath: 'string > 0',
-  /** Repos this bot works on, as `owner/repo`. */
-  repos: type(/^[\w.-]+\/[\w.-]+$/)
-    .array()
-    .atLeastLength(1),
+  name: BotField.name,
+  appId: BotField.appId,
+  privateKeyPath: BotField.privateKeyPath,
+  /** Repos this bot works on. */
+  repos: BotField.repo.array().atLeastLength(1),
 });
 export type Bot = typeof Bot.infer;
 
@@ -64,4 +71,38 @@ export function botFor(settings: Settings, repo: string): Result<Bot, NoBotForRe
   return bot === undefined
     ? Result.err(new NoBotForRepo({ repo, message: `No bot in the settings file works on ${repo}` }))
     : Result.ok(bot);
+}
+
+/**
+ * Saves `bot` as the one that works on `repo`: a bot with the same name is updated and keeps its other repos, and
+ * any other bot stops working on `repo` (and is dropped if that was its only repo). A missing settings file is
+ * created; one that can't be read is left alone.
+ */
+export async function saveBot(
+  bot: Omit<Bot, 'repos'>,
+  repo: string,
+  path = settingsPath(),
+): Promise<Result<Settings, SettingsInvalid | SettingsUnwritable>> {
+  return Result.gen(async function* () {
+    const read = await readSettings(path);
+    if (read.isErr() && SettingsInvalid.is(read.error)) return Result.err(read.error);
+    const bots = read.isOk() ? read.value.bots : [];
+    const same = bots.find((candidate) => candidate.name === bot.name);
+    const others = bots
+      .filter((candidate) => candidate.name !== bot.name)
+      .map((other) => ({ ...other, repos: other.repos.filter((each) => each !== repo) }))
+      .filter((other) => other.repos.length > 0);
+    const repos = [...(same?.repos.filter((each) => each !== repo) ?? []), repo];
+    const settings: Settings = { bots: [...others, { ...bot, repos }] };
+    yield* Result.await(
+      Result.tryPromise({
+        try: async () => {
+          await mkdir(dirname(path), { recursive: true });
+          await writeFile(path, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+        },
+        catch: (cause) => new SettingsUnwritable({ path, message: `Couldn't write ${path}: ${String(cause)}` }),
+      }),
+    );
+    return Result.ok(settings);
+  });
 }
