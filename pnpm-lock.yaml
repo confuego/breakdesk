@@ -265,16 +265,6 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1))
 
-  packages/mcp-oms:
-    dependencies:
-      pg:
-        specifier: 8.23.1
-        version: 8.23.1
-    devDependencies:
-      '@types/pg':
-        specifier: 8.23.1
-        version: 8.23.1
-
   packages/oms-data:
     dependencies:
       kysely:
@@ -287,34 +277,6 @@ importers:
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
-
-  packages/test-steps:
-    dependencies:
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
-    devDependencies:
-      '@breakdesk/mcp-oms':
-        specifier: workspace:*
-        version: link:../mcp-oms
-      '@testcontainers/postgresql':
-        specifier: 12.2.2
-        version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)
-      '@types/pg':
-        specifier: 8.23.1
-        version: 8.23.1
-      pg:
-        specifier: 8.23.1
-        version: 8.23.1
-      quickpickle:
-        specifier: 1.11.2
-        version: 1.11.2(vitest@5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1)))
-      testcontainers:
-        specifier: 12.2.2
-        version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)
-      vitest:
-        specifier: 5.1.2
-        version: 5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1))
 
 packages:
 
@@ -5169,15 +5131,6 @@ snapshots:
     optionalDependencies:
       vite: 8.4.1(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1)
 
-  '@vitest/mocker@5.1.2(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1))':
-    dependencies:
-      '@jridgewell/trace-mapping': 0.3.31
-      '@vitest/spy': 5.1.2
-      estree-walker: 3.0.3
-      magic-string: 1.4.5
-    optionalDependencies:
-      vite: 8.4.1(@types/node@26.6.11)(yaml@2.9.1)
-
   '@vitest/spy@5.1.2': {}
 
   '@yarnpkg/lockfile@1.1.0': {}
@@ -6310,21 +6263,6 @@ snapshots:
       end-of-stream: 1.4.5
       once: 1.4.0
 
-  quickpickle@1.11.2(vitest@5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1))):
-    dependencies:
-      '@a11y-tools/aria-roles': 1.0.0
-      '@cucumber/cucumber-expressions': 18.1.0
-      '@cucumber/gherkin': 32.2.0
-      '@cucumber/messages': 27.2.0
-      '@cucumber/tag-expressions': 6.2.0
-      buffer: 6.0.3
-      image-crop-or-pad: 1.0.1
-      js-yaml: 4.3.3
-      lodash: 4.18.1
-      lodash-es: 4.18.1
-      pngjs: 7.0.0
-      vitest: 5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1))
-
   quickpickle@1.11.2(vitest@5.1.2):
     dependencies:
       '@a11y-tools/aria-roles': 1.0.0
@@ -6743,19 +6681,6 @@ snapshots:
       napi-windows-process-start-time: 0.1.0
       yaml: 2.9.1
 
-  vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1):
-    dependencies:
-      lightningcss: 1.33.0
-      picomatch: 4.0.7
-      postcss: 8.5.34
-      rolldown: 1.3.4
-      tinyglobby: 0.2.17
-    optionalDependencies:
-      '@types/node': 26.6.11
-      fsevents: 2.3.3
-      napi-windows-process-start-time: 0.1.0
-      yaml: 2.9.1
-
   vitest@5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
@@ -6775,27 +6700,6 @@ snapshots:
     optionalDependencies:
       '@types/node': 26.6.11
       '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
-    transitivePeerDependencies:
-      - msw
-
-  vitest@5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1)):
-    dependencies:
-      '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1))
-      chai: 6.3.0
-      es-module-lexer: 2.3.2
-      expect-type: 1.4.0
-      magic-string: 1.4.5
-      obug: 3.0.0
-      picomatch: 4.0.7
-      std-env: 4.3.0
-      tinybench: 6.2.5
-      tinyexec: 1.5.0
-      tinyglobby: 0.2.17
-      vite: 8.4.1(@types/node@26.6.11)(yaml@2.9.1)
-      why-is-node-running: 3.2.1
-    optionalDependencies:
-      '@types/node': 26.6.11
     transitivePeerDependencies:
       - msw
 
