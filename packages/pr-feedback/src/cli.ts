@@ -79,33 +79,45 @@ function passThrough(name: string, description: string, runAsBot: (session: BotS
     });
 }
 
-const program = new Command('pr-feedback')
-  .description("Run gh and git as the bot set up for this folder's GitHub repo (see settings.ts).")
-  .enablePositionalOptions()
-  .addCommand(
-    passThrough('gh', "run gh with the bot's token", (session, args) => run('gh', args, { GH_TOKEN: session.token })),
-  )
-  .addCommand(
-    passThrough('git', "run git with the bot's token for github.com, and the bot as commit author", (session, args) => {
-      // The token reaches git's credential helper through the environment, never the command line. Not
-      // `gh auth git-credential`: it hands git your own saved gh login and ignores GH_TOKEN, so pushes would
-      // silently go out as you instead of the bot.
-      const helper = '!f() { echo username=x-access-token; echo "password=$PR_FEEDBACK_TOKEN"; }; f';
-      return run('git', ['-c', 'credential.helper=', '-c', `credential.https://github.com.helper=${helper}`, ...args], {
-        PR_FEEDBACK_TOKEN: session.token,
-        GIT_AUTHOR_NAME: session.author.name,
-        GIT_AUTHOR_EMAIL: session.author.email,
-        GIT_COMMITTER_NAME: session.author.name,
-        GIT_COMMITTER_EMAIL: session.author.email,
-      });
-    }),
-  );
-program
-  .command('token')
-  .description('print a token for the bot (one hour, this repo only)')
-  .action(async () => {
-    const session = await botSession();
-    if (session !== undefined) process.stdout.write(session.token);
-  });
+/** The `pr-feedback` command line. A new one each call, so tests can run it more than once. */
+export function createProgram(): Command {
+  const program = new Command('pr-feedback')
+    .description("Run gh and git as the bot set up for this folder's GitHub repo (see settings.ts).")
+    .enablePositionalOptions()
+    .addCommand(
+      passThrough('gh', "run gh with the bot's token", (session, args) => run('gh', args, { GH_TOKEN: session.token })),
+    )
+    .addCommand(
+      passThrough(
+        'git',
+        "run git with the bot's token for github.com, and the bot as commit author",
+        (session, args) => {
+          // The token reaches git's credential helper through the environment, never the command line. Not
+          // `gh auth git-credential`: it hands git your own saved gh login and ignores GH_TOKEN, so pushes would
+          // silently go out as you instead of the bot.
+          const helper = '!f() { echo username=x-access-token; echo "password=$PR_FEEDBACK_TOKEN"; }; f';
+          return run(
+            'git',
+            ['-c', 'credential.helper=', '-c', `credential.https://github.com.helper=${helper}`, ...args],
+            {
+              PR_FEEDBACK_TOKEN: session.token,
+              GIT_AUTHOR_NAME: session.author.name,
+              GIT_AUTHOR_EMAIL: session.author.email,
+              GIT_COMMITTER_NAME: session.author.name,
+              GIT_COMMITTER_EMAIL: session.author.email,
+            },
+          );
+        },
+      ),
+    );
+  program
+    .command('token')
+    .description('print a token for the bot (one hour, this repo only)')
+    .action(async () => {
+      const session = await botSession();
+      if (session !== undefined) process.stdout.write(session.token);
+    });
+  return program;
+}
 
-if (import.meta.main) await program.parseAsync();
+if (import.meta.main) await createProgram().parseAsync();
