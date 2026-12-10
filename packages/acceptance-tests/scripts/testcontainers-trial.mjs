@@ -14,7 +14,7 @@
 //
 // Usage (from this package): pnpm trial [runs=200]
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -23,10 +23,14 @@ const runs = Number(process.argv[2] ?? 200);
 const timingsFile = join(mkdtempSync(join(tmpdir(), 'tc-trial-')), 'timings.txt');
 writeFileSync(timingsFile, '');
 
+// On GitHub Actions, Vitest adds its test results to the run's summary page every time it runs. Hide that
+// from the runs, so the page shows the trial's one result (written below) instead of the same table N times.
+const { GITHUB_STEP_SUMMARY: summaryFile, ...env } = process.env;
+
 const failures = [];
 for (let i = 1; i <= runs; i++) {
   const run = spawnSync('pnpm', ['exec', 'vitest', 'run'], {
-    env: { ...process.env, TRIAL_TIMINGS_FILE: timingsFile },
+    env: { ...env, TRIAL_TIMINGS_FILE: timingsFile },
     encoding: 'utf8',
   });
   if (run.status !== 0) failures.push({ run: i, output: (run.stdout + run.stderr).slice(-2000) });
@@ -39,6 +43,8 @@ const startMs = readFileSync(timingsFile, 'utf8')
   .filter(Boolean)
   .map(Number)
   .toSorted((a, b) => a - b);
+/** 1476 → "1.5 s"; "–" when there was no sample. */
+const seconds = (ms) => (ms === undefined ? '–' : `${(ms / 1000).toFixed(1)} s`);
 const percentile = (p) => startMs[Math.min(startMs.length - 1, Math.floor((p / 100) * startMs.length))];
 const result = {
   date: new Date().toISOString(),
@@ -56,4 +62,20 @@ const result = {
   failures: failures.slice(0, 5),
 };
 console.log(JSON.stringify(result, null, 2));
+if (summaryFile) {
+  const ms = result.containerStartMs;
+  appendFileSync(
+    summaryFile,
+    [
+      `## Testcontainers trial: ${result.pass ? 'passed' : 'failed'}`,
+      '',
+      `Bar: 0 failed runs, and every container start under ${PASS_MS / 1000} s.`,
+      '',
+      '| Runs | Failed | Container start p50 | p95 | Max |',
+      '| ---: | ---: | ---: | ---: | ---: |',
+      `| ${runs} | ${failures.length} | ${seconds(ms.p50)} | ${seconds(ms.p95)} | ${seconds(ms.max)} |`,
+      '',
+    ].join('\n'),
+  );
+}
 process.exit(result.pass ? 0 : 1);
