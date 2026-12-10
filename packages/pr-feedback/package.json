@@ -15,6 +15,7 @@
     "@octokit/request": "10.0.19",
     "arktype": "3.0.5",
     "better-result": "3.0.1",
+    "commander": "15.1.0",
     "hosted-git-info": "10.1.1",
     "simple-git": "4.1.0"
   },

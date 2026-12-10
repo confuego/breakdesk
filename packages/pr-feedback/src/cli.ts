@@ -9,14 +9,13 @@
 // The repo is this folder's `origin` remote, or $PR_FEEDBACK_REPO (owner/repo). Bots come from the settings file
 // (see settings.ts). Your own gh and git sign-ins and config are untouched.
 import { Result } from 'better-result';
+import { Command } from 'commander';
 import hostedGitInfo from 'hosted-git-info';
 import { simpleGit } from 'simple-git';
 import { spawnSync } from 'node:child_process';
 import { NotAGitHubRepo } from './errors.ts';
 import { startSession, type BotSession } from './github-app.ts';
 import { botFor, readSettings } from './settings.ts';
-
-const usage = 'Usage: pr-feedback gh <args> | pr-feedback git <args> | pr-feedback token';
 
 /** `owner/repo` from a GitHub remote URL in any form git accepts (https, ssh, scp-style), or undefined. */
 function repoFromRemote(url: string): string | undefined {
@@ -49,11 +48,45 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv): number {
   return child.status ?? 1;
 }
 
-function runAs(session: BotSession, command: string, args: string[]): number {
-  switch (command) {
-    case 'gh':
-      return run('gh', args, { GH_TOKEN: session.token });
-    case 'git': {
+/** The bot's session for the current repo, or prints why there isn't one (and sets exit code 1). */
+async function botSession(): Promise<BotSession | undefined> {
+  const session = await Result.gen(async function* () {
+    const repo = yield* Result.await(currentRepo());
+    const settings = yield* Result.await(readSettings());
+    const bot = yield* botFor(settings, repo);
+    return Result.ok(yield* Result.await(startSession(bot, repo)));
+  });
+  if (session.isOk()) return session.value;
+  console.error(`pr-feedback: ${session.error.message}`);
+  process.exitCode = 1;
+  return undefined;
+}
+
+/**
+ * A command that hands every argument after its name, untouched, to the real program: no parsing, no
+ * --help or --version of its own, so `pr-feedback git push --force-with-lease` reaches git exactly as typed.
+ */
+function passThrough(name: string, description: string, runAsBot: (session: BotSession, args: string[]) => number) {
+  return new Command(name)
+    .description(description)
+    .argument('[args...]', `arguments for ${name}`)
+    .helpOption(false)
+    .allowUnknownOption()
+    .passThroughOptions()
+    .action(async (args: string[]) => {
+      const session = await botSession();
+      if (session !== undefined) process.exitCode = runAsBot(session, args);
+    });
+}
+
+const program = new Command('pr-feedback')
+  .description("Run gh and git as the bot set up for this folder's GitHub repo (see settings.ts).")
+  .enablePositionalOptions()
+  .addCommand(
+    passThrough('gh', "run gh with the bot's token", (session, args) => run('gh', args, { GH_TOKEN: session.token })),
+  )
+  .addCommand(
+    passThrough('git', "run git with the bot's token for github.com, and the bot as commit author", (session, args) => {
       // The token reaches git's credential helper through the environment, never the command line. Not
       // `gh auth git-credential`: it hands git your own saved gh login and ignores GH_TOKEN, so pushes would
       // silently go out as you instead of the bot.
@@ -65,30 +98,14 @@ function runAs(session: BotSession, command: string, args: string[]): number {
         GIT_COMMITTER_NAME: session.author.name,
         GIT_COMMITTER_EMAIL: session.author.email,
       });
-    }
-    default:
-      process.stdout.write(session.token);
-      return 0;
-  }
-}
-
-async function main(argv: string[]): Promise<number> {
-  const [command, ...args] = argv;
-  if (command !== 'gh' && command !== 'git' && command !== 'token') {
-    console.error(usage);
-    return 2;
-  }
-  const session = await Result.gen(async function* () {
-    const repo = yield* Result.await(currentRepo());
-    const settings = yield* Result.await(readSettings());
-    const bot = yield* botFor(settings, repo);
-    return Result.ok(yield* Result.await(startSession(bot, repo)));
+    }),
+  );
+program
+  .command('token')
+  .description('print a token for the bot (one hour, this repo only)')
+  .action(async () => {
+    const session = await botSession();
+    if (session !== undefined) process.stdout.write(session.token);
   });
-  if (session.isErr()) {
-    console.error(`pr-feedback: ${session.error.message}`);
-    return 1;
-  }
-  return runAs(session.value, command, args);
-}
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) await program.parseAsync();

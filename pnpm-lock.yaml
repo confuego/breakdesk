@@ -295,6 +295,9 @@ importers:
       better-result:
         specifier: 3.0.1
         version: 3.0.1
+      commander:
+        specifier: 15.1.0
+        version: 15.1.0
       hosted-git-info:
         specifier: 10.1.1
         version: 10.1.1
@@ -2323,6 +2326,10 @@ packages:
 
   command-exists@1.2.9:
     resolution: {integrity: sha512-LTQ/SGc+s0Xc0Fu5WaKnR0YiygZkm9eKFvyS+fRsU7/ZWFF8ykFM6Pc9aCVf1+xasOOZpO3BAVgVrKvsqKHV7w==}
+
+  commander@15.1.0:
+    resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
+    engines: {node: '>=22.12.0'}
 
   compress-commons@6.0.2:
     resolution: {integrity: sha512-6FqVXeETqWPoGcfzrXb37E50NP0LXT8kAMu5ooZayhWWdgEY4lBEEcbQNXtkuKQsGduxiIcI4gOTsxTmuq/bSg==}
@@ -5595,6 +5602,8 @@ snapshots:
       wcwidth: 1.0.1
 
   command-exists@1.2.9: {}
+
+  commander@15.1.0: {}
 
   compress-commons@6.0.2:
     dependencies:
