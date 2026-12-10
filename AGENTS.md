@@ -75,6 +75,12 @@ Rules for anyone changing this repo, people and AI agents alike.
   and keep them on the World.
 - The scenarios must exercise at least 80% of product code (lines, branches, functions); CI fails below that.
   Cover a gap with a scenario for the behaviour, not a test of the internals.
+- Developer tooling (packages tagged `type:tooling`, such as `packages/pr-feedback`) isn't product code: it has
+  no scenarios and is left out of the coverage figure. It's tested with its language's default test setup
+  (Vitest for TypeScript, pytest for Python) in the package's own `test/` folder, by behaviour: run its commands
+  as a user would, faking only what's outside the program (GitHub with `msw`, other programs with fakes on
+  `PATH`). It's still versioned and gets a changelog (its new commands are `feat`), but a release of it never
+  triggers a deployment.
 - Shared steps live in `packages/acceptance-tests/src/steps/`, one file per domain.
 
 ## Data
