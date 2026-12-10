@@ -206,6 +206,9 @@ importers:
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
+      arktype:
+        specifier: 3.0.5
+        version: 3.0.5
       knip:
         specifier: 6.53.0
         version: 6.53.0(@clack/prompts@1.7.0)

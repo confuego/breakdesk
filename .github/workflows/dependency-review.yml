@@ -1,0 +1,40 @@
+name: Dependency review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write # to post the dependency review comment
+
+jobs:
+  review:
+    name: Review new dependencies (licences, vulnerabilities, OpenSSF Scorecard, npm provenance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # GitHub's own action (github.com/actions, OpenSSF Scorecard 7.9). It reads the dependency graph, so the
+      # repo's Dependency graph setting must be on. Approved licences match the library-or-custom skill.
+      - name: Fail on unapproved licences or known vulnerabilities, and show each new package's Scorecard
+        id: review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, ISC, BlueOak-1.0.0
+          show-openssf-scorecard: true
+          warn-on-openssf-scorecard-level: 4
+          comment-summary-in-pr: on-failure
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools and dependencies (mise, pnpm, uv)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        # Only the tools this job needs; mise.toml's postinstall hook then runs pnpm install and uv sync.
+        with: { install_args: 'node pnpm uv python' }
+
+      - name: Warn about new npm packages published without npm provenance
+        if: always() && steps.review.outputs.dependency-changes != ''
+        env:
+          CHANGES: ${{ steps.review.outputs.dependency-changes }}
+        run: printenv CHANGES | node .github/scripts/check-provenance.mjs
