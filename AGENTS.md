@@ -17,6 +17,9 @@ Rules for anyone changing this repo, people and AI agents alike.
 - Commit messages and PR titles are [Conventional Commits](https://www.conventionalcommits.org), with the
   first line all lowercase: `feat(gateway): refuse calls over the monthly budget`. The `PR title` check enforces it.
 - Versions and changelogs come from those commit types (Nx Release); don't edit versions by hand.
+- Choose the type with the rules in [the `commit-message` skill](.claude/skills/commit-message/SKILL.md): the type
+  decides whether a package gets a new version. AI agents run that skill before every commit and every PR, and
+  say which type they chose and what it releases.
 
 ## CI
 
