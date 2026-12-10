@@ -56,14 +56,13 @@ async function worktreePaths(): Promise<string[]> {
 
 beforeEach(async () => {
   vi.stubEnv('PATH', realPath);
-  for (const who of ['AUTHOR', 'COMMITTER']) {
-    vi.stubEnv(`GIT_${who}_NAME`, 'Test');
-    vi.stubEnv(`GIT_${who}_EMAIL`, 'test@example.com');
-  }
   root = await mkdtemp(join(tmpdir(), 'pr-feedback-cleanup-'));
   await git(root, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
   await git(root, 'clone', '-q', join(root, 'origin.git'), 'clone');
   clone = join(root, 'clone');
+  // In the clone's own config, so it works where git has no identity (CI); worktrees share it.
+  await git(clone, 'config', 'user.name', 'Test');
+  await git(clone, 'config', 'user.email', 'test@example.com');
   await commit(clone);
   await git(clone, 'push', '-q', '-u', 'origin', 'main');
   process.chdir(clone);
