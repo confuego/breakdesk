@@ -11,7 +11,8 @@ Rules for anyone changing this repo, people and AI agents alike.
   quicker to review, easier to revert, and give each change its own entry in the changelog.
 - What has to land together stays together: a change and the scenarios that test it, a migration and the code
   that needs it, a fix and the docs it makes wrong. A refactor or tooling change that a feature depends on goes
-  first, in its own PR.
+  first, in its own PR. [The `pr-scope` skill](.claude/skills/pr-scope/SKILL.md) has the size guide and ways to
+  split; AI agents run it before starting a branch and before opening a PR.
 - PRs are squash-merged, and the PR title becomes the commit on `main`.
 - Commit messages and PR titles are [Conventional Commits](https://www.conventionalcommits.org), with the
   first line all lowercase: `feat(gateway): refuse calls over the monthly budget`. The `PR title` check enforces it.
