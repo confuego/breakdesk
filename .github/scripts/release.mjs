@@ -4,8 +4,8 @@
 //
 //   node .github/scripts/release.mjs --dry-run   # preview: changes no files, makes no commit or tag
 //   node .github/scripts/release.mjs             # bump versions, write CHANGELOG.md files, commit and tag
-import { execFileSync } from 'node:child_process';
 import { releaseChangelog, releaseVersion } from 'nx/release';
+import { simpleGit } from 'simple-git';
 
 /**
  * Returns each released package's new version and changelog entry: { '@breakdesk/oms-data': { releaseVersion, contents } }.
@@ -21,7 +21,7 @@ export async function release({ dryRun, commit = !dryRun }) {
   // Before the first release there are no tags to compare against. After it, a package that has never been
   // released still has no tag of its own: nx.json's fallbackCurrentVersionResolver "disk" makes Nx start that
   // package from the version in its package.json instead of failing.
-  const firstRelease = execFileSync('git', ['tag', '--list', '*@*'], { encoding: 'utf8' }).trim() === '';
+  const firstRelease = (await simpleGit().tags(['--list', '*@*'])).all.length === 0;
   const { workspaceVersion, projectsVersionData } = await releaseVersion({ dryRun, firstRelease, verbose: false });
   const { projectChangelogs = {} } = await releaseChangelog({
     version: workspaceVersion,

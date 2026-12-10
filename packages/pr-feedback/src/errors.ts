@@ -1,0 +1,20 @@
+// Expected failures, returned as results (ADR 0004). Each is a real Error with a name, so it keeps a stack trace.
+import { TaggedError } from 'better-result';
+
+export class SettingsMissing extends TaggedError('SettingsMissing')<{ path: string; message: string }> {}
+
+export class SettingsInvalid extends TaggedError('SettingsInvalid')<{ path: string; message: string }> {}
+
+export class NoBotForRepo extends TaggedError('NoBotForRepo')<{ repo: string; message: string }> {}
+
+export class NotAGitHubRepo extends TaggedError('NotAGitHubRepo')<{ message: string }> {}
+
+export class PrivateKeyUnreadable extends TaggedError('PrivateKeyUnreadable')<{
+  path: string;
+  cause: unknown;
+  message: string;
+}> {}
+
+export class AppNotInstalled extends TaggedError('AppNotInstalled')<{ bot: string; repo: string; message: string }> {}
+
+export class GitHubRequestFailed extends TaggedError('GitHubRequestFailed')<{ cause: unknown; message: string }> {}
