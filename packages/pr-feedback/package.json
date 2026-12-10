@@ -1,0 +1,34 @@
+{
+  "name": "@breakdesk/pr-feedback",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "pr-feedback": "./src/cli.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "lint": "oxlint --type-aware --config ../../.oxlintrc.json .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@octokit/auth-app": "8.3.1",
+    "@octokit/request": "10.0.19",
+    "arktype": "3.0.5",
+    "better-result": "3.0.1",
+    "commander": "15.1.0",
+    "hosted-git-info": "10.1.1",
+    "simple-git": "4.1.0"
+  },
+  "devDependencies": {
+    "@types/hosted-git-info": "3.0.5",
+    "@types/node": "26.6.11",
+    "msw": "3.0.10",
+    "vitest": "5.1.2"
+  },
+  "nx": {
+    "tags": [
+      "type:tooling"
+    ]
+  }
+}
