@@ -9,6 +9,7 @@
 // The repo is this folder's `origin` remote, or $PR_FEEDBACK_REPO (owner/repo). Bots come from the settings file
 // (see settings.ts). Your own gh and git sign-ins and config are untouched.
 import { Result } from 'better-result';
+import hostedGitInfo from 'hosted-git-info';
 import { spawnSync } from 'node:child_process';
 import { NotAGitHubRepo } from './errors.ts';
 import { startSession, type BotSession } from './github-app.ts';
@@ -16,9 +17,10 @@ import { botFor, readSettings } from './settings.ts';
 
 const usage = 'Usage: pr-feedback gh <args> | pr-feedback git <args> | pr-feedback token';
 
-/** `owner/repo` from a GitHub remote URL (https or ssh), or undefined for anything else. */
-export function repoFromRemote(url: string): string | undefined {
-  return /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url.trim())?.[1];
+/** `owner/repo` from a GitHub remote URL in any form git accepts (https, ssh, scp-style), or undefined. */
+function repoFromRemote(url: string): string | undefined {
+  const remote = hostedGitInfo.fromUrl(url.trim());
+  return remote?.type === 'github' ? `${remote.user}/${remote.project}` : undefined;
 }
 
 function currentRepo(): Result<string, NotAGitHubRepo> {
