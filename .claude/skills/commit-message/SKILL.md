@@ -46,8 +46,9 @@ Traps:
 - **"It fixes something" is not enough for `fix`.** Fixing a test, a CI script or a build setting is `test`, `ci` or
   `build`: `fix` is for behaviour of product code. Example: making the Testcontainers trial print its summary once is
   `test(acceptance-tests)`, not `fix`.
-- **Dependency and lockfile changes are never `fix` or `feat`.** Nx counts a lockfile change as touching every
-  package, so `fix(deps): ...` would bump every package with an empty changelog. Use `build` (or `build(deps)`).
+- **Dependency and lockfile changes are never `fix` or `feat`.** Nx counts a package as touched when its own
+  dependencies change in the lockfile (`projectsAffectedByDependencyUpdates: "auto"` in `nx.json`), so
+  `fix(deps): ...` would bump each of those packages with an empty changelog. Use `build` (or `build(deps)`).
   The exception: upgrading a library _to fix a bug users hit_ in a released package is `fix(<package>)`, and says so.
 - **CI checks that guard the product are still `ci`**, even when they catch real bugs.
 - When two rows fit, the earlier row wins (the table is ordered by release effect), but first ask whether it should
