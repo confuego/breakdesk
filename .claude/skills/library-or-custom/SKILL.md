@@ -1,0 +1,83 @@
+---
+name: library-or-custom
+description: Decide whether a BreakDesk change should use Node's standard library, a library already in the repo, a new library, or hand-written code, and check a new library before adding it. Use before writing a helper or utility, before adding a dependency, and when a review finds hard-to-read hand-rolled code (string-built markdown, hand-parsed formats, home-made retries). AGENTS.md requires it.
+---
+
+# /library-or-custom
+
+Hand-written code for a solved problem is code we must read, test, document and fix forever, and it usually
+misses edge cases a library has already met (escaping, encodings, time zones, retries). A library is code we
+must trust, update and audit. This skill picks the cheaper of the two, and makes the choice visible in the PR.
+
+## 1. Name the problem
+
+One sentence, in general terms: "build a markdown table", "parse CLI flags", "retry a call with backoff",
+"compare two versions". Then ask: is this **BreakDesk's own logic** (allocations, budgets, approvals, what Maya
+sees) or a **general problem** many programs share?
+
+- **Our own logic:** write it, in the package it belongs to. Stop here.
+- **A general problem:** continue.
+
+## 2. Look for what we already have, in this order
+
+1. **Node's standard library.** It covers more than people expect: `util.parseArgs` (CLI flags),
+   `util.styleText` (terminal colours), `fs.glob`, `fetch`, `AbortSignal.timeout`, `structuredClone`,
+   `crypto.randomUUID`, `Intl` (numbers, dates, plurals), `URL`.
+2. **A library already in the repo** for the job: ArkType (validation), `yaml`, Kysely (SQL), `simple-git`,
+   `@nx/devkit`, Testcontainers. Check `package.json` files before adding a second library for the same job.
+3. **A new library.** Continue to step 3.
+
+## 3. Check a candidate library
+
+All of these, and note the answers in the PR description:
+
+| Check                 | Where                                                                 | Good enough                                                                         |
+| --------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Maintainer            | the repo, npm page                                                    | a known organisation, a well-known author, or an active team; not an abandoned fork |
+| Recent releases       | npm versions, GitHub releases                                         | a release in the last year, and issues answered                                     |
+| Usage                 | weekly downloads, dependents                                          | widely used for this job                                                            |
+| Licence               | `package.json`                                                        | MIT, Apache-2.0, BSD or ISC. Ask before anything else (AGPL, source-available)      |
+| Types                 | the package                                                           | ships its own TypeScript types, or has maintained `@types/*`                        |
+| Size and dependencies | `pnpm view <pkg> dependencies`, the repo                              | few dependencies; no native build step                                              |
+| Security              | [OpenSSF Scorecard](https://scorecard.dev), `pnpm audit` after adding | no open advisories; a reasonable Scorecard                                          |
+| Fit                   | its README                                                            | does the job without wrappers or workarounds; ESM                                   |
+
+If two libraries pass, prefer the one with fewer dependencies and the smaller API. If none passes, write it
+yourself (step 5) and say which libraries you rejected and why.
+
+## 4. Decide
+
+**Use a library** when any of these is true:
+
+- the problem has edge cases that are easy to get wrong (escaping, quoting, encodings, dates and time zones,
+  money, concurrency, retries and backoff, parsing any real format);
+- the hand-written version would be more than about 20 lines, or need its own comments to explain;
+- the same thing is (or will be) done in more than one place.
+
+**Write it yourself** when all of these are true:
+
+- the standard library does almost all of it, and ours is a few obvious lines;
+- no library passes step 3, or the best one is far bigger than the problem;
+- it's in one place, and reads clearly without a comment explaining how it works.
+
+Example: building one line of markdown with a template string is fine. Building tables, escaping cell text, or
+assembling whole documents from arrays of strings is a solved problem: use a library (for example
+`markdown-table`, or `mdast-util-to-markdown` for whole documents) once it appears in more than one place.
+
+## 5. If you write it yourself
+
+- One named function, in the package that uses it (or a shared package once two need it), never copied.
+- A doc comment with an example of input and output.
+- Covered by the business scenarios like any other product code (80% bar).
+
+## 6. If you add a library
+
+- Add it to the package that imports it, pinned exactly: `pnpm --filter <package> add --save-exact <pkg>@<version>`.
+  knip fails CI if it's declared in the wrong place or unused.
+- Versions released less than a day ago are blocked (pnpm `minimumReleaseAge`); pick the previous release rather
+  than adding an exception.
+- In the PR description, under "Why": the problem, what step 2 found, the library's step 3 answers, and what it
+  replaces. A library that shapes how much of the code is written (a framework, an ORM, a result type) gets an
+  ADR instead.
+- A dependency added by itself is a `build(deps)` PR; added with the code that uses it, the PR takes that code's
+  type (commit-message skill).
