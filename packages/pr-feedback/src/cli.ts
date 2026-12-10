@@ -56,7 +56,9 @@ function runAs(session: BotSession, command: string, args: string[]): number {
     case 'gh':
       return run('gh', args, { GH_TOKEN: session.token });
     case 'git': {
-      // The token reaches git's credential helper through the environment, never the command line.
+      // The token reaches git's credential helper through the environment, never the command line. Not
+      // `gh auth git-credential`: it hands git your own saved gh login and ignores GH_TOKEN, so pushes would
+      // silently go out as you instead of the bot.
       const helper = '!f() { echo username=x-access-token; echo "password=$PR_FEEDBACK_TOKEN"; }; f';
       return run('git', ['-c', 'credential.helper=', '-c', `credential.https://github.com.helper=${helper}`, ...args], {
         PR_FEEDBACK_TOKEN: session.token,
