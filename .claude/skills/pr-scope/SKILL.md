@@ -31,6 +31,13 @@ Merge two lines into one PR only if one can't land without the other:
   step the feature will use; a fix found while doing something else.
 - **Apart, any order:** anything else that could merge alone, even if it was found in the same session.
 
+**Choose the libraries for the whole plan up front.** Slice the code, not the decisions: if a later slice will
+need a library for something this slice already does by hand (parsing command-line arguments, building
+markdown, calling an API), use the library in this slice, so no slice writes code the next one replaces. Run
+the library-or-custom skill against the whole plan, not only the first slice. Example: `pr-feedback`'s first PR
+had three commands that only passed their arguments through, but later slices add commands with options, so
+it adopted Commander straight away rather than hand-parsing and switching later.
+
 Each group must leave `main` working after it merges: checks pass, and the previous release still runs on the
 schema (ADR 0002).
 
