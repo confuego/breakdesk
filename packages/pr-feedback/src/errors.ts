@@ -26,3 +26,5 @@ export class PullRequestNotFound extends TaggedError('PullRequestNotFound')<{
 }> {}
 
 export class UnexpectedGitHubResponse extends TaggedError('UnexpectedGitHubResponse')<{ message: string }> {}
+
+export class GitFailed extends TaggedError('GitFailed')<{ cause: unknown; message: string }> {}
