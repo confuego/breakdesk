@@ -18,7 +18,9 @@ import { releaseChangelog, releaseVersion } from 'nx/release';
  *   commit: make the release commit and tags; defaults to the opposite of dryRun.
  */
 export async function release({ dryRun, commit = !dryRun }) {
-  // Before the first release there are no tags to compare against.
+  // Before the first release there are no tags to compare against. After it, a package that has never been
+  // released still has no tag of its own: nx.json's fallbackCurrentVersionResolver "disk" makes Nx start that
+  // package from the version in its package.json instead of failing.
   const firstRelease = execFileSync('git', ['tag', '--list', '*@*'], { encoding: 'utf8' }).trim() === '';
   const { workspaceVersion, projectsVersionData } = await releaseVersion({ dryRun, firstRelease, verbose: false });
   const { projectChangelogs = {} } = await releaseChangelog({

@@ -31,7 +31,8 @@
         "commit": false,
         "tag": false,
         "stageChanges": true
-      }
+      },
+      "fallbackCurrentVersionResolver": "disk"
     },
     "changelog": {
       "workspaceChangelog": false,
