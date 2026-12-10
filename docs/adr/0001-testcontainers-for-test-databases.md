@@ -1,6 +1,6 @@
 # 1. Tests get a real Postgres from Testcontainers
 
-- **Status:** accepted for local runs; CI trial pending
+- **Status:** accepted
 - **Date:** 2026-12-08
 
 ## Context
@@ -101,14 +101,14 @@ We adopted it only after a trial (`packages/acceptance-tests/scripts/testcontain
 
 ## Results
 
-| Where                          | Runs | Failed | Container start p50 | p95   | Max   | Passed  |
-| ------------------------------ | ---- | ------ | ------------------- | ----- | ----- | ------- |
-| Local workstation (2026-12-07) | 200  | 0      | 1.9 s               | 2.6 s | 2.6 s | yes     |
-| GitHub Actions `ubuntu-24.04`  | 50   | –      | –                   | –     | –     | pending |
+| Where                                      | Runs | Failed | Container start p50 | p95   | Max   | Passed |
+| ------------------------------------------ | ---- | ------ | ------------------- | ----- | ----- | ------ |
+| Local workstation (2026-12-07)             | 200  | 0      | 1.9 s               | 2.6 s | 2.6 s | yes    |
+| GitHub Actions `ubuntu-24.04` (2026-12-10) | 50   | 0      | 1.5 s               | 2.1 s | 3.4 s | yes    |
 
 ## Consequences
 
 - Tests need Docker, locally and in CI. There is no "no database" mode.
-- If the CI trial misses the bar, CI switches to a GitHub Actions Postgres service container started before
+- If a later trial misses the bar, CI switches to a GitHub Actions Postgres service container started before
   the job. The tests don't change; only the connection settings do.
 - Re-run the trial (the `Testcontainers trial` workflow) after changing the CI runner image or the Postgres image.

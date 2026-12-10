@@ -13,6 +13,9 @@ Rules for anyone changing this repo, people and AI agents alike.
   that needs it, a fix and the docs it makes wrong. A refactor or tooling change that a feature depends on goes
   first, in its own PR. [The `pr-scope` skill](.claude/skills/pr-scope/SKILL.md) has the size guide and ways to
   split; AI agents run it before starting a branch and before opening a PR.
+- AI agents never approve or merge a PR; a person does. Where the repo owner has set one up, agents push and
+  open PRs under their own GitHub identity (a GitHub App or a machine account), so the owner can approve them:
+  GitHub never lets a PR's author approve it.
 - PRs are squash-merged, and the PR title becomes the commit on `main`.
 - PR descriptions follow [the PR template](.github/pull_request_template.md): why, what changed, how it was
   checked, and what's left for later. GitHub fills it in on the web; with `gh pr create`, start from it
@@ -20,6 +23,9 @@ Rules for anyone changing this repo, people and AI agents alike.
 - Commit messages and PR titles are [Conventional Commits](https://www.conventionalcommits.org), with the
   first line all lowercase: `feat(gateway): refuse calls over the monthly budget`. The `PR title` check enforces it.
 - Versions and changelogs come from those commit types (Nx Release); don't edit versions by hand.
+- Choose the type with the rules in [the `commit-message` skill](.claude/skills/commit-message/SKILL.md): the type
+  decides whether a package gets a new version. AI agents run that skill before every commit and every PR, and
+  say which type they chose and what it releases.
 
 ## CI
 
