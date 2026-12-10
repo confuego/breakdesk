@@ -1,0 +1,27 @@
+{
+  "name": "@breakdesk/pr-feedback",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "pr-feedback": "./src/cli.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "lint": "oxlint --type-aware --config ../../.oxlintrc.json .",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@octokit/auth-app": "8.3.1",
+    "@octokit/request": "10.0.19",
+    "arktype": "3.0.5",
+    "better-result": "3.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11"
+  },
+  "nx": {
+    "tags": [
+      "type:tooling"
+    ]
+  }
+}

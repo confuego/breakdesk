@@ -86,6 +86,9 @@ answer, and ours, is to use each for what it's good at, and to close the visibil
   plan) is the first code with several fallible steps in a row, so it's where a library starts to pay off and
   can be judged on real code; `migrate()` is too small to show the difference. Until then, our own type
   (option 2) is used. This ADR is updated with the outcome: better-result, our own type, or Effect.
+- **Trial first:** better-result 3 is tried in `packages/pr-feedback` (developer tooling: settings file, GitHub
+  App tokens) before the gateway, where a poor fit costs little. Notes from that trial go here, and feed the
+  gateway decision.
 
 ## Consequences
 

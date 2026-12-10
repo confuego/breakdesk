@@ -7,10 +7,12 @@
     "test:affected": "nx affected -t test",
     "release:dry": "node .github/scripts/release.mjs --dry-run",
     "format": "oxfmt && uv run --directory python ruff format .",
-    "format:check": "oxfmt --check && uv run --directory python ruff format --check ."
+    "format:check": "oxfmt --check && uv run --directory python ruff format --check .",
+    "pr-feedback": "pr-feedback"
   },
   "devDependencies": {
     "@breakdesk/acceptance-tests": "workspace:*",
+    "@breakdesk/pr-feedback": "workspace:*",
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
     "@nx/devkit": "24.1.1",
