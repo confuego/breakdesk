@@ -8,3 +8,9 @@ allowBuilds:
   ssh2: false
   protobufjs: false
 saveExact: true
+# Patch-level fixes for dev-only advisories whose parents pin an old version. Remove each once its parent updates.
+overrides:
+  # GHSA-w5hq-g745-h8pq. @cucumber/messages (via quickpickle) pins uuid 11.0.5.
+  '@cucumber/messages>uuid': 11.1.1
+  # GHSA-3924-r96c-gp9w. nx, @nx/devkit and @nxlv/python pin minimatch 11.0.8.
+  'minimatch@11.0.8': 11.0.10
