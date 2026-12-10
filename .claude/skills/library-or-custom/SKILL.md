@@ -1,6 +1,6 @@
 ---
 name: library-or-custom
-description: Decide whether a BreakDesk change should use Node's standard library, a library already in the repo, a new library, or hand-written code, and check a new library before adding it. Use before writing a helper or utility, before adding a dependency, and when a review finds hard-to-read hand-rolled code (string-built markdown, hand-parsed formats, home-made retries). AGENTS.md requires it.
+description: Decide whether a BreakDesk change should use Node's standard library, a library already in the repo, a new library, or hand-written code, and check a new library before adding it. Also decides whether a new skill, command or agent workflow is needed, or one already exists. Use before writing a helper or utility, before adding a dependency, before writing a skill, and when a review finds hard-to-read hand-rolled code (string-built markdown, hand-parsed formats, home-made retries). AGENTS.md requires it.
 ---
 
 # /library-or-custom
@@ -26,6 +26,23 @@ sees) or a **general problem** many programs share?
 2. **A library already in the repo** for the job: ArkType (validation), `yaml`, Kysely (SQL), `simple-git`,
    `@nx/devkit`, Testcontainers. Check `package.json` files before adding a second library for the same job.
 3. **A new library.** Continue to step 3.
+
+### For a skill, command or agent workflow
+
+The same rule applies to instructions for AI agents: a skill someone else maintains is one we don't have to.
+Before writing a new skill, look in this order:
+
+1. **This repo's skills** (`.claude/skills/`): extend one that covers part of the job instead of adding a second.
+2. **Claude Code's built-in commands and skills** (the `/` menu and [the docs](https://code.claude.com/docs)):
+   many repo-level jobs (reviewing, opening and watching PRs) already exist, and some can be customised from a
+   file in the repo.
+3. **Plugins:** Anthropic's official ones first, then community plugins. Judge a community plugin with the
+   step 3 checks (maintainer, recent releases, usage, licence). Most are one person's project: borrow their
+   ideas rather than depend on them.
+
+Use or customise what exists unless it can't do something the job needs. If you still write your own, say in
+the PR what you looked at and what each one couldn't do (for example: "`/steward` fixes comments straight away
+and only a person can start it; we need a plan approved first and a watcher that starts by itself").
 
 ## 3. Check a candidate library
 

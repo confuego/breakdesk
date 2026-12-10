@@ -59,8 +59,9 @@ Rules for anyone changing this repo, people and AI agents alike.
 - Each package declares every dependency it imports, and nothing it doesn't; `pnpm exec knip` checks this in CI.
 - Pin dependency versions exactly. Prefer Node's standard library, then a maintained library, over hand-written
   code for solved problems (markdown, parsing, dates, retries): hand-rolled versions are hard to read and miss
-  edge cases. [The `library-or-custom` skill](.claude/skills/library-or-custom/SKILL.md) has the checks; AI
-  agents run it before writing a helper and before adding a dependency.
+  edge cases. The same goes for skills: use or customise this repo's skills, Claude Code's built-in ones or a
+  plugin before writing a new one. [The `library-or-custom` skill](.claude/skills/library-or-custom/SKILL.md)
+  has the checks; AI agents run it before writing a helper, adding a dependency or writing a skill.
 - Keep related files together: a script lives in the package it serves.
 
 ## Tests
