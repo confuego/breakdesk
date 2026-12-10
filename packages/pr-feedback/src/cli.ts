@@ -87,8 +87,10 @@ function passThrough(name: string, description: string, runAsBot: (session: BotS
     });
 }
 
-/** The `pr-feedback` command line. A new one each call, so tests can run it more than once. */
-/** `input` is where the setup screen reads keys from; tests type into it. */
+/**
+ * The `pr-feedback` command line. A new one each call, so tests can run it more than once. `input` is where the
+ * setup screen reads keys from; tests type into it.
+ */
 export function createProgram(input: Readable = process.stdin): Command {
   const program = new Command('pr-feedback')
     .description("Run gh and git as the bot set up for this folder's GitHub repo (see settings.ts).")
