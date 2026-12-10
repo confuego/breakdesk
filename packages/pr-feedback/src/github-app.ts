@@ -2,16 +2,23 @@
 // permissions the app was given. @octokit/auth-app signs the app's requests with its private key.
 import { createAppAuth } from '@octokit/auth-app';
 import { Octokit } from '@octokit/core';
+import { paginateGraphQL } from '@octokit/plugin-paginate-graphql';
 import { RequestError } from '@octokit/request-error';
 import { Result } from 'better-result';
 import { readFile } from 'node:fs/promises';
 import { AppNotInstalled, GitHubRequestFailed, PrivateKeyUnreadable } from './errors.ts';
 import { expandHome, type Bot } from './settings.ts';
 
+/** Octokit with `graphql.paginate`, for reading lists longer than one page. */
+const GitHub = Octokit.plugin(paginateGraphQL);
+export type GitHub = InstanceType<typeof GitHub>;
+
 export type BotSession = {
+  /** The repo the session works on, `owner/repo`. */
+  repo: string;
   token: string;
   /** A GitHub client signed in as the bot, for this repo only. */
-  github: Octokit;
+  github: GitHub;
   /** For commits: `<name>[bot] <id+name[bot]@users.noreply.github.com>`, which GitHub links to the app. */
   author: { name: string; email: string };
 };
@@ -59,7 +66,7 @@ export async function startSession(
           new GitHubRequestFailed({ cause, message: `Couldn't get a token for ${bot.name} on ${repo}` }),
       }),
     );
-    const github = new Octokit({ auth: token });
+    const github = new GitHub({ auth: token });
     const login = `${bot.name}[bot]`;
     const user = yield* Result.await(
       Result.tryPromise({
@@ -68,6 +75,7 @@ export async function startSession(
       }),
     );
     return Result.ok({
+      repo,
       token,
       github,
       author: { name: login, email: `${user.data.id}+${login}@users.noreply.github.com` },

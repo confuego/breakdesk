@@ -1,19 +1,22 @@
 #!/usr/bin/env node
-// Runs gh or git as the bot set up for the current repo, so an agent's pushes, PRs and comments come from the
-// bot rather than from you (AGENTS.md: a PR's author can't approve it).
+// Works on the current repo's pull requests as the bot set up for it, so an agent's pushes, PRs and comments come
+// from the bot rather than from you (AGENTS.md: a PR's author can't approve it).
 //
 //   pr-feedback gh pr create ...     gh, with the bot's token
 //   pr-feedback git push ...         git, with the bot's token for github.com and the bot as commit author
 //   pr-feedback token                print a token (one hour, this repo only)
+//   pr-feedback feedback 12          the review feedback on PR 12 to act on, as JSON (see feedback.ts)
 //
 // The repo is this folder's `origin` remote, or $PR_FEEDBACK_REPO (owner/repo). Bots come from the settings file
 // (see settings.ts). Your own gh and git sign-ins and config are untouched.
 import { Result } from 'better-result';
-import { Command } from 'commander';
+import { type } from 'arktype';
+import { Command, InvalidArgumentError } from 'commander';
 import hostedGitInfo from 'hosted-git-info';
 import { simpleGit } from 'simple-git';
 import { spawnSync } from 'node:child_process';
 import { NotAGitHubRepo } from './errors.ts';
+import { readFeedback } from './feedback.ts';
 import { startSession, type BotSession } from './github-app.ts';
 import { botFor, readSettings } from './settings.ts';
 
@@ -117,7 +120,34 @@ export function createProgram(): Command {
       const session = await botSession();
       if (session !== undefined) process.stdout.write(session.token);
     });
+  program
+    .command('feedback')
+    .description(
+      'print, as JSON, the unresolved review threads and the reviews and comments since the last commit on a pull ' +
+        'request, from people with write access only',
+    )
+    .argument('<pr>', 'pull request number', pullRequestNumber)
+    .action(async (number: number) => {
+      const session = await botSession();
+      if (session === undefined) return;
+      const feedback = await readFeedback(session, number);
+      if (feedback.isErr()) {
+        console.error(`pr-feedback: ${feedback.error.message}`);
+        process.exitCode = 1;
+        return;
+      }
+      process.stdout.write(`${JSON.stringify(feedback.value, null, 2)}\n`);
+    });
   return program;
+}
+
+const PullRequestNumber = type('string.integer.parse').to('number > 0');
+
+/** Commander's parser for a pull request number argument. */
+function pullRequestNumber(value: string): number {
+  const number = PullRequestNumber(value);
+  if (number instanceof type.errors) throw new InvalidArgumentError(`${value} isn't a pull request number`);
+  return number;
 }
 
 if (import.meta.main) await createProgram().parseAsync();
