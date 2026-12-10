@@ -18,15 +18,8 @@ Anything surprising, or left out on purpose, goes here too. -->
 ## How it was checked
 
 <!-- The scenarios that cover the change, commands run and their results, what you looked at by hand.
-Say what couldn't be checked, and why. -->
+Say what couldn't be checked, and why, and which docs or ADRs you updated (or that none needed it). -->
 
 ## Not in this PR
 
 <!-- Follow-up work, and related changes split into their own PRs (pr-scope skill). Delete if none. -->
-
-## Checklist
-
-- [ ] Small enough to review in one sitting, and does one thing (pr-scope skill)
-- [ ] New or changed behaviour has a scenario in `features/`
-- [ ] Docs and ADRs that this change makes wrong are updated
-- [ ] Synthetic data only; no secrets, real firms or personal details
