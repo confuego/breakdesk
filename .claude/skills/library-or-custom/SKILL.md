@@ -53,17 +53,17 @@ and only a person can start it; we need a plan approved first and a watcher that
 All of these, **for every package you add, including type packages and anything that arrives with it as a new
 dependency**, and note the answers in the PR description:
 
-| Check                 | Where                                                                 | Good enough                                                                         |
-| --------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Maintainer            | the repo, npm page                                                    | a known organisation, a well-known author, or an active team; not an abandoned fork |
-| Recent releases       | npm versions, GitHub releases                                         | a release in the last year, and issues answered                                     |
-| Usage                 | weekly downloads, dependents                                          | widely used for this job                                                            |
-| Licence               | `package.json`                                                        | MIT, Apache-2.0, BSD or ISC. Ask before anything else (AGPL, source-available)      |
-| Types                 | the package                                                           | ships its own TypeScript types, or has maintained `@types/*`                        |
-| Size and dependencies | `pnpm view <pkg> dependencies`, the repo                              | few dependencies; no native build step                                              |
-| Security              | [OpenSSF Scorecard](https://scorecard.dev), `pnpm audit` after adding | no open advisories; a reasonable Scorecard                                          |
-| Provenance            | `pnpm view <pkg>@<version> dist.attestations`                         | published with npm provenance (built by CI from its public repo), or say why not    |
-| Fit                   | its README                                                            | does the job without wrappers or workarounds; ESM                                   |
+| Check                 | Where                                                                 | Good enough                                                                                   |
+| --------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Maintainer            | the repo, npm page                                                    | a known organisation, a well-known author, or an active team; not an abandoned fork           |
+| Recent releases       | npm versions, GitHub releases                                         | a release in the last year, and issues answered                                               |
+| Usage                 | weekly downloads, dependents                                          | widely used for this job                                                                      |
+| Licence               | `package.json`                                                        | MIT, Apache-2.0, BSD, ISC or BlueOak-1.0.0. Ask before anything else (AGPL, source-available) |
+| Types                 | the package                                                           | ships its own TypeScript types, or has maintained `@types/*`                                  |
+| Size and dependencies | `pnpm view <pkg> dependencies`, the repo                              | few dependencies; no native build step                                                        |
+| Security              | [OpenSSF Scorecard](https://scorecard.dev), `pnpm audit` after adding | no open advisories; a reasonable Scorecard                                                    |
+| Provenance            | `pnpm view <pkg>@<version> dist.attestations`                         | published with npm provenance (built by CI from its public repo), or say why not              |
+| Fit                   | its README                                                            | does the job without wrappers or workarounds; ESM                                             |
 
 If two libraries pass, prefer the one with fewer dependencies and the smaller API. If none passes, write it
 yourself (step 5) and say which libraries you rejected and why.
