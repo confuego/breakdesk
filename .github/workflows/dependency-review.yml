@@ -23,4 +23,3 @@ jobs:
           show-openssf-scorecard: true
           warn-on-openssf-scorecard-level: 4
           comment-summary-in-pr: on-failure
-
