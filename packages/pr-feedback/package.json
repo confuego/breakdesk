@@ -15,7 +15,8 @@
     "@octokit/request": "10.0.19",
     "arktype": "3.0.5",
     "better-result": "3.0.1",
-    "hosted-git-info": "10.1.1"
+    "hosted-git-info": "10.1.1",
+    "simple-git": "4.1.0"
   },
   "devDependencies": {
     "@types/hosted-git-info": "3.0.5",

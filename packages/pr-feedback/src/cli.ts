@@ -10,6 +10,7 @@
 // (see settings.ts). Your own gh and git sign-ins and config are untouched.
 import { Result } from 'better-result';
 import hostedGitInfo from 'hosted-git-info';
+import { simpleGit } from 'simple-git';
 import { spawnSync } from 'node:child_process';
 import { NotAGitHubRepo } from './errors.ts';
 import { startSession, type BotSession } from './github-app.ts';
@@ -23,16 +24,19 @@ function repoFromRemote(url: string): string | undefined {
   return remote?.type === 'github' ? `${remote.user}/${remote.project}` : undefined;
 }
 
-function currentRepo(): Result<string, NotAGitHubRepo> {
+async function currentRepo(): Promise<Result<string, NotAGitHubRepo>> {
   const fromEnv = process.env['PR_FEEDBACK_REPO'];
   if (fromEnv !== undefined && fromEnv !== '') return Result.ok(fromEnv);
-  const remote = spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' });
-  const repo = remote.status === 0 ? repoFromRemote(remote.stdout) : undefined;
-  return repo === undefined
-    ? Result.err(
-        new NotAGitHubRepo({ message: "This folder's origin isn't a GitHub repo; set PR_FEEDBACK_REPO=owner/repo" }),
-      )
-    : Result.ok(repo);
+  const notGitHub = new NotAGitHubRepo({
+    message: "This folder's origin isn't a GitHub repo; set PR_FEEDBACK_REPO=owner/repo",
+  });
+  const remote = await Result.tryPromise({
+    try: () => simpleGit().remote(['get-url', 'origin']),
+    catch: () => notGitHub,
+  });
+  if (remote.isErr()) return remote;
+  const repo = repoFromRemote(remote.value ?? '');
+  return repo === undefined ? Result.err(notGitHub) : Result.ok(repo);
 }
 
 function run(command: string, args: string[], env: NodeJS.ProcessEnv): number {
@@ -72,7 +76,7 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const session = await Result.gen(async function* () {
-    const repo = yield* currentRepo();
+    const repo = yield* Result.await(currentRepo());
     const settings = yield* Result.await(readSettings());
     const bot = yield* botFor(settings, repo);
     return Result.ok(yield* Result.await(startSession(bot, repo)));
