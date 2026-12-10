@@ -13,6 +13,9 @@ Rules for anyone changing this repo, people and AI agents alike.
   that needs it, a fix and the docs it makes wrong. A refactor or tooling change that a feature depends on goes
   first, in its own PR. [The `pr-scope` skill](.claude/skills/pr-scope/SKILL.md) has the size guide and ways to
   split; AI agents run it before starting a branch and before opening a PR.
+- AI agents never approve or merge a PR; a person does. Where the repo owner has set one up, agents push and
+  open PRs under their own GitHub identity (a GitHub App or a machine account), so the owner can approve them:
+  GitHub never lets a PR's author approve it.
 - PRs are squash-merged, and the PR title becomes the commit on `main`.
 - Commit messages and PR titles are [Conventional Commits](https://www.conventionalcommits.org), with the
   first line all lowercase: `feat(gateway): refuse calls over the monthly budget`. The `PR title` check enforces it.
