@@ -89,9 +89,9 @@ answer, and ours, is to use each for what it's good at, and to close the visibil
 - **Trial first:** better-result 3 is tried in `packages/pr-feedback` (developer tooling: settings file, GitHub
   App tokens) before the gateway, where a poor fit costs little. Notes from that trial go here, and feed the
   gateway decision.
-  - **Style:** a function with two or more steps that can fail uses `Result.gen`, so each step is
-    `const x = yield* step()` and the first failure ends the function. A single step is checked with
-    `if (result.isErr())`.
+  - **Style:** a function that runs two or more steps that can fail, one after another, uses `Result.gen`,
+    so each step is `const x = yield* step()` and the first failure ends the function. One step that can fail,
+    followed by work on its value, uses `result.andThen(...)` (or `.map` when that work can't fail).
 
 ## Consequences
 

@@ -30,14 +30,12 @@ async function currentRepo(): Promise<Result<string, NotAGitHubRepo>> {
   const notGitHub = new NotAGitHubRepo({
     message: "This folder's origin isn't a GitHub repo; set PR_FEEDBACK_REPO=owner/repo",
   });
-  return Result.gen(async function* () {
-    const remote = yield* Result.await(
-      Result.tryPromise({
-        try: () => simpleGit().remote(['get-url', 'origin']),
-        catch: () => notGitHub,
-      }),
-    );
-    const repo = repoFromRemote(remote ?? '');
+  const remote = await Result.tryPromise({
+    try: () => simpleGit().remote(['get-url', 'origin']),
+    catch: () => notGitHub,
+  });
+  return remote.andThen((url) => {
+    const repo = repoFromRemote(url ?? '');
     return repo === undefined ? Result.err(notGitHub) : Result.ok(repo);
   });
 }
