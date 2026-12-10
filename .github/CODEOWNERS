@@ -1,0 +1,4 @@
+# Who reviews changes to which files. GitHub asks these people for a review on every PR that touches them.
+# The last matching line wins; owners need write access. Nothing requires their approval yet: the main
+# ruleset only does once PRs come from an account other than the owner's (a PR's author can't approve it).
+* @confuego
