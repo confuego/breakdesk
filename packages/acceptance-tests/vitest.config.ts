@@ -31,6 +31,8 @@ export default defineConfig({
       include: ['packages/*/src/**/*.ts', 'apps/*/src/**/*.ts'],
       exclude: [
         'packages/acceptance-tests/**',
+        // Developer tooling, tested by hand rather than by business scenarios (AGENTS.md, "Tests").
+        'packages/pr-feedback/**',
         // Migrations run once in global setup, outside the measured test workers. If one breaks, every scenario fails.
         'packages/*/src/migrate.ts',
         'packages/*/src/migrations/**',

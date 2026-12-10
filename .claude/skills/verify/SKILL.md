@@ -13,7 +13,10 @@ plus uncommitted ones) and, if a PR exists, its description's checklist (`gh pr 
    - PR checklist items with **no scenario**
    - scenarios whose steps have **no step definition** (QuickPickle reports these as undefined)
    - `@ui` scenarios that ran only at API level
-3. **Report** as a short table: check, scenario, result. Then one line: "Verified" only if every check has a passing scenario and all affected suites pass. Otherwise "Not verified" plus the list of gaps.
-4. **Don't fix anything in this skill.** Offer to fill the gaps; the user decides.
+3. **Check the diff against the library-or-custom skill** (its "Before opening a PR" step): new helpers,
+   regular expressions, string-built formats and `child_process` calls that a library in the repo (or a new one)
+   should handle. List each one.
+4. **Report** as a short table: check, scenario, result. Then one line: "Verified" only if every check has a passing scenario, all affected suites pass and step 3 found nothing. Otherwise "Not verified" plus the list of gaps.
+5. **Don't fix anything in this skill.** Offer to fill the gaps; the user decides.
 
 Never count a check as covered by a test that is skipped, `.todo`, or passes only on retry. Report retries as flaky.

@@ -42,7 +42,7 @@ jobs:
       - name: Type-check (TypeScript 7)
         run: pnpm nx run-many -t typecheck
 
-      - name: Run business tests against real Postgres, and fail under 80% coverage
+      - name: Run business tests against real Postgres (fail under 80% coverage), and tooling tests
         run: pnpm nx run-many -t test
 
       # Migrations are forward-only: docs/adr/0002-forward-only-migrations.md. The checkout is GitHub's merge
