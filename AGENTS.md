@@ -17,6 +17,9 @@ Rules for anyone changing this repo, people and AI agents alike.
   open PRs under their own GitHub identity (a GitHub App or a machine account), so the owner can approve them:
   GitHub never lets a PR's author approve it.
 - PRs are squash-merged, and the PR title becomes the commit on `main`.
+- PR descriptions follow [the PR template](.github/pull_request_template.md): why, what changed, how it was
+  checked, and what's left for later. GitHub fills it in on the web; with `gh pr create`, start from it
+  (`--template .github/pull_request_template.md`, or a `--body-file` written to its headings).
 - Commit messages and PR titles are [Conventional Commits](https://www.conventionalcommits.org), with the
   first line all lowercase: `feat(gateway): refuse calls over the monthly budget`. The `PR title` check enforces it.
 - Versions and changelogs come from those commit types (Nx Release); don't edit versions by hand.
