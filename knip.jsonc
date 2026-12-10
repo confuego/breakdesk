@@ -12,7 +12,8 @@
       "entry": ["features/**/*.ts", ".github/scripts/*.mjs"],
       // Vitest compiles each features/**/*.feature file into code that imports quickpickle from the repo
       // root; knip doesn't read .feature files, so it can't see that import.
-      "ignoreDependencies": ["quickpickle"],
+      // Nx Release loads @nx/js by path to version the TypeScript packages; nothing imports it.
+      "ignoreDependencies": ["quickpickle", "@nx/js"],
     },
   },
 }

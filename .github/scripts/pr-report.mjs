@@ -136,7 +136,10 @@ async function releaseSection() {
   // A dry run: changes no files, makes no commit or tag. Nx prints its own output to the job log.
   const released = Object.entries(await release({ dryRun: true }));
   if (released.length === 0) {
-    return `${title}\nMerging this PR releases nothing: its type (e.g. \`chore\`, \`docs\`, \`test\`) does not change a version.`;
+    return (
+      `${title}\nMerging this PR releases nothing: no released package gets a \`feat\`, \`fix\` or breaking change ` +
+      `(types such as \`build\`, \`chore\`, \`docs\` and \`test\` never change a version).`
+    );
   }
 
   const versions = [
