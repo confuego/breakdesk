@@ -43,6 +43,8 @@ const startMs = readFileSync(timingsFile, 'utf8')
   .filter(Boolean)
   .map(Number)
   .toSorted((a, b) => a - b);
+/** 1476 → "1.5 s"; "–" when there was no sample. */
+const seconds = (ms) => (ms === undefined ? '–' : `${(ms / 1000).toFixed(1)} s`);
 const percentile = (p) => startMs[Math.min(startMs.length - 1, Math.floor((p / 100) * startMs.length))];
 const result = {
   date: new Date().toISOString(),
@@ -62,7 +64,6 @@ const result = {
 console.log(JSON.stringify(result, null, 2));
 if (summaryFile) {
   const ms = result.containerStartMs;
-  const seconds = (value) => (value === undefined ? '–' : `${(value / 1000).toFixed(1)} s`);
   appendFileSync(
     summaryFile,
     [
