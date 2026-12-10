@@ -50,7 +50,8 @@ and only a person can start it; we need a plan approved first and a watcher that
 
 ## 3. Check a candidate library
 
-All of these, and note the answers in the PR description:
+All of these, **for every package you add, including type packages and anything that arrives with it as a new
+dependency**, and note the answers in the PR description:
 
 | Check                 | Where                                                                 | Good enough                                                                         |
 | --------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -61,6 +62,7 @@ All of these, and note the answers in the PR description:
 | Types                 | the package                                                           | ships its own TypeScript types, or has maintained `@types/*`                        |
 | Size and dependencies | `pnpm view <pkg> dependencies`, the repo                              | few dependencies; no native build step                                              |
 | Security              | [OpenSSF Scorecard](https://scorecard.dev), `pnpm audit` after adding | no open advisories; a reasonable Scorecard                                          |
+| Provenance            | `pnpm view <pkg>@<version> dist.attestations`                         | published with npm provenance (built by CI from its public repo), or say why not    |
 | Fit                   | its README                                                            | does the job without wrappers or workarounds; ESM                                   |
 
 If two libraries pass, prefer the one with fewer dependencies and the smaller API. If none passes, write it
