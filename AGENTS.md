@@ -14,6 +14,9 @@ Rules for anyone changing this repo, people and AI agents alike.
   first, in its own PR. [The `pr-scope` skill](.claude/skills/pr-scope/SKILL.md) has the size guide and ways to
   split; AI agents run it before starting a branch and before opening a PR.
 - PRs are squash-merged, and the PR title becomes the commit on `main`.
+- PR descriptions follow [the PR template](.github/pull_request_template.md): why, what changed, how it was
+  checked, and what's left for later. GitHub fills it in on the web; with `gh pr create`, start from it
+  (`--template .github/pull_request_template.md`, or a `--body-file` written to its headings).
 - Commit messages and PR titles are [Conventional Commits](https://www.conventionalcommits.org), with the
   first line all lowercase: `feat(gateway): refuse calls over the monthly budget`. The `PR title` check enforces it.
 - Versions and changelogs come from those commit types (Nx Release); don't edit versions by hand.
