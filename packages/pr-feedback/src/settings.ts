@@ -41,20 +41,22 @@ export function expandHome(path: string): string {
 export async function readSettings(
   path = settingsPath(),
 ): Promise<Result<Settings, SettingsMissing | SettingsInvalid>> {
-  const text = await Result.tryPromise({
-    try: () => readFile(path, 'utf8'),
-    catch: () => new SettingsMissing({ path, message: `No settings file at ${path}` }),
+  return Result.gen(async function* () {
+    const text = yield* Result.await(
+      Result.tryPromise({
+        try: () => readFile(path, 'utf8'),
+        catch: () => new SettingsMissing({ path, message: `No settings file at ${path}` }),
+      }),
+    );
+    const json = yield* Result.try({
+      try: (): unknown => JSON.parse(text),
+      catch: (cause) => new SettingsInvalid({ path, message: `${path} is not valid JSON: ${String(cause)}` }),
+    });
+    const settings = Settings(json);
+    return settings instanceof type.errors
+      ? Result.err(new SettingsInvalid({ path, message: `${path}: ${settings.summary}` }))
+      : Result.ok(settings);
   });
-  if (text.isErr()) return text;
-  const json = Result.try({
-    try: (): unknown => JSON.parse(text.value),
-    catch: (cause) => new SettingsInvalid({ path, message: `${path} is not valid JSON: ${String(cause)}` }),
-  });
-  if (json.isErr()) return json;
-  const settings = Settings(json.value);
-  return settings instanceof type.errors
-    ? Result.err(new SettingsInvalid({ path, message: `${path}: ${settings.summary}` }))
-    : Result.ok(settings);
 }
 
 export function botFor(settings: Settings, repo: string): Result<Bot, NoBotForRepo> {
