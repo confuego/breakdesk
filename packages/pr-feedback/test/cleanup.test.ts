@@ -186,3 +186,12 @@ test('GitHub failing is reported, and nothing is deleted', async () => {
   expect(exitCode).toBe(1);
   expect(await localBranches()).toContain('feat/done');
 });
+
+test("a failing git command is reported with the command and git's reason", async () => {
+  await git(clone, 'remote', 'remove', 'origin');
+  const { stderr, exitCode } = await pr('cleanup');
+  expect(stderr).toMatch(
+    /^pr-feedback: git fetch --prune origin failed: fatal: 'origin' does not appear to be a git repository/,
+  );
+  expect(exitCode).toBe(1);
+});

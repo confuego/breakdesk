@@ -6,7 +6,7 @@
 // checked out, are kept and reported.
 import { Result } from 'better-result';
 import { simpleGit } from 'simple-git';
-import { GitFailed, GitHubRequestFailed } from './errors.ts';
+import { GitCommandFailed, GitHubRequestFailed } from './errors.ts';
 import type { BotSession } from './github-app.ts';
 
 export type Worktree = { path: string; head: string; branch: string | undefined };
@@ -46,11 +46,20 @@ export function parseWorktrees(porcelain: string): Worktree[] {
     });
 }
 
-type CleanupError = GitFailed | GitHubRequestFailed;
+type CleanupError = GitCommandFailed | GitHubRequestFailed;
 
-/** Runs a git step, turning a failure into a result. */
-function git<T>(step: string, run: () => Promise<T>): Promise<Result<T, GitFailed>> {
-  return Result.tryPromise({ try: run, catch: (cause) => new GitFailed({ cause, message: `git ${step} failed` }) });
+/**
+ * Runs a git command, turning a failure into a result whose message says which command failed and git's reason,
+ * e.g. `git worktree remove /code/app-pr-7 failed: fatal: '/code/app-pr-7' contains modified or untracked files`.
+ */
+function git<T>(command: string[], run: () => Promise<T>): Promise<Result<T, GitCommandFailed>> {
+  return Result.tryPromise({
+    try: run,
+    catch: (cause) => {
+      const reason = (cause instanceof Error ? cause.message : String(cause)).trim().split('\n')[0] ?? '';
+      return new GitCommandFailed({ command, cause, message: `git ${command.join(' ')} failed: ${reason}` });
+    },
+  });
 }
 
 /** Runs a GitHub request, turning a failure into a result. */
@@ -71,24 +80,31 @@ export async function cleanUp(
     const local = simpleGit();
     const done: Cleanup = { branches: [], worktrees: [], kept: [] };
 
-    yield* Result.await(git('fetch', () => local.fetch(['--prune', 'origin'])));
+    yield* Result.await(git(['fetch', '--prune', 'origin'], () => local.fetch(['--prune', 'origin'])));
     const { data: repository } = yield* Result.await(gitHub(repo, () => github.rest.repos.get({ owner, repo: name })));
-    const branches = yield* Result.await(git('branch', () => local.branchLocal()));
-    const remote = yield* Result.await(git('branch -r', () => local.branch(['-r'])));
+    const branches = yield* Result.await(git(['branch'], () => local.branchLocal()));
+    const remote = yield* Result.await(git(['branch', '-r'], () => local.branch(['-r'])));
     const [main, ...others] = parseWorktrees(
-      yield* Result.await(git('worktree list', () => local.raw(['worktree', 'list', '--porcelain']))),
+      yield* Result.await(
+        git(['worktree', 'list', '--porcelain'], () => local.raw(['worktree', 'list', '--porcelain'])),
+      ),
     );
 
     /** Removes a worktree if it has no uncommitted changes. Returns whether it's gone. */
-    const removeWorktree = async (worktree: Worktree, pullRequest: number): Promise<Result<boolean, GitFailed>> => {
-      const status = await git('status', () => simpleGit(worktree.path).status());
+    const removeWorktree = async (
+      worktree: Worktree,
+      pullRequest: number,
+    ): Promise<Result<boolean, GitCommandFailed>> => {
+      const status = await git(['-C', worktree.path, 'status'], () => simpleGit(worktree.path).status());
       if (status.isErr()) return status;
       if (!status.value.isClean()) {
         done.kept.push({ name: worktree.path, reason: 'its worktree has uncommitted changes' });
         return Result.ok(false);
       }
       if (!dryRun) {
-        const removed = await git('worktree remove', () => local.raw(['worktree', 'remove', worktree.path]));
+        const removed = await git(['worktree', 'remove', worktree.path], () =>
+          local.raw(['worktree', 'remove', worktree.path]),
+        );
         if (removed.isErr()) return removed;
       }
       done.worktrees.push({ path: worktree.path, pullRequest });
@@ -100,7 +116,7 @@ export async function cleanUp(
       (branch) => branch !== repository.default_branch && !remote.all.includes(`origin/${branch}`),
     );
     for (const branch of gone) {
-      const tip = (yield* Result.await(git('rev-parse', () => local.revparse([branch])))).trim();
+      const tip = (yield* Result.await(git(['rev-parse', branch], () => local.revparse([branch])))).trim();
       const { data: pulls } = yield* Result.await(
         gitHub(`the pull requests for ${branch}`, () =>
           github.rest.pulls.list({
@@ -132,7 +148,7 @@ export async function cleanUp(
       }
       const worktree = others.find((candidate) => candidate.branch === branch);
       if (worktree !== undefined && !(yield* Result.await(removeWorktree(worktree, finished.number)))) continue;
-      if (!dryRun) yield* Result.await(git('branch -D', () => local.deleteLocalBranch(branch, true)));
+      if (!dryRun) yield* Result.await(git(['branch', '-D', branch], () => local.deleteLocalBranch(branch, true)));
       done.branches.push({ branch, pullRequest: finished.number });
     }
 
@@ -155,7 +171,7 @@ export async function cleanUp(
       else yield* Result.await(removeWorktree(worktree, last.number));
     }
 
-    if (!dryRun) yield* Result.await(git('worktree prune', () => local.raw(['worktree', 'prune'])));
+    if (!dryRun) yield* Result.await(git(['worktree', 'prune'], () => local.raw(['worktree', 'prune'])));
     return Result.ok(done);
   });
 }
