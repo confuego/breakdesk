@@ -50,8 +50,8 @@ async function localBranches(): Promise<string[]> {
   return (await simpleGit(clone).branchLocal()).all;
 }
 async function worktreePaths(): Promise<string[]> {
-  const list = await git(clone, 'worktree', 'list', '--porcelain');
-  return list.split('\n').flatMap((line) => (line.startsWith('worktree ') ? [line.slice(9)] : []));
+  const list = await git(clone, 'worktree', 'list', '--porcelain', '-z');
+  return list.split('\0').flatMap((field) => (field.startsWith('worktree ') ? [field.slice(9)] : []));
 }
 
 beforeEach(async () => {
@@ -175,6 +175,18 @@ describe('worktrees', () => {
     expect(stdout).toBe(`Removed worktree ${done} (PR #12)\nKept ${stillOpen}: pull request #13 is still open\n`);
     expect(await worktreePaths()).toEqual([clone, stillOpen]);
   });
+});
+
+test('a folder name with a space and a newline is read whole', async () => {
+  const sha = await finishedBranch('feat/done');
+  await git(clone, 'branch', '-D', 'feat/done');
+  const odd = join(root, 'clone pr\n12');
+  await git(clone, 'worktree', 'add', '-q', '--detach', odd, sha);
+  pullsByCommit[sha] = [merged(12, sha)];
+  const { stdout, exitCode } = await pr('cleanup');
+  expect(exitCode).toBe(0);
+  expect(stdout).toBe(`Removed worktree ${odd} (PR #12)\n`);
+  expect(await worktreePaths()).toEqual([clone]);
 });
 
 test('a worktree on no branch whose commit was never pushed is kept', async () => {

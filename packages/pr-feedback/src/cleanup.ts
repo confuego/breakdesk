@@ -170,7 +170,7 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
     const onGitHub = lines(
       yield* Result.await(git('.', ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin'])),
     );
-    const [main, ...others] = parseWorktrees(yield* Result.await(git('.', ['worktree', 'list', '--porcelain'])));
+    const [main, ...others] = yield* Result.await(listWorktrees());
     // The main worktree and the folder you're in can't be removed, so their branches stay too.
     const pinned = [main, ...others.filter((worktree) => worktree.path === here)];
     const removable = others.filter((worktree) => worktree.path !== here);
@@ -199,33 +199,58 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
   });
 }
 
-/** A worktree as `git worktree list` describes it. */
-type ListedWorktree = { path: string; head: string; branch: string | undefined };
+/** A worktree as `git worktree list` describes it: an absolute folder, its commit, and its branch if it's on one. */
+const ListedWorktree = type({
+  path: /^\//,
+  head: Sha,
+  'branch?': type(/^refs\/heads\/.+$/)
+    .pipe((ref) => ref.slice('refs/heads/'.length))
+    .to(BranchName),
+});
+type ListedWorktree = typeof ListedWorktree.infer;
 
 /**
- * Reads `git worktree list --porcelain`: one block per worktree, the main one first.
+ * Lists this repo's worktrees, the main one first, with `git worktree list --porcelain -z`.
+ *
+ * `--porcelain` asks for output meant for scripts: a fixed format that doesn't change between git versions or with
+ * the person's language settings. (The name is a git joke: "porcelain" is the polished outside of git, and this
+ * option keeps that outside steady for scripts.) `-z` ends each field with a NUL character instead of a newline,
+ * so a folder name containing a space or a newline can't break the parsing. Each worktree is a run of
+ * `name value` fields, followed by an empty field:
  *
  * @example
- * parseWorktrees('worktree /code/app\nHEAD 1a2b\nbranch refs/heads/main\n\nworktree /code/app-pr-7\nHEAD 3c4d\ndetached\n')
- * // [{ path: '/code/app', head: '1a2b', branch: 'main' }, { path: '/code/app-pr-7', head: '3c4d', branch: undefined }]
+ * // worktree /code/app␀HEAD 1a2b…␀branch refs/heads/main␀␀worktree /code/app-pr-7␀HEAD 3c4d…␀detached␀␀
+ * // → [{ path: '/code/app', head: '1a2b…', branch: 'main' }, { path: '/code/app-pr-7', head: '3c4d…' }]
  */
-export function parseWorktrees(porcelain: string): ListedWorktree[] {
-  return porcelain
-    .split('\n\n')
-    .filter((block) => block.trim() !== '')
-    .map((block) => {
-      const fields = new Map(
-        block.split('\n').map((line) => {
-          const space = line.indexOf(' ');
-          return space === -1 ? [line, ''] : [line.slice(0, space), line.slice(space + 1)];
+async function listWorktrees(): Promise<Result<ListedWorktree[], GitCommandFailed>> {
+  const args = ['worktree', 'list', '--porcelain', '-z'];
+  return (await git('.', args)).andThen((output) =>
+    Result.all(
+      output
+        .split('\0\0')
+        .filter((block) => block !== '')
+        .map((block) => {
+          // Fields with no value (`detached`, `bare`) and ones cleanup doesn't use (`locked`, `prunable`) are left out.
+          const fields = new Map(
+            block.split('\0').map((field) => [field.split(' ', 1)[0], field.slice(field.indexOf(' ') + 1)]),
+          );
+          const worktree = ListedWorktree({
+            path: fields.get('worktree'),
+            head: fields.get('HEAD'),
+            ...(fields.has('branch') ? { branch: fields.get('branch') } : {}),
+          });
+          return worktree instanceof type.errors
+            ? Result.err(
+                new GitCommandFailed({
+                  command: args,
+                  cause: worktree.summary,
+                  message: `git ${args.join(' ')} listed a worktree cleanup can't read (${worktree.summary}): ${block}`,
+                }),
+              )
+            : Result.ok(worktree);
         }),
-      );
-      return {
-        path: fields.get('worktree') ?? '',
-        head: fields.get('HEAD') ?? '',
-        branch: fields.get('branch')?.replace(/^refs\/heads\//, ''),
-      };
-    });
+    ),
+  );
 }
 
 const LocalBranch = type({ name: BranchName, tip: Sha });
