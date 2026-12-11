@@ -1,7 +1,7 @@
 // The cleanup rules on their own: `decide` takes facts and returns actions, so these tests need no git or GitHub.
 import { type } from 'arktype';
 import { describe, expect, test } from 'vitest';
-import { BranchName, decide, Sha, type Facts, type PullRequest } from '../src/cleanup.ts';
+import { BranchName, decide, Sha, type Facts, type GoneBranch, type PullRequest } from '../src/cleanup.ts';
 
 function checked<T>(value: T | type.errors): T {
   if (value instanceof type.errors) throw new Error(value.summary);
@@ -14,7 +14,7 @@ const merged = (number: number, head = tip): PullRequest => ({ number, state: 'c
 const open = (number: number, head = tip): PullRequest => ({ number, state: 'open', head });
 
 /** Facts with one gone branch, merged as #12 at its last commit unless `changes` says otherwise. */
-function goneBranch(changes: Partial<Facts['goneBranches'][number]>, checkedOut: BranchName[] = []): Facts {
+function goneBranch(changes: Partial<GoneBranch>, checkedOut: BranchName[] = []): Facts {
   return {
     checkedOut,
     goneBranches: [{ name: branch, tip, pullRequests: [merged(12)], worktree: undefined, ...changes }],
@@ -46,6 +46,11 @@ describe('a branch gone from GitHub', () => {
     [
       'with an open pull request: kept',
       goneBranch({ pullRequests: [open(13, older)] }),
+      [{ kind: 'keep', name: branch, reason: { why: 'pull request open', pullRequest: 13 } }],
+    ],
+    [
+      'with an open pull request, even beside a finished one: kept',
+      goneBranch({ pullRequests: [merged(12), open(13)] }),
       [{ kind: 'keep', name: branch, reason: { why: 'pull request open', pullRequest: 13 } }],
     ],
     [

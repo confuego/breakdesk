@@ -39,13 +39,19 @@ export type Facts = {
   /** Branches checked out in this folder or in the main worktree, which must stay. */
   checkedOut: BranchName[];
   /** Local branches that are gone from GitHub, other than the default branch. */
-  goneBranches: { name: BranchName; tip: Sha; pullRequests: PullRequest[]; worktree: Worktree | undefined }[];
+  goneBranches: GoneBranch[];
   /**
    * Other worktrees on no branch, such as /pr-feedback's, with the pull requests containing their commit, or
    * `'not on GitHub'` if the commit was never pushed.
    */
-  detachedWorktrees: { worktree: Worktree; pullRequests: PullRequest[] | 'not on GitHub' }[];
+  detachedWorktrees: DetachedWorktree[];
 };
+
+/** A local branch that's gone from GitHub, with the pull requests opened from it and its worktree, if any. */
+export type GoneBranch = { name: BranchName; tip: Sha; pullRequests: PullRequest[]; worktree: Worktree | undefined };
+
+/** A worktree on no branch, with the pull requests containing its commit, or `'not on GitHub'`. */
+export type DetachedWorktree = { worktree: Worktree; pullRequests: PullRequest[] | 'not on GitHub' };
 
 /** Why something is left alone. */
 export type KeepReason =
@@ -114,34 +120,46 @@ export function decide(facts: Facts): Action[] {
   ];
 }
 
-function decideBranch(branch: Facts['goneBranches'][number], checkedOut: BranchName[]): Action[] {
-  const keep = (reason: KeepReason): Action[] => [{ kind: 'keep', name: branch.name, reason }];
-  // Finished means merged or closed, with nothing on the branch that the pull request didn't have.
-  const finished = branch.pullRequests.find((pull) => pull.state === 'closed' && pull.head === branch.tip);
-  if (finished === undefined) {
-    const open = branch.pullRequests.find((pull) => pull.state === 'open');
-    if (open !== undefined) return keep({ why: 'pull request open', pullRequest: open.number });
-    return keep(branch.pullRequests.length === 0 ? { why: 'no pull request' } : { why: 'not at last commit' });
-  }
-  if (checkedOut.includes(branch.name)) return keep({ why: 'checked out' });
-  const deleteBranch: Action = { kind: 'deleteBranch', branch: branch.name, pullRequest: finished.number };
-  if (branch.worktree === undefined) return [deleteBranch];
-  // git won't delete a branch a worktree still uses, so a worktree with changes keeps both.
-  if (!branch.worktree.clean) {
-    return [{ kind: 'keep', name: branch.worktree.path, reason: { why: 'uncommitted changes' } }];
-  }
-  return [{ kind: 'removeWorktree', path: branch.worktree.path, pullRequest: finished.number }, deleteBranch];
+/**
+ * A branch gone from GitHub. Finished means merged or closed, with nothing on the branch that the pull request
+ * didn't have. git won't delete a branch a worktree still uses, so a worktree with changes keeps both.
+ */
+function decideBranch({ name, tip, pullRequests, worktree }: GoneBranch, checkedOut: BranchName[]): Action[] {
+  const open = pullRequests.find((pull) => pull.state === 'open');
+  const finished = pullRequests.find((pull) => pull.state === 'closed' && pull.head === tip);
+
+  if (open !== undefined) return keep(name, { why: 'pull request open', pullRequest: open.number });
+  if (pullRequests.length === 0) return keep(name, { why: 'no pull request' });
+  if (finished === undefined) return keep(name, { why: 'not at last commit' });
+  if (checkedOut.includes(name)) return keep(name, { why: 'checked out' });
+  if (worktree === undefined) return [deleteBranch(name, finished)];
+  if (!worktree.clean) return keep(worktree.path, { why: 'uncommitted changes' });
+  return [removeWorktree(worktree.path, finished), deleteBranch(name, finished)];
 }
 
-function decideDetachedWorktree({ worktree, pullRequests }: Facts['detachedWorktrees'][number]): Action[] {
-  const keep = (reason: KeepReason): Action[] => [{ kind: 'keep', name: worktree.path, reason }];
-  if (pullRequests === 'not on GitHub') return keep({ why: 'commit not on GitHub' });
+/** A worktree on no branch: removed once every pull request containing its commit is finished. */
+function decideDetachedWorktree({ worktree, pullRequests }: DetachedWorktree): Action[] {
+  const { path, clean } = worktree;
+  if (pullRequests === 'not on GitHub') return keep(path, { why: 'commit not on GitHub' });
   const open = pullRequests.find((pull) => pull.state === 'open');
-  if (open !== undefined) return keep({ why: 'pull request open', pullRequest: open.number });
   const last = pullRequests[0];
-  if (last === undefined) return keep({ why: 'commit in no pull request' });
-  if (!worktree.clean) return keep({ why: 'uncommitted changes' });
-  return [{ kind: 'removeWorktree', path: worktree.path, pullRequest: last.number }];
+
+  if (open !== undefined) return keep(path, { why: 'pull request open', pullRequest: open.number });
+  if (last === undefined) return keep(path, { why: 'commit in no pull request' });
+  if (!clean) return keep(path, { why: 'uncommitted changes' });
+  return [removeWorktree(path, last)];
+}
+
+function keep(name: string, reason: KeepReason): Action[] {
+  return [{ kind: 'keep', name, reason }];
+}
+
+function removeWorktree(path: string, pullRequest: PullRequest): Action {
+  return { kind: 'removeWorktree', path, pullRequest: pullRequest.number };
+}
+
+function deleteBranch(branch: BranchName, pullRequest: PullRequest): Action {
+  return { kind: 'deleteBranch', branch, pullRequest: pullRequest.number };
 }
 
 // Act ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -176,7 +194,7 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
     const removable = others.filter((worktree) => worktree.path !== here);
     const checkedOut = branches.filter((branch) => pinned.some((worktree) => worktree?.branch === branch.name));
 
-    const goneBranches: Facts['goneBranches'] = [];
+    const goneBranches: GoneBranch[] = [];
     for (const branch of branches) {
       if (branch.name === defaultBranch || onGitHub.includes(`origin/${branch.name}`)) continue;
       const listed = removable.find((worktree) => worktree.branch === branch.name);
@@ -187,7 +205,7 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
       });
     }
 
-    const detachedWorktrees: Facts['detachedWorktrees'] = [];
+    const detachedWorktrees: DetachedWorktree[] = [];
     for (const listed of removable.filter((worktree) => worktree.branch === undefined)) {
       detachedWorktrees.push({
         worktree: yield* Result.await(worktreeState(listed.path)),
