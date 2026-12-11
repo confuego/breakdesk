@@ -7,7 +7,7 @@ import { RequestError } from '@octokit/request-error';
 import { type } from 'arktype';
 import { Result } from 'better-result';
 import { readFile } from 'node:fs/promises';
-import { AppNotInstalled, GitHubRequestFailed, PrivateKeyUnreadable } from './errors.ts';
+import { AppNotInstalled, GitHubRequestFailed, NotAGitHubRepo, PrivateKeyUnreadable } from './errors.ts';
 import { expandHome, type Bot } from './settings.ts';
 
 /** Octokit with `graphql.paginate`, for reading lists longer than one page. */
@@ -17,8 +17,10 @@ export type GitHub = InstanceType<typeof GitHub>;
 const InstallationToken = type({ token: 'string' });
 
 export type BotSession = {
-  /** The repo the session works on, `owner/repo`. */
+  /** The repo the session works on, `owner/repo`, and its two halves for GitHub's API. */
   repo: string;
+  owner: string;
+  name: string;
   token: string;
   /** A GitHub client signed in as the bot, for this repo only. */
   github: GitHub;
@@ -29,8 +31,11 @@ export type BotSession = {
 export async function startSession(
   bot: Bot,
   repo: string,
-): Promise<Result<BotSession, PrivateKeyUnreadable | AppNotInstalled | GitHubRequestFailed>> {
+): Promise<Result<BotSession, NotAGitHubRepo | PrivateKeyUnreadable | AppNotInstalled | GitHubRequestFailed>> {
   return Result.gen(async function* () {
+    const [owner = '', name = '', ...extra] = repo.split('/');
+    if (owner === '' || name === '' || extra.length > 0)
+      return Result.err(new NotAGitHubRepo({ message: `${repo} isn't a GitHub repo name (owner/repo)` }));
     const keyPath = expandHome(bot.privateKeyPath);
     const privateKey = yield* Result.await(
       Result.tryPromise({
@@ -46,7 +51,6 @@ export async function startSession(
     // Two clients, because there are two identities. The app itself, signed with its private key, can only find
     // its installation and issue tokens. The bot works on the repo with an installation token limited to it.
     const app = new Octokit({ authStrategy: createAppAuth, auth: { appId: bot.appId, privateKey } });
-    const [owner = '', name = ''] = repo.split('/');
 
     const installation = yield* Result.await(
       Result.tryPromise({
@@ -79,6 +83,8 @@ export async function startSession(
     );
     return Result.ok({
       repo,
+      owner,
+      name,
       token,
       github,
       author: { name: login, email: `${user.data.id}+${login}@users.noreply.github.com` },

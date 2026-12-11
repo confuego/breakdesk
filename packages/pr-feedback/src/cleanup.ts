@@ -67,8 +67,7 @@ export async function cleanUp(
   { dryRun }: { dryRun: boolean },
 ): Promise<Result<Cleanup, CleanupError>> {
   return Result.gen(async function* () {
-    const { github, repo } = session;
-    const [owner = '', name = ''] = repo.split('/');
+    const { github, repo, owner, name } = session;
     const local = simpleGit();
     const done: Cleanup = { branches: [], worktrees: [], kept: [] };
 

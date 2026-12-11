@@ -180,11 +180,9 @@ async function query<T>(
 
 /** Whether `login` can push to the repo: write, maintain or admin. Someone outside the repo can't. */
 async function hasWriteAccess(
-  github: GitHub,
-  repo: string,
+  { github, repo, owner, name }: BotSession,
   login: string,
 ): Promise<Result<boolean, GitHubRequestFailed>> {
-  const [owner = '', name = ''] = repo.split('/');
   return Result.tryPromise({
     try: async () => {
       const { data } = await github.request('GET /repos/{owner}/{repo}/collaborators/{username}/permission', {
@@ -205,10 +203,8 @@ async function hasWriteAccess(
 /** The feedback on pull request `number` in the session's repo. */
 export async function readFeedback(session: BotSession, number: number): Promise<Result<Feedback, FeedbackError>> {
   return Result.gen(async function* () {
-    const { repo } = session;
-    const [owner = '', name = ''] = repo.split('/');
+    const { repo, owner, name, github } = session;
     const variables = { owner, name, number };
-    const { github } = session;
     const pr = (yield* Result.await(query(github, ThreadsResponse, threadsQuery, variables, repo))).repository
       .pullRequest;
     const reviews = (yield* Result.await(query(github, ReviewsResponse, reviewsQuery, variables, repo))).repository
@@ -228,7 +224,7 @@ export async function readFeedback(session: BotSession, number: number): Promise
       (item) => item.author,
     );
     const people = [...new Set(authors.flatMap((a) => (a !== null && a.kind !== 'Bot' ? [a.login] : [])))];
-    const access = yield* Result.await(Result.allAsync(people.map((login) => hasWriteAccess(github, repo, login))));
+    const access = yield* Result.await(Result.allAsync(people.map((login) => hasWriteAccess(session, login))));
     const trusted = new Set(people.filter((_, index) => access[index] === true));
 
     const ignored = new Map<string, { author: string; reason: 'no write access' | 'bot'; count: number }>();
