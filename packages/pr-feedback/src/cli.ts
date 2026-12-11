@@ -6,6 +6,7 @@
 //   pr-feedback git push ...         git, with the bot's token for github.com and the bot as commit author
 //   pr-feedback token                print a token (one hour, this repo only)
 //   pr-feedback feedback 12          the review feedback on PR 12 to act on, as JSON (see feedback.ts)
+//   pr-feedback cleanup              delete branches and worktrees whose PR is finished (see cleanup.ts)
 //
 // The repo is this folder's `origin` remote, or $PR_FEEDBACK_REPO (owner/repo). Bots come from the settings file
 // (see settings.ts). Your own gh and git sign-ins and config are untouched.
@@ -16,6 +17,7 @@ import hostedGitInfo from 'hosted-git-info';
 import { simpleGit } from 'simple-git';
 import { spawnSync } from 'node:child_process';
 import { NotAGitHubRepo } from './errors.ts';
+import { cleanUp, describe } from './cleanup.ts';
 import { readFeedback } from './feedback.ts';
 import { startSession, type BotSession } from './github-app.ts';
 import { botFor, readSettings } from './settings.ts';
@@ -137,6 +139,26 @@ export function createProgram(): Command {
         return;
       }
       process.stdout.write(`${JSON.stringify(feedback.value, null, 2)}\n`);
+    });
+  program
+    .command('cleanup')
+    .description(
+      'delete local branches and worktrees whose pull request was merged or closed and whose branch is gone from ' +
+        'GitHub; keeps anything with unpushed work',
+    )
+    .option('--dry-run', 'only say what would be deleted')
+    .action(async (options: { dryRun?: boolean }) => {
+      const session = await botSession();
+      if (session === undefined) return;
+      const dryRun = options.dryRun === true;
+      const cleanup = await cleanUp(session, { dryRun });
+      if (cleanup.isErr()) {
+        console.error(`pr-feedback: ${cleanup.error.message}`);
+        process.exitCode = 1;
+        return;
+      }
+      const lines = cleanup.value.map((action) => describe(action, { dryRun }));
+      process.stdout.write(lines.length === 0 ? 'Nothing to clean up.\n' : `${lines.join('\n')}\n`);
     });
   return program;
 }
