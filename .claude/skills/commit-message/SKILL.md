@@ -74,11 +74,13 @@ Leave it out when the change spans the repo (`docs: fix typos across adrs` is fi
 
 ## 5. Check before committing or opening the PR
 
-1. `printf '%s' "<header>" | pnpm exec commitlint`: must pass, or the `PR title` check fails.
-2. Say which type you chose and why in one line, and what it releases (from the table, or from the PR report's
+1. Run [the `plain-language` skill](../plain-language/SKILL.md) over the staged text and the message (for a PR,
+   its title and description), and fix what it finds.
+2. `printf '%s' "<header>" | pnpm exec commitlint`: must pass, or the `PR title` check fails.
+3. Say which type you chose and why in one line, and what it releases (from the table, or from the PR report's
    release preview once CI has run). If the preview shows a version you didn't expect, change the type or split
    the PR before merging.
-3. A PR whose scope changed while it was open gets its title updated to match: the title, not the first commit,
+4. A PR whose scope changed while it was open gets its title updated to match: the title, not the first commit,
    becomes the commit on `main`.
 
 A wrong type on `main` can't be edited (commits on `main` are never rewritten). If it released a version it
