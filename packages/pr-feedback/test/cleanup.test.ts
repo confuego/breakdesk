@@ -50,8 +50,8 @@ async function localBranches(): Promise<string[]> {
   return (await simpleGit(clone).branchLocal()).all;
 }
 async function worktreePaths(): Promise<string[]> {
-  const list = await git(clone, 'worktree', 'list', '--porcelain');
-  return list.split('\n').flatMap((line) => (line.startsWith('worktree ') ? [line.slice(9)] : []));
+  const list = await git(clone, 'worktree', 'list', '--porcelain', '-z');
+  return list.split('\0').flatMap((field) => (field.startsWith('worktree ') ? [field.slice(9)] : []));
 }
 
 beforeEach(async () => {
@@ -75,9 +75,13 @@ beforeEach(async () => {
       const head = new URL(request.url).searchParams.get('head') ?? '';
       return HttpResponse.json(pullsByBranch[head.slice(head.indexOf(':') + 1)] ?? []);
     }),
-    http.get('https://api.github.com/repos/:owner/:repo/commits/:sha/pulls', ({ params }) =>
-      HttpResponse.json(pullsByCommit[String(params['sha'])] ?? []),
-    ),
+    // Like GitHub: a commit it has gets its pull requests; one nobody pushed gets 422.
+    http.get('https://api.github.com/repos/:owner/:repo/commits/:sha/pulls', ({ params }) => {
+      const pulls = pullsByCommit[String(params['sha'])];
+      return pulls === undefined
+        ? HttpResponse.json({ message: `No commit found for SHA: ${String(params['sha'])}` }, { status: 422 })
+        : HttpResponse.json(pulls);
+    }),
   );
 });
 afterEach(() => process.chdir(startedIn));
@@ -173,6 +177,41 @@ describe('worktrees', () => {
   });
 });
 
+test('a folder name with a space and a newline is read whole', async () => {
+  const sha = await finishedBranch('feat/done');
+  await git(clone, 'branch', '-D', 'feat/done');
+  const odd = join(root, 'clone pr\n12');
+  await git(clone, 'worktree', 'add', '-q', '--detach', odd, sha);
+  pullsByCommit[sha] = [merged(12, sha)];
+  const { stdout, exitCode } = await pr('cleanup');
+  expect(exitCode).toBe(0);
+  expect(stdout).toBe(`Removed worktree ${odd} (PR #12)\n`);
+  expect(await worktreePaths()).toEqual([clone]);
+});
+
+test('a worktree on no branch whose commit was never pushed is kept', async () => {
+  const path = join(root, 'clone-pr-12');
+  await git(clone, 'worktree', 'add', '-q', '--detach', path, 'main');
+  await commit(path);
+  const { stdout, exitCode } = await pr('cleanup');
+  expect(exitCode).toBe(0);
+  expect(stdout).toBe(`Kept ${path}: its commit isn't on GitHub; push it or remove the folder yourself\n`);
+  expect(await worktreePaths()).toEqual([clone, path]);
+});
+
+test('run from a /pr-feedback worktree (on no branch), it works and leaves that folder alone', async () => {
+  const sha = await finishedBranch('feat/done');
+  const here = join(root, 'clone-pr-12');
+  await git(clone, 'worktree', 'add', '-q', '--detach', here, sha);
+  pullsByBranch['feat/done'] = [merged(12, sha)];
+  pullsByCommit[sha] = [merged(12, sha)];
+  process.chdir(here);
+  const { stdout, exitCode } = await pr('cleanup');
+  expect(exitCode).toBe(0);
+  expect(stdout).toBe('Deleted branch feat/done (PR #12)\n');
+  expect(await worktreePaths()).toEqual([clone, here]);
+});
+
 test('GitHub failing is reported, and nothing is deleted', async () => {
   const sha = await finishedBranch('feat/done');
   pullsByBranch['feat/done'] = [merged(12, sha)];
@@ -185,4 +224,13 @@ test('GitHub failing is reported, and nothing is deleted', async () => {
   expect(stderr).toMatch(/Couldn't read the pull requests for feat\/done from GitHub/);
   expect(exitCode).toBe(1);
   expect(await localBranches()).toContain('feat/done');
+});
+
+test("a failing git command is reported with the command and git's reason", async () => {
+  await git(clone, 'remote', 'remove', 'origin');
+  const { stderr, exitCode } = await pr('cleanup');
+  expect(stderr).toMatch(
+    /^pr-feedback: git fetch --prune origin failed: fatal: 'origin' does not appear to be a git repository/,
+  );
+  expect(exitCode).toBe(1);
 });

@@ -31,4 +31,9 @@ export class PullRequestNotFound extends TaggedError('PullRequestNotFound')<{
 
 export class UnexpectedGitHubResponse extends TaggedError('UnexpectedGitHubResponse')<{ message: string }> {}
 
-export class GitFailed extends TaggedError('GitFailed')<{ cause: unknown; message: string }> {}
+/** A git command exited with an error. `command` is what ran, without the `git`; the message ends with git's own. */
+export class GitCommandFailed extends TaggedError('GitCommandFailed')<{
+  command: string[];
+  cause: unknown;
+  message: string;
+}> {}

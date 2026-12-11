@@ -17,6 +17,7 @@
     "@octokit/core": "7.0.8",
     "@octokit/graphql": "9.0.6",
     "@octokit/plugin-paginate-graphql": "6.0.0",
+    "@octokit/plugin-rest-endpoint-methods": "18.0.0",
     "@octokit/request-error": "7.1.2",
     "arktype": "3.0.5",
     "better-result": "3.0.1",
