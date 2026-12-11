@@ -5,6 +5,10 @@ export class SettingsMissing extends TaggedError('SettingsMissing')<{ path: stri
 
 export class SettingsInvalid extends TaggedError('SettingsInvalid')<{ path: string; message: string }> {}
 
+export class SettingsUnwritable extends TaggedError('SettingsUnwritable')<{ path: string; message: string }> {}
+
+export class SetupCancelled extends TaggedError('SetupCancelled')<{ message: string }> {}
+
 export class NoBotForRepo extends TaggedError('NoBotForRepo')<{ repo: string; message: string }> {}
 
 export class NotAGitHubRepo extends TaggedError('NotAGitHubRepo')<{ message: string }> {}

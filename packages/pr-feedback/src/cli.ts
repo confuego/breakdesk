@@ -7,6 +7,7 @@
 //   pr-feedback token                print a token (one hour, this repo only)
 //   pr-feedback feedback 12          the review feedback on PR 12 to act on, as JSON (see feedback.ts)
 //   pr-feedback cleanup              delete branches and worktrees whose PR is finished (see cleanup.ts)
+//   pr-feedback setup                connect a GitHub App to this repo and save the settings (see setup.ts)
 //
 // The repo is this folder's `origin` remote, or $PR_FEEDBACK_REPO (owner/repo). Bots come from the settings file
 // (see settings.ts). Your own gh and git sign-ins and config are untouched.
@@ -16,11 +17,20 @@ import { Command, InvalidArgumentError } from 'commander';
 import hostedGitInfo from 'hosted-git-info';
 import { simpleGit } from 'simple-git';
 import { spawnSync } from 'node:child_process';
-import { NotAGitHubRepo } from './errors.ts';
+import type { Readable } from 'node:stream';
+import {
+  AppNotInstalled,
+  NoBotForRepo,
+  NotAGitHubRepo,
+  PrivateKeyUnreadable,
+  SettingsInvalid,
+  SettingsMissing,
+} from './errors.ts';
 import { cleanUp, describe } from './cleanup.ts';
 import { readFeedback } from './feedback.ts';
 import { startSession, type BotSession } from './github-app.ts';
 import { botFor, readSettings } from './settings.ts';
+import { setup } from './setup.ts';
 
 /** `owner/repo` from a GitHub remote URL in any form git accepts (https, ssh, scp-style), or undefined. */
 function repoFromRemote(url: string): string | undefined {
@@ -62,8 +72,21 @@ async function botSession(): Promise<BotSession | undefined> {
     return Result.ok(yield* Result.await(startSession(bot, repo)));
   });
   if (session.isOk()) return session.value;
-  console.error(`pr-feedback: ${session.error.message}`);
+  const fix = howToFix(session.error);
+  console.error(`pr-feedback: ${session.error.message}${fix === undefined ? '' : `\n${fix}`}`);
   process.exitCode = 1;
+  return undefined;
+}
+
+/** What to do about an error that stops the bot session starting, when there's something the person can do. */
+function howToFix(error: unknown): string | undefined {
+  const setUp = 'Run `pnpm pr-feedback setup` to connect a bot to this repo.';
+  if (SettingsMissing.is(error) || NoBotForRepo.is(error)) return setUp;
+  if (PrivateKeyUnreadable.is(error)) return `${setUp} It asks for the key's path.`;
+  if (SettingsInvalid.is(error)) return `Fix ${error.path}, or delete it and run \`pnpm pr-feedback setup\`.`;
+  if (AppNotInstalled.is(error)) {
+    return `Install it at https://github.com/apps/${error.bot}/installations/new, choosing ${error.repo}.`;
+  }
   return undefined;
 }
 
@@ -84,8 +107,11 @@ function passThrough(name: string, description: string, runAsBot: (session: BotS
     });
 }
 
-/** The `pr-feedback` command line. A new one each call, so tests can run it more than once. */
-export function createProgram(): Command {
+/**
+ * The `pr-feedback` command line. A new one each call, so tests can run it more than once. `input` is where the
+ * setup screen reads keys from; tests type into it.
+ */
+export function createProgram(input: Readable = process.stdin): Command {
   const program = new Command('pr-feedback')
     .description("Run gh and git as the bot set up for this folder's GitHub repo (see settings.ts).")
     .enablePositionalOptions()
@@ -159,6 +185,13 @@ export function createProgram(): Command {
       }
       const lines = cleanup.value.map((action) => describe(action, { dryRun }));
       process.stdout.write(lines.length === 0 ? 'Nothing to clean up.\n' : `${lines.join('\n')}\n`);
+    });
+  program
+    .command('setup')
+    .description('connect a GitHub App to a repo: checks it can work there, then saves the settings')
+    .action(async () => {
+      const repo = await currentRepo();
+      process.exitCode = await setup(input, repo.isOk() ? repo.value : undefined);
     });
   return program;
 }

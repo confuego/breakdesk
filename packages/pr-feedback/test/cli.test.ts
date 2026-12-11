@@ -70,14 +70,18 @@ describe('failures', () => {
     [
       'no settings file',
       async () => vi.stubEnv('PR_FEEDBACK_CONFIG', join(dir, 'missing.json')),
-      /No settings file at/,
+      /No settings file at .*\nRun `pnpm pr-feedback setup` to connect a bot to this repo\./,
     ],
-    ['settings that are not JSON', async () => writeSettings('{'), /is not valid JSON/],
+    [
+      'settings that are not JSON',
+      async () => writeSettings('{'),
+      /is not valid JSON.*\nFix .*, or delete it and run `pnpm pr-feedback setup`\./,
+    ],
     ['settings that fail validation', async () => writeSettings({ bots: [{ name: 'Not A Slug' }] }), /bots\[0\]\.name/],
     [
       'no bot for the repo',
       async () => vi.stubEnv('PR_FEEDBACK_REPO', 'someone-else/other-repo'),
-      /No bot in the settings file works on someone-else\/other-repo/,
+      /No bot in the settings file works on someone-else\/other-repo\nRun `pnpm pr-feedback setup`/,
     ],
     [
       'an origin that is not on GitHub',
@@ -94,7 +98,7 @@ describe('failures', () => {
         writeSettings({
           bots: [{ name: 'example-bot', appId: '123', privateKeyPath: join(dir, 'missing.pem'), repos: [repo] }],
         }),
-      /Can't read example-bot's private key/,
+      /Can't read example-bot's private key.*\nRun `pnpm pr-feedback setup` to connect a bot to this repo\. It asks for the key's path\./,
     ],
     [
       'an app not installed on the repo',
@@ -104,7 +108,7 @@ describe('failures', () => {
             { name: 'example-bot', appId: '123', privateKeyPath: keyPath, repos: ['example-owner/not-installed'] },
           ],
         }).then(() => vi.stubEnv('PR_FEEDBACK_REPO', 'example-owner/not-installed')),
-      /example-bot isn't installed on example-owner\/not-installed/,
+      /example-bot isn't installed on example-owner\/not-installed\nInstall it at https:\/\/github\.com\/apps\/example-bot\/installations\/new, choosing example-owner\/not-installed\./,
     ],
   ])('%s: says why, exits 1, and runs nothing', async (_situation, arrange, message) => {
     await arrange();

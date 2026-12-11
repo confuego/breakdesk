@@ -9,6 +9,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { createProgram } from '../src/cli.ts';
 
@@ -65,6 +66,13 @@ exec node -e '
 ' -- "$@"
 `;
 
+/** Keys to type into the setup screen, each once its question appears: [question, keys]. Reset before each test. */
+let answers: [question: string, keys: string][] = [];
+export function willAnswer(...pairs: [question: string, keys: string][]): void {
+  answers = pairs;
+}
+export const key = { enter: '\r', ctrlC: '\u0003', backspace: '\u007f' };
+
 export let dir = '';
 export let settingsPath = '';
 export let keyPath = '';
@@ -87,6 +95,7 @@ beforeAll(async () => {
 afterAll(() => github.close());
 
 beforeEach(async () => {
+  answers = [];
   settingsPath = join(dir, `settings-${crypto.randomUUID()}.json`);
   await writeSettings({ bots: [{ name: 'example-bot', appId: '123', privateKeyPath: keyPath, repos: [repo] }] });
   vi.stubEnv('PATH', `${dir}:${process.env['PATH'] ?? ''}`);
@@ -110,15 +119,22 @@ export async function writeSettings(settings: unknown): Promise<void> {
 export async function pr(...argv: string[]) {
   let stdout = '';
   let stderr = '';
+  const input = new PassThrough();
   vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
     stdout += String(chunk);
+    // Type the next answer once its question is on screen; typed any sooner, the question before would take it.
+    const next = answers[0];
+    if (next !== undefined && String(chunk).includes(next[0])) {
+      answers.shift();
+      setImmediate(() => input.write(next[1]));
+    }
     return true;
   });
   vi.spyOn(console, 'error').mockImplementation((message) => {
     stderr += `${String(message)}\n`;
   });
   process.exitCode = undefined;
-  const program = createProgram();
+  const program = createProgram(input);
   // Commander copies these settings only to commands created after them, so set them on every command.
   for (const command of [program, ...program.commands]) {
     command
