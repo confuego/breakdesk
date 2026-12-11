@@ -18,7 +18,14 @@ import hostedGitInfo from 'hosted-git-info';
 import { simpleGit } from 'simple-git';
 import { spawnSync } from 'node:child_process';
 import type { Readable } from 'node:stream';
-import { NotAGitHubRepo } from './errors.ts';
+import {
+  AppNotInstalled,
+  NoBotForRepo,
+  NotAGitHubRepo,
+  PrivateKeyUnreadable,
+  SettingsInvalid,
+  SettingsMissing,
+} from './errors.ts';
 import { cleanUp, describe } from './cleanup.ts';
 import { readFeedback } from './feedback.ts';
 import { startSession, type BotSession } from './github-app.ts';
@@ -65,8 +72,21 @@ async function botSession(): Promise<BotSession | undefined> {
     return Result.ok(yield* Result.await(startSession(bot, repo)));
   });
   if (session.isOk()) return session.value;
-  console.error(`pr-feedback: ${session.error.message}`);
+  const fix = howToFix(session.error);
+  console.error(`pr-feedback: ${session.error.message}${fix === undefined ? '' : `\n${fix}`}`);
   process.exitCode = 1;
+  return undefined;
+}
+
+/** What to do about an error that stops the bot session starting, when there's something the person can do. */
+function howToFix(error: unknown): string | undefined {
+  const setUp = 'Run `pnpm pr-feedback setup` to connect a bot to this repo.';
+  if (SettingsMissing.is(error) || NoBotForRepo.is(error)) return setUp;
+  if (PrivateKeyUnreadable.is(error)) return `${setUp} It asks for the key's path.`;
+  if (SettingsInvalid.is(error)) return `Fix ${error.path}, or delete it and run \`pnpm pr-feedback setup\`.`;
+  if (AppNotInstalled.is(error)) {
+    return `Install it at https://github.com/apps/${error.bot}/installations/new, choosing ${error.repo}.`;
+  }
   return undefined;
 }
 
