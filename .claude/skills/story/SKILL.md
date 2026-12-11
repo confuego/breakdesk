@@ -28,7 +28,8 @@ Until the PR exists, the draft lives in `.stories/<slug>.md` (gitignored), so it
    - Reuse step wording from `packages/acceptance-tests/src/steps/*.steps.ts`, and declare what a feature needs with the tags in `features/README.md`.
 3. **Draft the PR description** in `.stories/<slug>.md`, using the headings of `.github/pull_request_template.md`:
    the story under "Why", the acceptance checks as a checklist pointing at scenario names under "How it was
-   checked", out of scope under "Not in this PR", and any new steps that need step code. Show it in the chat too.
+   checked", out of scope under "Not in this PR", and any new steps that need step code. Run the
+   `plain-language` skill over it and the feature file, then show it in the chat too.
    When the PR is opened, its body is made from this file (`gh pr create --body-file .stories/<slug>.md`), and
    the file is deleted: from then on the PR description is the record.
 4. **Stop for approval** of the feature file before writing implementation code.

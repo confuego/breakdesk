@@ -28,6 +28,10 @@ Rules for anyone changing this repo, people and AI agents alike.
 - Choose the type with the rules in [the `commit-message` skill](.claude/skills/commit-message/SKILL.md): the type
   decides whether a package gets a new version. AI agents run that skill before every commit and every PR, and
   say which type they chose and what it releases.
+- Anything written for people (docs, skills, feature files, code comments, commit messages, PR descriptions,
+  replies on GitHub) is in plain words a newcomer can follow. AI agents and bots run
+  [the `plain-language` skill](.claude/skills/plain-language/SKILL.md) over it before every commit and before
+  posting it; the `commit-message` skill does this as one of its steps.
 
 ## CI
 
