@@ -17,7 +17,7 @@ import hostedGitInfo from 'hosted-git-info';
 import { simpleGit } from 'simple-git';
 import { spawnSync } from 'node:child_process';
 import { NotAGitHubRepo } from './errors.ts';
-import { cleanUp } from './cleanup.ts';
+import { cleanUp, describe } from './cleanup.ts';
 import { readFeedback } from './feedback.ts';
 import { startSession, type BotSession } from './github-app.ts';
 import { botFor, readSettings } from './settings.ts';
@@ -157,13 +157,7 @@ export function createProgram(): Command {
         process.exitCode = 1;
         return;
       }
-      const { branches, worktrees, kept } = cleanup.value;
-      const verb = (done: string, wouldBe: string) => (dryRun ? wouldBe : done);
-      const lines = [
-        ...worktrees.map((w) => `${verb('Removed', 'Would remove')} worktree ${w.path} (PR #${w.pullRequest})`),
-        ...branches.map((b) => `${verb('Deleted', 'Would delete')} branch ${b.branch} (PR #${b.pullRequest})`),
-        ...kept.map((k) => `Kept ${k.name}: ${k.reason}`),
-      ];
+      const lines = cleanup.value.map((action) => describe(action, { dryRun }));
       process.stdout.write(lines.length === 0 ? 'Nothing to clean up.\n' : `${lines.join('\n')}\n`);
     });
   return program;

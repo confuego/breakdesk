@@ -75,9 +75,13 @@ beforeEach(async () => {
       const head = new URL(request.url).searchParams.get('head') ?? '';
       return HttpResponse.json(pullsByBranch[head.slice(head.indexOf(':') + 1)] ?? []);
     }),
-    http.get('https://api.github.com/repos/:owner/:repo/commits/:sha/pulls', ({ params }) =>
-      HttpResponse.json(pullsByCommit[String(params['sha'])] ?? []),
-    ),
+    // Like GitHub: a commit it has gets its pull requests; one nobody pushed gets 422.
+    http.get('https://api.github.com/repos/:owner/:repo/commits/:sha/pulls', ({ params }) => {
+      const pulls = pullsByCommit[String(params['sha'])];
+      return pulls === undefined
+        ? HttpResponse.json({ message: `No commit found for SHA: ${String(params['sha'])}` }, { status: 422 })
+        : HttpResponse.json(pulls);
+    }),
   );
 });
 afterEach(() => process.chdir(startedIn));
@@ -171,6 +175,29 @@ describe('worktrees', () => {
     expect(stdout).toBe(`Removed worktree ${done} (PR #12)\nKept ${stillOpen}: pull request #13 is still open\n`);
     expect(await worktreePaths()).toEqual([clone, stillOpen]);
   });
+});
+
+test('a worktree on no branch whose commit was never pushed is kept', async () => {
+  const path = join(root, 'clone-pr-12');
+  await git(clone, 'worktree', 'add', '-q', '--detach', path, 'main');
+  await commit(path);
+  const { stdout, exitCode } = await pr('cleanup');
+  expect(exitCode).toBe(0);
+  expect(stdout).toBe(`Kept ${path}: its commit isn't on GitHub; push it or remove the folder yourself\n`);
+  expect(await worktreePaths()).toEqual([clone, path]);
+});
+
+test('run from a /pr-feedback worktree (on no branch), it works and leaves that folder alone', async () => {
+  const sha = await finishedBranch('feat/done');
+  const here = join(root, 'clone-pr-12');
+  await git(clone, 'worktree', 'add', '-q', '--detach', here, sha);
+  pullsByBranch['feat/done'] = [merged(12, sha)];
+  pullsByCommit[sha] = [merged(12, sha)];
+  process.chdir(here);
+  const { stdout, exitCode } = await pr('cleanup');
+  expect(exitCode).toBe(0);
+  expect(stdout).toBe('Deleted branch feat/done (PR #12)\n');
+  expect(await worktreePaths()).toEqual([clone, here]);
 });
 
 test('GitHub failing is reported, and nothing is deleted', async () => {

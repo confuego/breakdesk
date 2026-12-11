@@ -1,0 +1,103 @@
+// The cleanup rules on their own: `decide` takes facts and returns actions, so these tests need no git or GitHub.
+import { type } from 'arktype';
+import { describe, expect, test } from 'vitest';
+import { BranchName, decide, Sha, type Facts, type PullRequest } from '../src/cleanup.ts';
+
+function checked<T>(value: T | type.errors): T {
+  if (value instanceof type.errors) throw new Error(value.summary);
+  return value;
+}
+const tip = checked(Sha('a'.repeat(40)));
+const older = checked(Sha('b'.repeat(40)));
+const branch = checked(BranchName('feat/x'));
+const merged = (number: number, head = tip): PullRequest => ({ number, state: 'closed', head });
+const open = (number: number, head = tip): PullRequest => ({ number, state: 'open', head });
+
+/** Facts with one gone branch, merged as #12 at its last commit unless `changes` says otherwise. */
+function goneBranch(changes: Partial<Facts['goneBranches'][number]>, checkedOut: BranchName[] = []): Facts {
+  return {
+    checkedOut,
+    goneBranches: [{ name: branch, tip, pullRequests: [merged(12)], worktree: undefined, ...changes }],
+    detachedWorktrees: [],
+  };
+}
+
+describe('a branch gone from GitHub', () => {
+  test.each<[string, Facts, ReturnType<typeof decide>]>([
+    ['merged at its last commit: deleted', goneBranch({}), [{ kind: 'deleteBranch', branch, pullRequest: 12 }]],
+    [
+      'with a clean worktree: worktree removed, then branch deleted',
+      goneBranch({ worktree: { path: '/code/app-x', clean: true } }),
+      [
+        { kind: 'removeWorktree', path: '/code/app-x', pullRequest: 12 },
+        { kind: 'deleteBranch', branch, pullRequest: 12 },
+      ],
+    ],
+    [
+      'with uncommitted changes in its worktree: both kept',
+      goneBranch({ worktree: { path: '/code/app-x', clean: false } }),
+      [{ kind: 'keep', name: '/code/app-x', reason: { why: 'uncommitted changes' } }],
+    ],
+    [
+      'with commits after its pull request: kept',
+      goneBranch({ pullRequests: [merged(12, older)] }),
+      [{ kind: 'keep', name: branch, reason: { why: 'not at last commit' } }],
+    ],
+    [
+      'with an open pull request: kept',
+      goneBranch({ pullRequests: [open(13, older)] }),
+      [{ kind: 'keep', name: branch, reason: { why: 'pull request open', pullRequest: 13 } }],
+    ],
+    [
+      'with no pull request: kept',
+      goneBranch({ pullRequests: [] }),
+      [{ kind: 'keep', name: branch, reason: { why: 'no pull request' } }],
+    ],
+    [
+      'checked out here: kept',
+      goneBranch({}, [branch]),
+      [{ kind: 'keep', name: branch, reason: { why: 'checked out' } }],
+    ],
+  ])('%s', (_situation, facts, actions) => {
+    expect(decide(facts)).toEqual(actions);
+  });
+});
+
+describe('a worktree on no branch', () => {
+  const worktree = { path: '/code/app-pr-12', clean: true };
+  const detached = (pullRequests: PullRequest[] | 'not on GitHub', clean = true): Facts => ({
+    checkedOut: [],
+    goneBranches: [],
+    detachedWorktrees: [{ worktree: { ...worktree, clean }, pullRequests }],
+  });
+
+  test.each<[string, Facts, ReturnType<typeof decide>]>([
+    [
+      'whose pull request finished: removed',
+      detached([merged(12)]),
+      [{ kind: 'removeWorktree', path: worktree.path, pullRequest: 12 }],
+    ],
+    [
+      'whose pull request is open: kept',
+      detached([open(12)]),
+      [{ kind: 'keep', name: worktree.path, reason: { why: 'pull request open', pullRequest: 12 } }],
+    ],
+    [
+      'with uncommitted changes: kept',
+      detached([merged(12)], false),
+      [{ kind: 'keep', name: worktree.path, reason: { why: 'uncommitted changes' } }],
+    ],
+    [
+      'whose commit is in no pull request: kept',
+      detached([]),
+      [{ kind: 'keep', name: worktree.path, reason: { why: 'commit in no pull request' } }],
+    ],
+    [
+      "whose commit isn't on GitHub: kept",
+      detached('not on GitHub'),
+      [{ kind: 'keep', name: worktree.path, reason: { why: 'commit not on GitHub' } }],
+    ],
+  ])('%s', (_situation, facts, actions) => {
+    expect(decide(facts)).toEqual(actions);
+  });
+});

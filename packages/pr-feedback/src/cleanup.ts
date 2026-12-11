@@ -2,23 +2,205 @@
 // was merged or closed, and whose branch is gone from GitHub. It covers the bot's branches and your own.
 //
 // It only deletes what GitHub already has: a branch goes only if its last commit is the pull request's last
-// commit, so nothing that was never pushed is lost. A worktree with uncommitted changes, and the branch you have
-// checked out, are kept and reported.
+// commit, so nothing that was never pushed is lost. A worktree with uncommitted changes, the folder you're in, and
+// the branch checked out in it are kept and reported.
+//
+// It works in three steps, so the rules sit apart from git and GitHub:
+//
+//   read ──── Facts ────▶ decide ──── Action[] ────▶ act
+//   git and GitHub;       the rules; no calls,        git: removes worktrees and deletes branches.
+//   changes nothing       so tests can feed it facts  Skipped in a dry run, which only reports the actions.
+import { RequestError } from '@octokit/request-error';
+import { type } from 'arktype';
 import { Result } from 'better-result';
 import { simpleGit } from 'simple-git';
-import { GitCommandFailed, GitHubRequestFailed } from './errors.ts';
+import { GitCommandFailed, GitHubRequestFailed, UnexpectedGitHubResponse } from './errors.ts';
 import type { BotSession } from './github-app.ts';
 
-export type Worktree = { path: string; head: string; branch: string | undefined };
+/** A commit ID: 40 hex characters. */
+export const Sha = type(/^[0-9a-f]{40}$/).brand('Sha');
+export type Sha = typeof Sha.infer;
 
-export type Cleanup = {
-  /** Branches deleted (or that would be, in a dry run), with the pull request that finished them. */
-  branches: { branch: string; pullRequest: number }[];
-  /** Worktrees removed (or that would be). */
-  worktrees: { path: string; pullRequest: number }[];
-  /** What was left alone, and why. */
-  kept: { name: string; reason: string }[];
+/** A local branch name, as git prints it (`feat/x`, not `refs/heads/feat/x`). */
+export const BranchName = type('string > 0').brand('BranchName');
+export type BranchName = typeof BranchName.infer;
+
+/** A pull request, as far as cleanup needs it. */
+const PullRequest = type({ number: 'number', state: "'open' | 'closed'", head: { sha: Sha } }).pipe(
+  ({ number, state, head }) => ({ number, state, head: head.sha }),
+);
+export type PullRequest = typeof PullRequest.infer;
+
+/** A worktree that cleanup might remove: its folder, and whether it has changes nobody committed. */
+export type Worktree = { path: string; clean: boolean };
+
+/** Everything cleanup needs to know, read from git and GitHub. */
+export type Facts = {
+  /** Branches checked out in this folder or in the main worktree, which must stay. */
+  checkedOut: BranchName[];
+  /** Local branches that are gone from GitHub, other than the default branch. */
+  goneBranches: { name: BranchName; tip: Sha; pullRequests: PullRequest[]; worktree: Worktree | undefined }[];
+  /**
+   * Other worktrees on no branch, such as /pr-feedback's, with the pull requests containing their commit, or
+   * `'not on GitHub'` if the commit was never pushed.
+   */
+  detachedWorktrees: { worktree: Worktree; pullRequests: PullRequest[] | 'not on GitHub' }[];
 };
+
+/** Why something is left alone. */
+export type KeepReason =
+  | { why: 'pull request open'; pullRequest: number }
+  | { why: 'no pull request' }
+  | { why: 'not at last commit' }
+  | { why: 'checked out' }
+  | { why: 'uncommitted changes' }
+  | { why: 'commit in no pull request' }
+  | { why: 'commit not on GitHub' };
+
+/** One thing cleanup does, or decides not to do. */
+export type Action =
+  | { kind: 'removeWorktree'; path: string; pullRequest: number }
+  | { kind: 'deleteBranch'; branch: BranchName; pullRequest: number }
+  | { kind: 'keep'; name: string; reason: KeepReason };
+
+type CleanupError = GitCommandFailed | GitHubRequestFailed | UnexpectedGitHubResponse;
+
+/** Cleans up this clone (the current folder). With `dryRun`, returns what it would do and changes nothing. */
+export async function cleanUp(
+  session: BotSession,
+  { dryRun }: { dryRun: boolean },
+): Promise<Result<Action[], CleanupError>> {
+  return Result.gen(async function* () {
+    const actions = decide(yield* Result.await(read(session)));
+    if (!dryRun) yield* Result.await(act(actions));
+    return Result.ok(actions);
+  });
+}
+
+/** One action as a line for people, e.g. "Deleted branch feat/x (PR #12)" or, in a dry run, "Would delete ...". */
+export function describe(action: Action, { dryRun }: { dryRun: boolean }): string {
+  if (action.kind === 'removeWorktree') {
+    return `${dryRun ? 'Would remove' : 'Removed'} worktree ${action.path} (PR #${action.pullRequest})`;
+  }
+  if (action.kind === 'deleteBranch') {
+    return `${dryRun ? 'Would delete' : 'Deleted'} branch ${action.branch} (PR #${action.pullRequest})`;
+  }
+  return `Kept ${action.name}: ${explain(action.reason)}`;
+}
+
+/** The words for each reason to keep something. TypeScript checks every reason has them. */
+const keptBecause: Record<Exclude<KeepReason['why'], 'pull request open'>, string> = {
+  'no pull request': 'no pull request was opened from it',
+  'not at last commit': "it isn't at its pull request's last commit",
+  'checked out': "it's checked out here; switch to another branch first",
+  'uncommitted changes': 'its worktree has uncommitted changes',
+  'commit in no pull request': 'its commit is in no pull request',
+  'commit not on GitHub': "its commit isn't on GitHub; push it or remove the folder yourself",
+};
+
+function explain(reason: KeepReason): string {
+  return reason.why === 'pull request open'
+    ? `pull request #${reason.pullRequest} is still open`
+    : keptBecause[reason.why];
+}
+
+// Decide ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The rules: what to remove, delete or keep, given the facts. Calls nothing. */
+export function decide(facts: Facts): Action[] {
+  return [
+    ...facts.goneBranches.flatMap((branch) => decideBranch(branch, facts.checkedOut)),
+    ...facts.detachedWorktrees.flatMap(decideDetachedWorktree),
+  ];
+}
+
+function decideBranch(branch: Facts['goneBranches'][number], checkedOut: BranchName[]): Action[] {
+  const keep = (reason: KeepReason): Action[] => [{ kind: 'keep', name: branch.name, reason }];
+  // Finished means merged or closed, with nothing on the branch that the pull request didn't have.
+  const finished = branch.pullRequests.find((pull) => pull.state === 'closed' && pull.head === branch.tip);
+  if (finished === undefined) {
+    const open = branch.pullRequests.find((pull) => pull.state === 'open');
+    if (open !== undefined) return keep({ why: 'pull request open', pullRequest: open.number });
+    return keep(branch.pullRequests.length === 0 ? { why: 'no pull request' } : { why: 'not at last commit' });
+  }
+  if (checkedOut.includes(branch.name)) return keep({ why: 'checked out' });
+  const deleteBranch: Action = { kind: 'deleteBranch', branch: branch.name, pullRequest: finished.number };
+  if (branch.worktree === undefined) return [deleteBranch];
+  // git won't delete a branch a worktree still uses, so a worktree with changes keeps both.
+  if (!branch.worktree.clean) {
+    return [{ kind: 'keep', name: branch.worktree.path, reason: { why: 'uncommitted changes' } }];
+  }
+  return [{ kind: 'removeWorktree', path: branch.worktree.path, pullRequest: finished.number }, deleteBranch];
+}
+
+function decideDetachedWorktree({ worktree, pullRequests }: Facts['detachedWorktrees'][number]): Action[] {
+  const keep = (reason: KeepReason): Action[] => [{ kind: 'keep', name: worktree.path, reason }];
+  if (pullRequests === 'not on GitHub') return keep({ why: 'commit not on GitHub' });
+  const open = pullRequests.find((pull) => pull.state === 'open');
+  if (open !== undefined) return keep({ why: 'pull request open', pullRequest: open.number });
+  const last = pullRequests[0];
+  if (last === undefined) return keep({ why: 'commit in no pull request' });
+  if (!worktree.clean) return keep({ why: 'uncommitted changes' });
+  return [{ kind: 'removeWorktree', path: worktree.path, pullRequest: last.number }];
+}
+
+// Act ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Carries out the actions in order, stopping at the first that fails, then tidies git's list of worktrees. */
+async function act(actions: Action[]): Promise<Result<void, GitCommandFailed>> {
+  return Result.gen(async function* () {
+    for (const action of actions) {
+      if (action.kind === 'removeWorktree') yield* Result.await(git('.', ['worktree', 'remove', action.path]));
+      if (action.kind === 'deleteBranch') yield* Result.await(git('.', ['branch', '-D', action.branch]));
+    }
+    yield* Result.await(git('.', ['worktree', 'prune']));
+    return Result.ok();
+  });
+}
+
+// Read ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Gathers the facts. Fetches from GitHub, so deleted branches show as gone, but changes nothing else. */
+async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
+  return Result.gen(async function* () {
+    yield* Result.await(git('.', ['fetch', '--prune', 'origin']));
+    const defaultBranch = yield* Result.await(defaultBranchOf(session));
+    const here = (yield* Result.await(git('.', ['rev-parse', '--show-toplevel']))).trim();
+    const branches = yield* Result.await(localBranches());
+    const onGitHub = lines(
+      yield* Result.await(git('.', ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin'])),
+    );
+    const [main, ...others] = parseWorktrees(yield* Result.await(git('.', ['worktree', 'list', '--porcelain'])));
+    // The main worktree and the folder you're in can't be removed, so their branches stay too.
+    const pinned = [main, ...others.filter((worktree) => worktree.path === here)];
+    const removable = others.filter((worktree) => worktree.path !== here);
+    const checkedOut = branches.filter((branch) => pinned.some((worktree) => worktree?.branch === branch.name));
+
+    const goneBranches: Facts['goneBranches'] = [];
+    for (const branch of branches) {
+      if (branch.name === defaultBranch || onGitHub.includes(`origin/${branch.name}`)) continue;
+      const listed = removable.find((worktree) => worktree.branch === branch.name);
+      goneBranches.push({
+        ...branch,
+        pullRequests: yield* Result.await(pullRequestsForBranch(session, branch.name)),
+        worktree: listed === undefined ? undefined : yield* Result.await(worktreeState(listed.path)),
+      });
+    }
+
+    const detachedWorktrees: Facts['detachedWorktrees'] = [];
+    for (const listed of removable.filter((worktree) => worktree.branch === undefined)) {
+      detachedWorktrees.push({
+        worktree: yield* Result.await(worktreeState(listed.path)),
+        pullRequests: yield* Result.await(pullRequestsForCommit(session, listed.head)),
+      });
+    }
+
+    return Result.ok({ checkedOut: checkedOut.map((branch) => branch.name), goneBranches, detachedWorktrees });
+  });
+}
+
+/** A worktree as `git worktree list` describes it. */
+type ListedWorktree = { path: string; head: string; branch: string | undefined };
 
 /**
  * Reads `git worktree list --porcelain`: one block per worktree, the main one first.
@@ -27,7 +209,7 @@ export type Cleanup = {
  * parseWorktrees('worktree /code/app\nHEAD 1a2b\nbranch refs/heads/main\n\nworktree /code/app-pr-7\nHEAD 3c4d\ndetached\n')
  * // [{ path: '/code/app', head: '1a2b', branch: 'main' }, { path: '/code/app-pr-7', head: '3c4d', branch: undefined }]
  */
-export function parseWorktrees(porcelain: string): Worktree[] {
+export function parseWorktrees(porcelain: string): ListedWorktree[] {
   return porcelain
     .split('\n\n')
     .filter((block) => block.trim() !== '')
@@ -46,132 +228,109 @@ export function parseWorktrees(porcelain: string): Worktree[] {
     });
 }
 
-type CleanupError = GitCommandFailed | GitHubRequestFailed;
+const LocalBranch = type({ name: BranchName, tip: Sha });
+
+/** Local branches and the commit each points at. Only real branches, so never a detached HEAD. */
+async function localBranches(): Promise<Result<(typeof LocalBranch.infer)[], GitCommandFailed>> {
+  const args = ['for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads'];
+  return (await git('.', args)).andThen((text) =>
+    Result.all(
+      lines(text).map((line) => {
+        // Branch names can't contain spaces, so the first space ends the commit ID.
+        const space = line.indexOf(' ');
+        const branch = LocalBranch({ tip: line.slice(0, space), name: line.slice(space + 1) });
+        return branch instanceof type.errors
+          ? Result.err(
+              new GitCommandFailed({
+                command: args,
+                cause: branch.summary,
+                message: `git ${args.join(' ')} printed a line that isn't a branch: ${line}`,
+              }),
+            )
+          : Result.ok(branch);
+      }),
+    ),
+  );
+}
+
+async function worktreeState(path: string): Promise<Result<Worktree, GitCommandFailed>> {
+  // `--porcelain` asks for git's stable output for scripts: one line per changed or untracked file, none if clean.
+  return (await git(path, ['status', '--porcelain'])).map((text) => ({ path, clean: text.trim() === '' }));
+}
 
 /**
- * Runs a git command, turning a failure into a result whose message says which command failed and git's reason,
- * e.g. `git worktree remove /code/app-pr-7 failed: fatal: '/code/app-pr-7' contains modified or untracked files`.
+ * Runs `git <args>` in `folder`, turning a failure into a result whose message says which command failed and
+ * git's reason, e.g. `git worktree remove /code/app-pr-7 failed: fatal: '/code/app-pr-7' contains modified files`.
  */
-function git<T>(command: string[], run: () => Promise<T>): Promise<Result<T, GitCommandFailed>> {
+async function git(folder: string, args: string[]): Promise<Result<string, GitCommandFailed>> {
   return Result.tryPromise({
-    try: run,
+    try: () => simpleGit(folder).raw(args),
     catch: (cause) => {
       const reason = (cause instanceof Error ? cause.message : String(cause)).trim().split('\n')[0] ?? '';
-      return new GitCommandFailed({ command, cause, message: `git ${command.join(' ')} failed: ${reason}` });
+      return new GitCommandFailed({ command: args, cause, message: `git ${args.join(' ')} failed: ${reason}` });
     },
   });
 }
 
-/** Runs a GitHub request, turning a failure into a result. */
-function gitHub<T>(what: string, run: () => Promise<T>): Promise<Result<T, GitHubRequestFailed>> {
+function lines(text: string): string[] {
+  return text.split('\n').filter((line) => line !== '');
+}
+
+// GitHub ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+async function defaultBranchOf({ github, owner, name, repo }: BotSession): Promise<Result<string, CleanupError>> {
   return Result.tryPromise({
-    try: run,
-    catch: (cause) => new GitHubRequestFailed({ cause, message: `Couldn't read ${what} from GitHub` }),
+    try: async () => (await github.rest.repos.get({ owner, repo: name })).data.default_branch,
+    catch: (cause) => new GitHubRequestFailed({ cause, message: `Couldn't read ${repo}'s default branch from GitHub` }),
   });
 }
 
-/** Cleans up this clone (the current folder). With `dryRun`, reports what it would do and changes nothing. */
-export async function cleanUp(
-  session: BotSession,
-  { dryRun }: { dryRun: boolean },
-): Promise<Result<Cleanup, CleanupError>> {
-  return Result.gen(async function* () {
-    const { github, repo, owner, name } = session;
-    const local = simpleGit();
-    const done: Cleanup = { branches: [], worktrees: [], kept: [] };
-
-    yield* Result.await(git(['fetch', '--prune', 'origin'], () => local.fetch(['--prune', 'origin'])));
-    const { data: repository } = yield* Result.await(gitHub(repo, () => github.rest.repos.get({ owner, repo: name })));
-    const branches = yield* Result.await(git(['branch'], () => local.branchLocal()));
-    const remote = yield* Result.await(git(['branch', '-r'], () => local.branch(['-r'])));
-    const [main, ...others] = parseWorktrees(
-      yield* Result.await(
-        git(['worktree', 'list', '--porcelain'], () => local.raw(['worktree', 'list', '--porcelain'])),
-      ),
-    );
-
-    /** Removes a worktree if it has no uncommitted changes. Returns whether it's gone. */
-    const removeWorktree = async (
-      worktree: Worktree,
-      pullRequest: number,
-    ): Promise<Result<boolean, GitCommandFailed>> => {
-      const status = await git(['-C', worktree.path, 'status'], () => simpleGit(worktree.path).status());
-      if (status.isErr()) return status;
-      if (!status.value.isClean()) {
-        done.kept.push({ name: worktree.path, reason: 'its worktree has uncommitted changes' });
-        return Result.ok(false);
-      }
-      if (!dryRun) {
-        const removed = await git(['worktree', 'remove', worktree.path], () =>
-          local.raw(['worktree', 'remove', worktree.path]),
-        );
-        if (removed.isErr()) return removed;
-      }
-      done.worktrees.push({ path: worktree.path, pullRequest });
-      return Result.ok(true);
-    };
-
-    // Branches gone from GitHub, other than the default branch.
-    const gone = branches.all.filter(
-      (branch) => branch !== repository.default_branch && !remote.all.includes(`origin/${branch}`),
-    );
-    for (const branch of gone) {
-      const tip = (yield* Result.await(git(['rev-parse', branch], () => local.revparse([branch])))).trim();
-      const { data: pulls } = yield* Result.await(
-        gitHub(`the pull requests for ${branch}`, () =>
-          github.rest.pulls.list({
-            owner,
-            repo: name,
-            state: 'all',
-            head: `${owner}:${branch}`,
-            per_page: 100,
-          }),
-        ),
-      );
-      const finished = pulls.find((pull) => pull.state === 'closed' && pull.head.sha === tip);
-      if (finished === undefined) {
-        const open = pulls.find((pull) => pull.state === 'open');
-        done.kept.push({
-          name: branch,
-          reason:
-            open !== undefined
-              ? `pull request #${open.number} is still open`
-              : pulls.length === 0
-                ? 'no pull request was opened from it'
-                : "it isn't at its pull request's last commit",
-        });
-        continue;
-      }
-      if (main?.branch === branch) {
-        done.kept.push({ name: branch, reason: "it's checked out here; switch to another branch first" });
-        continue;
-      }
-      const worktree = others.find((candidate) => candidate.branch === branch);
-      if (worktree !== undefined && !(yield* Result.await(removeWorktree(worktree, finished.number)))) continue;
-      if (!dryRun) yield* Result.await(git(['branch', '-D', branch], () => local.deleteLocalBranch(branch, true)));
-      done.branches.push({ branch, pullRequest: finished.number });
-    }
-
-    // Worktrees on no branch, such as /pr-feedback's: removed once every pull request with their commit is finished.
-    for (const worktree of others.filter((candidate) => candidate.branch === undefined)) {
-      const { data: pulls } = yield* Result.await(
-        gitHub(`the pull requests for ${worktree.head}`, () =>
-          github.rest.repos.listPullRequestsAssociatedWithCommit({
-            owner,
-            repo: name,
-            commit_sha: worktree.head,
-          }),
-        ),
-      );
-      const open = pulls.find((pull) => pull.state === 'open');
-      const last = pulls[0];
-      if (open !== undefined)
-        done.kept.push({ name: worktree.path, reason: `pull request #${open.number} is still open` });
-      else if (last === undefined) done.kept.push({ name: worktree.path, reason: 'its commit is in no pull request' });
-      else yield* Result.await(removeWorktree(worktree, last.number));
-    }
-
-    if (!dryRun) yield* Result.await(git(['worktree', 'prune'], () => local.raw(['worktree', 'prune'])));
-    return Result.ok(done);
+/** Every pull request opened from `branch`, open or not. */
+async function pullRequestsForBranch(
+  { github, owner, name }: BotSession,
+  branch: BranchName,
+): Promise<Result<PullRequest[], CleanupError>> {
+  const pulls = await Result.tryPromise({
+    try: async () =>
+      (await github.rest.pulls.list({ owner, repo: name, state: 'all', head: `${owner}:${branch}`, per_page: 100 }))
+        .data,
+    catch: (cause) =>
+      new GitHubRequestFailed({ cause, message: `Couldn't read the pull requests for ${branch} from GitHub` }),
   });
+  return pulls.andThen((data) => checkedPullRequests(data, branch));
+}
+
+/** Every pull request that contains `commit`, or `'not on GitHub'` if GitHub doesn't have the commit. */
+async function pullRequestsForCommit(
+  { github, owner, name }: BotSession,
+  commit: string,
+): Promise<Result<PullRequest[] | 'not on GitHub', CleanupError>> {
+  const pulls = await Result.tryPromise({
+    try: async (): Promise<unknown> => {
+      try {
+        return (await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo: name, commit_sha: commit }))
+          .data;
+      } catch (error) {
+        // GitHub answers 422 "No commit found for SHA" for a commit nobody pushed.
+        if (error instanceof RequestError && error.status === 422) return 'not on GitHub';
+        throw error;
+      }
+    },
+    catch: (cause) =>
+      new GitHubRequestFailed({ cause, message: `Couldn't read the pull requests for ${commit} from GitHub` }),
+  });
+  return pulls.andThen((data): Result<PullRequest[] | 'not on GitHub', UnexpectedGitHubResponse> =>
+    data === 'not on GitHub' ? Result.ok(data) : checkedPullRequests(data, commit),
+  );
+}
+
+function checkedPullRequests(data: unknown, about: string): Result<PullRequest[], UnexpectedGitHubResponse> {
+  const pulls = PullRequest.array()(data);
+  return pulls instanceof type.errors
+    ? Result.err(
+        new UnexpectedGitHubResponse({
+          message: `GitHub's pull requests for ${about} weren't as expected: ${pulls.summary}`,
+        }),
+      )
+    : Result.ok(pulls);
 }
