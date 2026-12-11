@@ -37,6 +37,8 @@ export function createLogger(stderr: Writable | undefined, env: NodeJS.ProcessEn
     {
       level: stderrLevel === 'debug' ? 'debug' : 'info',
       base: undefined,
+      // ISO times in the log file (2026-12-11T20:56:14.415Z) instead of milliseconds since 1970.
+      timestamp: pino.stdTimeFunctions.isoTime,
       redact: { paths: ['token', '*.token', 'privateKey', '*.authorization'], censor: '[hidden]' },
     },
     pino.multistream([

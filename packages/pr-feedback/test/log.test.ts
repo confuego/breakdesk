@@ -8,7 +8,7 @@ import { botToken, dir, pr, repo } from './harness.ts';
 const workingAs = `pr-feedback: Working on ${repo} as example-bot[bot]\n`;
 
 /** The log file's entries, as pino wrote them. */
-async function logFile(): Promise<{ level: number; msg: string }[]> {
+async function logFile(): Promise<{ level: number; msg: string; time: string }[]> {
   const text = await readFile(join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', 'pr-feedback.log'), 'utf8');
   return text
     .split('\n')
@@ -52,7 +52,7 @@ describe('on stderr', () => {
 });
 
 describe('the log file', () => {
-  test('keeps each step and error, readable only by you, whatever stderr shows', async () => {
+  test('keeps each step and error with its time, readable only by you, whatever stderr shows', async () => {
     vi.stubEnv('PR_FEEDBACK_LOG', 'error');
     await pr('git', 'status');
     vi.stubEnv('PR_FEEDBACK_CONFIG', join(dir, 'missing.json'));
@@ -63,6 +63,7 @@ describe('the log file', () => {
       { level: 30, msg: 'Running git status as example-bot[bot]' },
       { level: 50, msg: expect.stringMatching(/^No settings file at /) },
     ]);
+    for (const { time } of entries) expect(time).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     const path = join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', 'pr-feedback.log');
     expect((await stat(path)).mode & 0o777).toBe(0o600);
   });
