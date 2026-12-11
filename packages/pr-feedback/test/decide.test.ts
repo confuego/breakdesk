@@ -10,8 +10,15 @@ function checked<T>(value: T | type.errors): T {
 const tip = checked(Sha('a'.repeat(40)));
 const older = checked(Sha('b'.repeat(40)));
 const branch = checked(BranchName('feat/x'));
-const merged = (number: number, head = tip): PullRequest => ({ number, state: 'closed', head });
-const open = (number: number, head = tip): PullRequest => ({ number, state: 'open', head });
+type BranchPull = GoneBranch['pullRequests'][number];
+/** A closed pull request; `hasTip: false` means the branch has commits it never got. */
+const merged = (number: number, { head = tip, hasTip = true } = {}): BranchPull => ({
+  number,
+  state: 'closed',
+  head,
+  hasTip,
+});
+const open = (number: number, head = tip): BranchPull => ({ number, state: 'open', head, hasTip: true });
 
 /** Facts with one gone branch, merged as #12 at its last commit unless `changes` says otherwise. */
 function goneBranch(changes: Partial<GoneBranch>, checkedOut: BranchName[] = []): Facts {
@@ -39,9 +46,14 @@ describe('a branch gone from GitHub', () => {
       [{ kind: 'keep', name: '/code/app-x', reason: { why: 'uncommitted_changes' } }],
     ],
     [
-      'with commits after its pull request: kept',
-      goneBranch({ pullRequests: [merged(12, older)] }),
-      [{ kind: 'keep', name: branch, reason: { why: 'not_at_last_commit' } }],
+      'behind its pull request (more was pushed to it from elsewhere): deleted',
+      goneBranch({ pullRequests: [merged(12, { head: older, hasTip: true })] }),
+      [{ kind: 'deleteBranch', branch, pullRequest: 12 }],
+    ],
+    [
+      'with commits its pull request never got: kept',
+      goneBranch({ pullRequests: [merged(12, { head: older, hasTip: false })] }),
+      [{ kind: 'keep', name: branch, reason: { why: 'commits_not_in_pull_request' } }],
     ],
     [
       'with an open pull request: kept',

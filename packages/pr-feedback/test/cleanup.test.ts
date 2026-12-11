@@ -111,8 +111,26 @@ describe('branches', () => {
     await git(clone, 'switch', 'main');
     pullsByBranch['feat/more-work'] = [merged(14, sha)];
     const { stdout } = await pr('cleanup');
-    expect(stdout).toBe("Kept feat/more-work: it isn't at its pull request's last commit\n");
+    expect(stdout).toBe("Kept feat/more-work: it has commits its pull request doesn't\n");
     expect(await localBranches()).toContain('feat/more-work');
+  });
+
+  test("a branch behind its pull request is deleted, fetching the pull request's last commit if needed", async () => {
+    // Like /pr-feedback: review fixes are pushed to the pull request from another folder, so this clone's branch
+    // is left behind, and the last commit is only on GitHub, under the pull request's own ref.
+    await finishedBranch('feat/reviewed', { deleteOnOrigin: false });
+    const elsewhere = join(root, 'elsewhere');
+    await git(root, 'clone', '-q', '-b', 'feat/reviewed', join(root, 'origin.git'), 'elsewhere');
+    await git(elsewhere, 'config', 'user.name', 'Bot');
+    await git(elsewhere, 'config', 'user.email', 'bot@example.com');
+    const fixed = await commit(elsewhere);
+    await git(elsewhere, 'push', '-q', 'origin', 'HEAD:refs/pull/16/head');
+    await git(clone, 'push', '-q', 'origin', '--delete', 'feat/reviewed');
+    pullsByBranch['feat/reviewed'] = [merged(16, fixed)];
+    const { stdout, exitCode } = await pr('cleanup');
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe('Deleted branch feat/reviewed (PR #16)\n');
+    expect(await localBranches()).not.toContain('feat/reviewed');
   });
 
   test('a branch never opened as a pull request is kept', async () => {
