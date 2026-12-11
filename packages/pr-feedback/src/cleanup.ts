@@ -42,7 +42,7 @@ export type Facts = {
   goneBranches: GoneBranch[];
   /**
    * Other worktrees on no branch, such as /pr-feedback's, with the pull requests containing their commit, or
-   * `'not on GitHub'` if the commit was never pushed.
+   * `'not_on_github'` if the commit was never pushed.
    */
   detachedWorktrees: DetachedWorktree[];
 };
@@ -50,18 +50,18 @@ export type Facts = {
 /** A local branch that's gone from GitHub, with the pull requests opened from it and its worktree, if any. */
 export type GoneBranch = { name: BranchName; tip: Sha; pullRequests: PullRequest[]; worktree: Worktree | undefined };
 
-/** A worktree on no branch, with the pull requests containing its commit, or `'not on GitHub'`. */
-export type DetachedWorktree = { worktree: Worktree; pullRequests: PullRequest[] | 'not on GitHub' };
+/** A worktree on no branch, with the pull requests containing its commit, or `'not_on_github'`. */
+export type DetachedWorktree = { worktree: Worktree; pullRequests: PullRequest[] | 'not_on_github' };
 
 /** Why something is left alone. */
 export type KeepReason =
-  | { why: 'pull request open'; pullRequest: number }
-  | { why: 'no pull request' }
-  | { why: 'not at last commit' }
-  | { why: 'checked out' }
-  | { why: 'uncommitted changes' }
-  | { why: 'commit in no pull request' }
-  | { why: 'commit not on GitHub' };
+  | { why: 'pull_request_open'; pullRequest: number }
+  | { why: 'no_pull_request' }
+  | { why: 'not_at_last_commit' }
+  | { why: 'checked_out' }
+  | { why: 'uncommitted_changes' }
+  | { why: 'commit_in_no_pull_request' }
+  | { why: 'commit_not_on_github' };
 
 /** One thing cleanup does, or decides not to do. */
 export type Action =
@@ -95,17 +95,17 @@ export function describe(action: Action, { dryRun }: { dryRun: boolean }): strin
 }
 
 /** The words for each reason to keep something. TypeScript checks every reason has them. */
-const keptBecause: Record<Exclude<KeepReason['why'], 'pull request open'>, string> = {
-  'no pull request': 'no pull request was opened from it',
-  'not at last commit': "it isn't at its pull request's last commit",
-  'checked out': "it's checked out here; switch to another branch first",
-  'uncommitted changes': 'its worktree has uncommitted changes',
-  'commit in no pull request': 'its commit is in no pull request',
-  'commit not on GitHub': "its commit isn't on GitHub; push it or remove the folder yourself",
+const keptBecause: Record<Exclude<KeepReason['why'], 'pull_request_open'>, string> = {
+  no_pull_request: 'no pull request was opened from it',
+  not_at_last_commit: "it isn't at its pull request's last commit",
+  checked_out: "it's checked out here; switch to another branch first",
+  uncommitted_changes: 'its worktree has uncommitted changes',
+  commit_in_no_pull_request: 'its commit is in no pull request',
+  commit_not_on_github: "its commit isn't on GitHub; push it or remove the folder yourself",
 };
 
 function explain(reason: KeepReason): string {
-  return reason.why === 'pull request open'
+  return reason.why === 'pull_request_open'
     ? `pull request #${reason.pullRequest} is still open`
     : keptBecause[reason.why];
 }
@@ -128,25 +128,25 @@ function decideBranch({ name, tip, pullRequests, worktree }: GoneBranch, checked
   const open = pullRequests.find((pull) => pull.state === 'open');
   const finished = pullRequests.find((pull) => pull.state === 'closed' && pull.head === tip);
 
-  if (open !== undefined) return keep(name, { why: 'pull request open', pullRequest: open.number });
-  if (pullRequests.length === 0) return keep(name, { why: 'no pull request' });
-  if (finished === undefined) return keep(name, { why: 'not at last commit' });
-  if (checkedOut.includes(name)) return keep(name, { why: 'checked out' });
+  if (open !== undefined) return keep(name, { why: 'pull_request_open', pullRequest: open.number });
+  if (pullRequests.length === 0) return keep(name, { why: 'no_pull_request' });
+  if (finished === undefined) return keep(name, { why: 'not_at_last_commit' });
+  if (checkedOut.includes(name)) return keep(name, { why: 'checked_out' });
   if (worktree === undefined) return [deleteBranch(name, finished)];
-  if (!worktree.clean) return keep(worktree.path, { why: 'uncommitted changes' });
+  if (!worktree.clean) return keep(worktree.path, { why: 'uncommitted_changes' });
   return [removeWorktree(worktree.path, finished), deleteBranch(name, finished)];
 }
 
 /** A worktree on no branch: removed once every pull request containing its commit is finished. */
 function decideDetachedWorktree({ worktree, pullRequests }: DetachedWorktree): Action[] {
   const { path, clean } = worktree;
-  if (pullRequests === 'not on GitHub') return keep(path, { why: 'commit not on GitHub' });
+  if (pullRequests === 'not_on_github') return keep(path, { why: 'commit_not_on_github' });
   const open = pullRequests.find((pull) => pull.state === 'open');
   const last = pullRequests[0];
 
-  if (open !== undefined) return keep(path, { why: 'pull request open', pullRequest: open.number });
-  if (last === undefined) return keep(path, { why: 'commit in no pull request' });
-  if (!clean) return keep(path, { why: 'uncommitted changes' });
+  if (open !== undefined) return keep(path, { why: 'pull_request_open', pullRequest: open.number });
+  if (last === undefined) return keep(path, { why: 'commit_in_no_pull_request' });
+  if (!clean) return keep(path, { why: 'uncommitted_changes' });
   return [removeWorktree(path, last)];
 }
 
@@ -343,11 +343,11 @@ async function pullRequestsForBranch(
   return pulls.andThen((data) => checkedPullRequests(data, branch));
 }
 
-/** Every pull request that contains `commit`, or `'not on GitHub'` if GitHub doesn't have the commit. */
+/** Every pull request that contains `commit`, or `'not_on_github'` if GitHub doesn't have the commit. */
 async function pullRequestsForCommit(
   { github, owner, name }: BotSession,
   commit: string,
-): Promise<Result<PullRequest[] | 'not on GitHub', CleanupError>> {
+): Promise<Result<PullRequest[] | 'not_on_github', CleanupError>> {
   const pulls = await Result.tryPromise({
     try: async (): Promise<unknown> => {
       try {
@@ -355,15 +355,15 @@ async function pullRequestsForCommit(
           .data;
       } catch (error) {
         // GitHub answers 422 "No commit found for SHA" for a commit nobody pushed.
-        if (error instanceof RequestError && error.status === 422) return 'not on GitHub';
+        if (error instanceof RequestError && error.status === 422) return 'not_on_github';
         throw error;
       }
     },
     catch: (cause) =>
       new GitHubRequestFailed({ cause, message: `Couldn't read the pull requests for ${commit} from GitHub` }),
   });
-  return pulls.andThen((data): Result<PullRequest[] | 'not on GitHub', UnexpectedGitHubResponse> =>
-    data === 'not on GitHub' ? Result.ok(data) : checkedPullRequests(data, commit),
+  return pulls.andThen((data): Result<PullRequest[] | 'not_on_github', UnexpectedGitHubResponse> =>
+    data === 'not_on_github' ? Result.ok(data) : checkedPullRequests(data, commit),
   );
 }
 
