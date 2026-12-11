@@ -16,6 +16,8 @@ Rules for anyone changing this repo, people and AI agents alike.
 - AI agents never approve or merge a PR; a person does. Where the repo owner has set one up, agents push and
   open PRs under their own GitHub identity (a GitHub App or a machine account), so the owner can approve them:
   GitHub never lets a PR's author approve it.
+- AI agents address review comments with [the `pr-feedback` skill](.claude/skills/pr-feedback/SKILL.md): a plan
+  the person approves first, then fixes, replies, and threads left for the person to resolve.
 - PRs are squash-merged, and the PR title becomes the commit on `main`.
 - PR descriptions follow [the PR template](.github/pull_request_template.md): why, what changed, how it was
   checked, and what's left for later. GitHub fills it in on the web; with `gh pr create`, start from it

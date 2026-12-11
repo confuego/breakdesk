@@ -5,6 +5,10 @@ export class SettingsMissing extends TaggedError('SettingsMissing')<{ path: stri
 
 export class SettingsInvalid extends TaggedError('SettingsInvalid')<{ path: string; message: string }> {}
 
+export class SettingsUnwritable extends TaggedError('SettingsUnwritable')<{ path: string; message: string }> {}
+
+export class SetupCancelled extends TaggedError('SetupCancelled')<{ message: string }> {}
+
 export class NoBotForRepo extends TaggedError('NoBotForRepo')<{ repo: string; message: string }> {}
 
 export class NotAGitHubRepo extends TaggedError('NotAGitHubRepo')<{ message: string }> {}
@@ -18,3 +22,18 @@ export class PrivateKeyUnreadable extends TaggedError('PrivateKeyUnreadable')<{
 export class AppNotInstalled extends TaggedError('AppNotInstalled')<{ bot: string; repo: string; message: string }> {}
 
 export class GitHubRequestFailed extends TaggedError('GitHubRequestFailed')<{ cause: unknown; message: string }> {}
+
+export class PullRequestNotFound extends TaggedError('PullRequestNotFound')<{
+  repo: string;
+  number: number;
+  message: string;
+}> {}
+
+export class UnexpectedGitHubResponse extends TaggedError('UnexpectedGitHubResponse')<{ message: string }> {}
+
+/** A git command exited with an error. `command` is what ran, without the `git`; the message ends with git's own. */
+export class GitCommandFailed extends TaggedError('GitCommandFailed')<{
+  command: string[];
+  cause: unknown;
+  message: string;
+}> {}

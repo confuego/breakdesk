@@ -1,30 +1,44 @@
 // Tokens for a GitHub App: an installation token that lasts one hour and works only on one repo, with the
-// permissions the app was given. @octokit/auth-app signs the app's request with its private key.
+// permissions the app was given. @octokit/auth-app signs the app's requests with its private key.
 import { createAppAuth } from '@octokit/auth-app';
-import { request } from '@octokit/request';
+import { Octokit } from '@octokit/core';
+import { paginateGraphQL } from '@octokit/plugin-paginate-graphql';
+import { restEndpointMethods } from '@octokit/plugin-rest-endpoint-methods';
+import { RequestError } from '@octokit/request-error';
+import { type } from 'arktype';
 import { Result } from 'better-result';
 import { readFile } from 'node:fs/promises';
-import { AppNotInstalled, GitHubRequestFailed, PrivateKeyUnreadable } from './errors.ts';
+import { AppNotInstalled, GitHubRequestFailed, NotAGitHubRepo, PrivateKeyUnreadable } from './errors.ts';
 import { expandHome, type Bot } from './settings.ts';
 
+/** Octokit with named methods for GitHub's REST API (`github.rest.repos.get(...)`). */
+const App = Octokit.plugin(restEndpointMethods);
+/** The same, plus `graphql.paginate`, for reading lists longer than one page. */
+const GitHub = Octokit.plugin(restEndpointMethods, paginateGraphQL);
+export type GitHub = InstanceType<typeof GitHub>;
+
+const InstallationToken = type({ token: 'string' });
+
 export type BotSession = {
+  /** The repo the session works on, `owner/repo`, and its two halves for GitHub's API. */
+  repo: string;
+  owner: string;
+  name: string;
   token: string;
+  /** A GitHub client signed in as the bot, for this repo only. */
+  github: GitHub;
   /** For commits: `<name>[bot] <id+name[bot]@users.noreply.github.com>`, which GitHub links to the app. */
   author: { name: string; email: string };
 };
 
-/** Status code of a failed Octokit request, if it was an HTTP error. */
-function statusOf(cause: unknown): number | undefined {
-  return typeof cause === 'object' && cause !== null && 'status' in cause && typeof cause.status === 'number'
-    ? cause.status
-    : undefined;
-}
-
 export async function startSession(
   bot: Bot,
   repo: string,
-): Promise<Result<BotSession, PrivateKeyUnreadable | AppNotInstalled | GitHubRequestFailed>> {
+): Promise<Result<BotSession, NotAGitHubRepo | PrivateKeyUnreadable | AppNotInstalled | GitHubRequestFailed>> {
   return Result.gen(async function* () {
+    const [owner = '', name = '', ...extra] = repo.split('/');
+    if (owner === '' || name === '' || extra.length > 0)
+      return Result.err(new NotAGitHubRepo({ message: `${repo} isn't a GitHub repo name (owner/repo)` }));
     const keyPath = expandHome(bot.privateKeyPath);
     const privateKey = yield* Result.await(
       Result.tryPromise({
@@ -37,32 +51,46 @@ export async function startSession(
           }),
       }),
     );
-    const auth = createAppAuth({ appId: bot.appId, privateKey });
-    const [owner = '', name = ''] = repo.split('/');
+    // Two clients, because there are two identities. The app itself, signed with its private key, can only find
+    // its installation and issue tokens. The bot works on the repo with an installation token limited to it.
+    const app = new App({ authStrategy: createAppAuth, auth: { appId: bot.appId, privateKey } });
 
     const installation = yield* Result.await(
       Result.tryPromise({
-        try: () => auth.hook(request, 'GET /repos/{owner}/{repo}/installation', { owner, repo: name }),
+        try: () => app.rest.apps.getRepoInstallation({ owner, repo: name }),
         catch: (cause) =>
-          statusOf(cause) === 404
+          cause instanceof RequestError && cause.status === 404
             ? new AppNotInstalled({ bot: bot.name, repo, message: `${bot.name} isn't installed on ${repo}` })
             : new GitHubRequestFailed({ cause, message: `Couldn't look up ${bot.name}'s installation on ${repo}` }),
       }),
     );
-    const { token } = yield* Result.await(
+    const tokenFailed = (cause: unknown) =>
+      new GitHubRequestFailed({ cause, message: `Couldn't get a token for ${bot.name} on ${repo}` });
+    const answer = yield* Result.await(
       Result.tryPromise({
-        try: () => auth({ type: 'installation', installationId: installation.data.id, repositoryNames: [name] }),
-        catch: (cause) =>
-          new GitHubRequestFailed({ cause, message: `Couldn't get a token for ${bot.name} on ${repo}` }),
+        try: () => app.auth({ type: 'installation', installationId: installation.data.id, repositoryNames: [name] }),
+        catch: tokenFailed,
       }),
     );
+    // Octokit types `auth()`'s answer as unknown, so check it has the token.
+    const installationToken = InstallationToken(answer);
+    if (installationToken instanceof type.errors) return Result.err(tokenFailed(installationToken.summary));
+    const { token } = installationToken;
+    const github = new GitHub({ auth: token });
     const login = `${bot.name}[bot]`;
     const user = yield* Result.await(
       Result.tryPromise({
-        try: () => request('GET /users/{username}', { username: login, headers: { authorization: `token ${token}` } }),
+        try: () => github.rest.users.getByUsername({ username: login }),
         catch: (cause) => new GitHubRequestFailed({ cause, message: `Couldn't look up the ${login} user` }),
       }),
     );
-    return Result.ok({ token, author: { name: login, email: `${user.data.id}+${login}@users.noreply.github.com` } });
+    return Result.ok({
+      repo,
+      owner,
+      name,
+      token,
+      github,
+      author: { name: login, email: `${user.data.id}+${login}@users.noreply.github.com` },
+    });
   });
 }

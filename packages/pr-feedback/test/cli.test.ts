@@ -1,141 +1,9 @@
-// Black-box tests of the pr-feedback command line. Each test runs the real commands through createProgram(),
-// against a fake GitHub (msw answers at the HTTP level, so Octokit's real code runs) and fake `gh` and `git`
-// programs first on PATH, which record the arguments and environment they were given.
-import { type } from 'arktype';
-import { CommanderError } from 'commander';
+// Black-box tests of the pr-feedback command line: each runs the real commands through createProgram() against
+// the harness's fake GitHub and fake programs.
 import { http, HttpResponse } from 'msw';
-import { setupServer } from 'msw/node';
-import { generateKeyPairSync } from 'node:crypto';
-import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createProgram } from '../src/cli.ts';
-
-const botToken = 'ghs_bot_installation_token';
-const repo = 'example-owner/example-repo';
-
-// The fake GitHub: an app installed on `repo`, which gets a token, and its bot user.
-const github = setupServer(
-  http.get('https://api.github.com/repos/:owner/:repo/installation', ({ params }) =>
-    `${String(params['owner'])}/${String(params['repo'])}` === repo
-      ? HttpResponse.json({ id: 1001 })
-      : HttpResponse.json({ message: 'Not Found' }, { status: 404 }),
-  ),
-  http.post('https://api.github.com/app/installations/1001/access_tokens', () =>
-    HttpResponse.json(
-      {
-        token: botToken,
-        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
-        permissions: { contents: 'write', pull_requests: 'write' },
-        repository_selection: 'selected',
-      },
-      { status: 201 },
-    ),
-  ),
-  http.get('https://api.github.com/users/:username', ({ params }) =>
-    HttpResponse.json({ id: 4242, login: String(params['username']) }),
-  ),
-);
-
-/** What a fake `gh` or `git` was called with. */
-const Call = type({
-  program: "'gh' | 'git'",
-  args: 'string[]',
-  env: {
-    'GH_TOKEN?': 'string',
-    'PR_FEEDBACK_TOKEN?': 'string',
-    'GIT_AUTHOR_NAME?': 'string',
-    'GIT_AUTHOR_EMAIL?': 'string',
-    'GIT_COMMITTER_NAME?': 'string',
-  },
-});
-
-// A fake program: `git remote get-url origin` answers with $FAKE_ORIGIN (what pr-feedback asks to find the
-// repo); every other call is appended to $FAKE_CALLS as one JSON line.
-const fakeProgram = (name: string) => `#!/bin/sh
-if [ "$1 $2 $3" = "remote get-url origin" ]; then
-  if [ -n "$FAKE_ORIGIN" ]; then echo "$FAKE_ORIGIN"; exit 0; fi
-  echo "error: No such remote 'origin'" >&2; exit 2
-fi
-exec node -e '
-  const keys = ["GH_TOKEN", "PR_FEEDBACK_TOKEN", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME"];
-  const env = Object.fromEntries(keys.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
-  require("node:fs").appendFileSync(process.env.FAKE_CALLS, JSON.stringify({ program: "${name}", args: process.argv.slice(1), env }) + "\\n");
-' -- "$@"
-`;
-
-let dir = '';
-let settingsPath = '';
-let keyPath = '';
-
-beforeAll(async () => {
-  github.listen({ onUnhandledFrame: 'error' });
-  dir = await mkdtemp(join(tmpdir(), 'pr-feedback-test-'));
-  for (const name of ['gh', 'git']) {
-    await writeFile(join(dir, name), fakeProgram(name));
-    await chmod(join(dir, name), 0o755);
-  }
-  keyPath = join(dir, 'bot.pem');
-  const { privateKey } = generateKeyPairSync('rsa', {
-    modulusLength: 2048,
-    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
-    publicKeyEncoding: { type: 'spki', format: 'pem' },
-  });
-  await writeFile(keyPath, privateKey);
-});
-afterAll(() => github.close());
-
-beforeEach(async () => {
-  settingsPath = join(dir, `settings-${crypto.randomUUID()}.json`);
-  await writeSettings({ bots: [{ name: 'example-bot', appId: '123', privateKeyPath: keyPath, repos: [repo] }] });
-  vi.stubEnv('PATH', `${dir}:${process.env['PATH'] ?? ''}`);
-  vi.stubEnv('PR_FEEDBACK_CONFIG', settingsPath);
-  vi.stubEnv('PR_FEEDBACK_REPO', repo);
-  vi.stubEnv('FAKE_CALLS', join(dir, `calls-${crypto.randomUUID()}.jsonl`));
-  vi.stubEnv('FAKE_ORIGIN', '');
-});
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-  github.resetHandlers();
-  process.exitCode = undefined;
-});
-
-async function writeSettings(settings: unknown): Promise<void> {
-  await writeFile(settingsPath, typeof settings === 'string' ? settings : JSON.stringify(settings));
-}
-
-/** Runs `pr-feedback <argv>` and returns what it printed, its exit code, and the fake programs' calls. */
-async function pr(...argv: string[]) {
-  let stdout = '';
-  let stderr = '';
-  vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
-    stdout += String(chunk);
-    return true;
-  });
-  vi.spyOn(console, 'error').mockImplementation((message) => {
-    stderr += `${String(message)}\n`;
-  });
-  process.exitCode = undefined;
-  const program = createProgram()
-    .exitOverride()
-    .configureOutput({ writeErr: (message) => (stderr += message), writeOut: (message) => (stdout += message) });
-  let exitCode = 0;
-  try {
-    await program.parseAsync(argv, { from: 'user' });
-    exitCode = process.exitCode ?? 0;
-  } catch (error) {
-    if (!(error instanceof CommanderError)) throw error;
-    exitCode = error.exitCode;
-  }
-  const log = await readFile(process.env['FAKE_CALLS'] ?? '', 'utf8').catch(() => '');
-  const calls = log
-    .split('\n')
-    .filter((line) => line !== '')
-    .map((line) => Call.assert(JSON.parse(line)));
-  return { stdout, stderr, exitCode, calls };
-}
+import { describe, expect, test, vi } from 'vitest';
+import { botToken, dir, github, keyPath, pr, repo, writeSettings } from './harness.ts';
 
 describe('running gh and git as the bot', () => {
   test('gh gets the bot token, and its arguments untouched', async () => {
@@ -202,14 +70,18 @@ describe('failures', () => {
     [
       'no settings file',
       async () => vi.stubEnv('PR_FEEDBACK_CONFIG', join(dir, 'missing.json')),
-      /No settings file at/,
+      /No settings file at .*\nRun `pnpm pr-feedback setup` to connect a bot to this repo\./,
     ],
-    ['settings that are not JSON', async () => writeSettings('{'), /is not valid JSON/],
+    [
+      'settings that are not JSON',
+      async () => writeSettings('{'),
+      /is not valid JSON.*\nFix .*, or delete it and run `pnpm pr-feedback setup`\./,
+    ],
     ['settings that fail validation', async () => writeSettings({ bots: [{ name: 'Not A Slug' }] }), /bots\[0\]\.name/],
     [
       'no bot for the repo',
       async () => vi.stubEnv('PR_FEEDBACK_REPO', 'someone-else/other-repo'),
-      /No bot in the settings file works on someone-else\/other-repo/,
+      /No bot in the settings file works on someone-else\/other-repo\nRun `pnpm pr-feedback setup`/,
     ],
     [
       'an origin that is not on GitHub',
@@ -226,7 +98,7 @@ describe('failures', () => {
         writeSettings({
           bots: [{ name: 'example-bot', appId: '123', privateKeyPath: join(dir, 'missing.pem'), repos: [repo] }],
         }),
-      /Can't read example-bot's private key/,
+      /Can't read example-bot's private key.*\nRun `pnpm pr-feedback setup` to connect a bot to this repo\. It asks for the key's path\./,
     ],
     [
       'an app not installed on the repo',
@@ -236,7 +108,7 @@ describe('failures', () => {
             { name: 'example-bot', appId: '123', privateKeyPath: keyPath, repos: ['example-owner/not-installed'] },
           ],
         }).then(() => vi.stubEnv('PR_FEEDBACK_REPO', 'example-owner/not-installed')),
-      /example-bot isn't installed on example-owner\/not-installed/,
+      /example-bot isn't installed on example-owner\/not-installed\nInstall it at https:\/\/github\.com\/apps\/example-bot\/installations\/new, choosing example-owner\/not-installed\./,
     ],
   ])('%s: says why, exits 1, and runs nothing', async (_situation, arrange, message) => {
     await arrange();
