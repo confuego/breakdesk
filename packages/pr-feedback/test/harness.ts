@@ -9,7 +9,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { createProgram } from '../src/cli.ts';
 
@@ -103,6 +103,9 @@ beforeEach(async () => {
   vi.stubEnv('PR_FEEDBACK_REPO', repo);
   vi.stubEnv('FAKE_CALLS', join(dir, `calls-${crypto.randomUUID()}.jsonl`));
   vi.stubEnv('FAKE_ORIGIN', '');
+  // The log file goes in this test's own folder, never the real ~/.local/state.
+  vi.stubEnv('XDG_STATE_HOME', join(dir, `state-${crypto.randomUUID()}`));
+  vi.stubEnv('PR_FEEDBACK_LOG', undefined);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -134,7 +137,13 @@ export async function pr(...argv: string[]) {
     stderr += `${String(message)}\n`;
   });
   process.exitCode = undefined;
-  const program = createProgram(input);
+  const stderrStream = new Writable({
+    write(chunk, _encoding, done) {
+      stderr += String(chunk);
+      done();
+    },
+  });
+  const program = createProgram(input, stderrStream);
   // Commander copies these settings only to commands created after them, so set them on every command.
   for (const command of [program, ...program.commands]) {
     command

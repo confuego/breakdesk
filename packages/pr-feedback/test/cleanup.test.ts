@@ -230,7 +230,7 @@ test("a failing git command is reported with the command and git's reason", asyn
   await git(clone, 'remote', 'remove', 'origin');
   const { stderr, exitCode } = await pr('cleanup');
   expect(stderr).toMatch(
-    /^pr-feedback: git fetch --prune origin failed: fatal: 'origin' does not appear to be a git repository/,
+    /^pr-feedback: git fetch --prune origin failed: fatal: 'origin' does not appear to be a git repository/m,
   );
   expect(exitCode).toBe(1);
 });

@@ -196,11 +196,17 @@ async function hasWriteAccess(
   );
 }
 
+/** `count(1, 'review')` → "1 review", `count(2, 'review')` → "2 reviews". */
+function count(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 /** The feedback on pull request `number` in the session's repo. */
 export async function readFeedback(session: BotSession, number: number): Promise<Result<Feedback, FeedbackError>> {
   return Result.gen(async function* () {
-    const { repo, owner, name, github } = session;
+    const { repo, owner, name, github, log } = session;
     const variables = { owner, name, number };
+    log.info(`Reading the review threads, reviews and comments on ${repo}#${number}`);
     const pr = (yield* Result.await(query(github, ThreadsResponse, threadsQuery, variables, repo))).repository
       .pullRequest;
     const reviews = (yield* Result.await(query(github, ReviewsResponse, reviewsQuery, variables, repo))).repository
@@ -220,8 +226,10 @@ export async function readFeedback(session: BotSession, number: number): Promise
       (item) => item.author,
     );
     const people = [...new Set(authors.flatMap((a) => (a !== null && a.kind !== 'Bot' ? [a.login] : [])))];
+    log.info(`Checking which of ${count(people.length, 'commenter')} have write access`);
     const access = yield* Result.await(Result.allAsync(people.map((login) => hasWriteAccess(session, login))));
     const trusted = new Set(people.filter((_, index) => access[index] === true));
+    log.debug({ trusted: [...trusted], untrusted: people.filter((login) => !trusted.has(login)) }, 'Write access');
 
     const ignored = new Map<string, { author: string; reason: 'no write access' | 'bot'; count: number }>();
     /** Whether an author's comment counts; records it as ignored if not. */
@@ -235,7 +243,7 @@ export async function readFeedback(session: BotSession, number: number): Promise
       return false;
     };
 
-    return Result.ok({
+    const feedback: Feedback = {
       pullRequest: {
         number,
         title: pr.title,
@@ -269,6 +277,13 @@ export async function readFeedback(session: BotSession, number: number): Promise
         .filter((c) => counts(c.author))
         .map((c) => ({ ...commentFields(c), createdAt: c.createdAt })),
       ignored: [...ignored.values()],
-    });
+    };
+    const ignoredCount = feedback.ignored.reduce((total, person) => total + person.count, 0);
+    log.info(
+      `Found ${count(feedback.threads.length, 'unresolved thread')}, ${count(feedback.reviews.length, 'review')} ` +
+        `and ${count(feedback.comments.length, 'comment')} to act on; ignored ` +
+        `${count(ignoredCount, 'comment')} from ${count(feedback.ignored.length, 'person', 'people')}`,
+    );
+    return Result.ok(feedback);
   });
 }
