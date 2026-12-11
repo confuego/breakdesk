@@ -33,6 +33,16 @@ export type Bot = typeof Bot.infer;
 const Settings = type({ bots: Bot.array() });
 export type Settings = typeof Settings.infer;
 
+/**
+ * Where the settings file is, checking in this order:
+ * 1. `$PR_FEEDBACK_CONFIG`, a path to the file itself, mostly for tests;
+ * 2. `$XDG_CONFIG_HOME/pr-feedback/config.json`. `XDG_CONFIG_HOME` is the Linux standard (the XDG Base
+ *    Directory spec) for the folder where programs keep their settings; most people leave it unset;
+ * 3. `~/.config/pr-feedback/config.json`, the usual answer.
+ *
+ * pr-feedback is tested on Linux and macOS only. On Windows this would be `C:\Users\<you>\.config\pr-feedback`,
+ * not the usual `%APPDATA%`.
+ */
 export function settingsPath(env: NodeJS.ProcessEnv = process.env): string {
   return (
     env['PR_FEEDBACK_CONFIG'] ??
@@ -40,7 +50,11 @@ export function settingsPath(env: NodeJS.ProcessEnv = process.env): string {
   );
 }
 
-/** `~/x` → `/home/me/x`, so paths in the settings file can start with `~`. */
+/**
+ * Replaces a leading `~` with your home folder (`~/x` → `/home/me/x`), so paths in the settings file can start
+ * with `~`. Your shell does this for paths you type, but a path in a JSON file never goes through a shell. It
+ * does nothing else: no glob patterns (`*` and `?` stay as they are), and no `~otheruser/`.
+ */
 export function expandHome(path: string): string {
   return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path;
 }
