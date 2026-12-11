@@ -52,6 +52,12 @@ message), and text nobody changed.
 10. **Use lists for steps and choices.** Number steps that happen in order. Put the most important thing first.
 11. **Make headings say what's in the section.** "Push as the bot", not "Step 4".
 12. **Link instead of repeating.** If AGENTS.md or another skill already explains it, link to it in a few words.
+13. **Define each term in one place, sized to how widely it's used:**
+    - used in one place: define it there, in a few words;
+    - three or more terms used across the sections of one document: a short **Terms** section after its opening
+      paragraph, one line each. Still make the first use in the text understandable on its own, for readers who
+      skip the list;
+    - used across several documents: one shared glossary, linked from each, never copied (copies drift apart).
 
 ## 3. Fix it
 
