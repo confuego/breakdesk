@@ -226,7 +226,7 @@ export async function readFeedback(session: BotSession, number: number): Promise
       (item) => item.author,
     );
     const people = [...new Set(authors.flatMap((a) => (a !== null && a.kind !== 'Bot' ? [a.login] : [])))];
-    log.info(`Checking which of ${count(people.length, 'commenter')} have write access`);
+    log.info(`Checking write access for ${count(people.length, 'commenter')}`);
     const access = yield* Result.await(Result.allAsync(people.map((login) => hasWriteAccess(session, login))));
     const trusted = new Set(people.filter((_, index) => access[index] === true));
     log.debug({ trusted: [...trusted], untrusted: people.filter((login) => !trusted.has(login)) }, 'Write access');
