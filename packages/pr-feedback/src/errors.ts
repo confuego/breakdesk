@@ -18,3 +18,11 @@ export class PrivateKeyUnreadable extends TaggedError('PrivateKeyUnreadable')<{
 export class AppNotInstalled extends TaggedError('AppNotInstalled')<{ bot: string; repo: string; message: string }> {}
 
 export class GitHubRequestFailed extends TaggedError('GitHubRequestFailed')<{ cause: unknown; message: string }> {}
+
+export class PullRequestNotFound extends TaggedError('PullRequestNotFound')<{
+  repo: string;
+  number: number;
+  message: string;
+}> {}
+
+export class UnexpectedGitHubResponse extends TaggedError('UnexpectedGitHubResponse')<{ message: string }> {}

@@ -1,0 +1,142 @@
+// What every pr-feedback test runs against: a fake GitHub (msw answers at the HTTP level, so Octokit's real code
+// runs), fake `gh` and `git` programs first on PATH that record the arguments and environment they were given, a
+// throwaway private key and a settings file. Importing it registers the setup and clean-up hooks.
+import { type } from 'arktype';
+import { CommanderError } from 'commander';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { generateKeyPairSync } from 'node:crypto';
+import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
+import { createProgram } from '../src/cli.ts';
+
+export const botToken = 'ghs_bot_installation_token';
+export const repo = 'example-owner/example-repo';
+
+// The fake GitHub: an app installed on `repo`, which gets a token, and its bot user.
+export const github = setupServer(
+  http.get('https://api.github.com/repos/:owner/:repo/installation', ({ params }) =>
+    `${String(params['owner'])}/${String(params['repo'])}` === repo
+      ? HttpResponse.json({ id: 1001 })
+      : HttpResponse.json({ message: 'Not Found' }, { status: 404 }),
+  ),
+  http.post('https://api.github.com/app/installations/1001/access_tokens', () =>
+    HttpResponse.json(
+      {
+        token: botToken,
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        permissions: { contents: 'write', pull_requests: 'write' },
+        repository_selection: 'selected',
+      },
+      { status: 201 },
+    ),
+  ),
+  http.get('https://api.github.com/users/:username', ({ params }) =>
+    HttpResponse.json({ id: 4242, login: String(params['username']) }),
+  ),
+);
+
+/** What a fake `gh` or `git` was called with. */
+export const Call = type({
+  program: "'gh' | 'git'",
+  args: 'string[]',
+  env: {
+    'GH_TOKEN?': 'string',
+    'PR_FEEDBACK_TOKEN?': 'string',
+    'GIT_AUTHOR_NAME?': 'string',
+    'GIT_AUTHOR_EMAIL?': 'string',
+    'GIT_COMMITTER_NAME?': 'string',
+  },
+});
+
+// A fake program: `git remote get-url origin` answers with $FAKE_ORIGIN (what pr-feedback asks to find the
+// repo); every other call is appended to $FAKE_CALLS as one JSON line.
+const fakeProgram = (name: string) => `#!/bin/sh
+if [ "$1 $2 $3" = "remote get-url origin" ]; then
+  if [ -n "$FAKE_ORIGIN" ]; then echo "$FAKE_ORIGIN"; exit 0; fi
+  echo "error: No such remote 'origin'" >&2; exit 2
+fi
+exec node -e '
+  const keys = ["GH_TOKEN", "PR_FEEDBACK_TOKEN", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME"];
+  const env = Object.fromEntries(keys.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+  require("node:fs").appendFileSync(process.env.FAKE_CALLS, JSON.stringify({ program: "${name}", args: process.argv.slice(1), env }) + "\\n");
+' -- "$@"
+`;
+
+export let dir = '';
+export let settingsPath = '';
+export let keyPath = '';
+
+beforeAll(async () => {
+  github.listen({ onUnhandledFrame: 'error' });
+  dir = await mkdtemp(join(tmpdir(), 'pr-feedback-test-'));
+  for (const name of ['gh', 'git']) {
+    await writeFile(join(dir, name), fakeProgram(name));
+    await chmod(join(dir, name), 0o755);
+  }
+  keyPath = join(dir, 'bot.pem');
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  await writeFile(keyPath, privateKey);
+});
+afterAll(() => github.close());
+
+beforeEach(async () => {
+  settingsPath = join(dir, `settings-${crypto.randomUUID()}.json`);
+  await writeSettings({ bots: [{ name: 'example-bot', appId: '123', privateKeyPath: keyPath, repos: [repo] }] });
+  vi.stubEnv('PATH', `${dir}:${process.env['PATH'] ?? ''}`);
+  vi.stubEnv('PR_FEEDBACK_CONFIG', settingsPath);
+  vi.stubEnv('PR_FEEDBACK_REPO', repo);
+  vi.stubEnv('FAKE_CALLS', join(dir, `calls-${crypto.randomUUID()}.jsonl`));
+  vi.stubEnv('FAKE_ORIGIN', '');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  github.resetHandlers();
+  process.exitCode = undefined;
+});
+
+export async function writeSettings(settings: unknown): Promise<void> {
+  await writeFile(settingsPath, typeof settings === 'string' ? settings : JSON.stringify(settings));
+}
+
+/** Runs `pr-feedback <argv>` and returns what it printed, its exit code, and the fake programs' calls. */
+export async function pr(...argv: string[]) {
+  let stdout = '';
+  let stderr = '';
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    stdout += String(chunk);
+    return true;
+  });
+  vi.spyOn(console, 'error').mockImplementation((message) => {
+    stderr += `${String(message)}\n`;
+  });
+  process.exitCode = undefined;
+  const program = createProgram();
+  // Commander copies these settings only to commands created after them, so set them on every command.
+  for (const command of [program, ...program.commands]) {
+    command
+      .exitOverride()
+      .configureOutput({ writeErr: (message) => (stderr += message), writeOut: (message) => (stdout += message) });
+  }
+  let exitCode = 0;
+  try {
+    await program.parseAsync(argv, { from: 'user' });
+    exitCode = process.exitCode ?? 0;
+  } catch (error) {
+    if (!(error instanceof CommanderError)) throw error;
+    exitCode = error.exitCode;
+  }
+  const log = await readFile(process.env['FAKE_CALLS'] ?? '', 'utf8').catch(() => '');
+  const calls = log
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => Call.assert(JSON.parse(line)));
+  return { stdout, stderr, exitCode, calls };
+}
