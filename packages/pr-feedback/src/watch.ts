@@ -1,0 +1,133 @@
+// `pr-feedback watch`: waits until one of the bot's open pull requests in this repo has review feedback that hasn't
+// been reported before, then prints which pull request and which comments, and exits. An agent session runs it in
+// the background, plans the feedback with /pr-feedback, then runs it again.
+//
+// It checks GitHub every `interval` seconds (2 minutes by default). GitHub's event stream would be quicker, but
+// it's a preview the bot's account can't use yet. A pull request is only read again when GitHub's `updated_at` for
+// it has changed, which a new review or comment does, so most checks cost one request.
+//
+// What it has reported is kept in `$XDG_STATE_HOME/pr-feedback/watch.json` (or ~/.local/state/...), so the same
+// comment is reported once, even across restarts. It's marked as reported when it's printed: if the session
+// that printed it stops before planning, run `/pr-feedback <pr>` by hand.
+import { type } from 'arktype';
+import { Result } from 'better-result';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { GitHubRequestFailed, StateUnwritable, UnexpectedGitHubResponse } from './errors.ts';
+import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
+import type { BotSession } from './github-app.ts';
+import { stateDir } from './log.ts';
+
+/** A pull request with feedback that hasn't been reported before. */
+export type NewFeedback = {
+  pullRequest: { number: number; title: string; url: string };
+  /** The new comments' IDs: in threads, reviews and conversation comments. */
+  comments: number[];
+};
+
+type WatchError = FeedbackError | GitHubRequestFailed | StateUnwritable;
+
+const OpenPullRequest = type({ number: 'number', title: 'string', html_url: 'string', updated_at: 'string' })
+  .and({ user: type({ login: 'string' }).or('null') })
+  .array();
+
+/** Per repo, then per open pull request: when GitHub last updated it, and the comment IDs already reported. */
+const State = type({ '[string]': { '[string]': { updatedAt: 'string', reported: 'number[]' } } });
+type State = typeof State.infer;
+
+/** Where the watcher keeps what it has reported. */
+export function statePath(env: NodeJS.ProcessEnv = process.env): string {
+  return join(stateDir(env), 'watch.json');
+}
+
+/** Waits for new feedback on one of the bot's open pull requests, checking every `intervalSeconds`. */
+export async function watch(
+  session: BotSession,
+  { intervalSeconds, path = statePath() }: { intervalSeconds: number; path?: string },
+): Promise<Result<NewFeedback, WatchError>> {
+  const { log, repo } = session;
+  log.info(`Watching ${repo} for new feedback on ${session.author.name}'s pull requests, every ${intervalSeconds}s`);
+  const state = await readState(path, session);
+  for (;;) {
+    const found = await check(session, state);
+    const saved = await writeState(path, state);
+    if (found.isErr()) return found;
+    if (saved.isErr()) return saved;
+    if (found.value !== undefined) return Result.ok(found.value);
+    await sleep(intervalSeconds * 1000);
+  }
+}
+
+/** One check of every open pull request the bot opened; updates `state` with what it saw and reports. */
+async function check(session: BotSession, state: State): Promise<Result<NewFeedback | undefined, WatchError>> {
+  return Result.gen(async function* () {
+    const { github, owner, name, repo, log } = session;
+    const data = yield* Result.await(
+      Result.tryPromise({
+        // A bot with over 100 open pull requests in one repo would need paging; it doesn't.
+        try: async () => (await github.rest.pulls.list({ owner, repo: name, state: 'open', per_page: 100 })).data,
+        catch: (cause) =>
+          new GitHubRequestFailed({ cause, message: `Couldn't read the open pull requests on ${repo} from GitHub` }),
+      }),
+    );
+    const pulls = OpenPullRequest(data);
+    if (pulls instanceof type.errors) {
+      return Result.err(
+        new UnexpectedGitHubResponse({ message: `GitHub's open pull requests weren't as expected: ${pulls.summary}` }),
+      );
+    }
+    const mine = pulls.filter((pull) => pull.user?.login === session.author.name);
+    const before = state[repo] ?? {};
+    // Only open pull requests are kept, so the file doesn't grow forever.
+    const now: State[string] = {};
+    state[repo] = now;
+    let found: NewFeedback | undefined;
+    for (const pull of mine) {
+      const seen = before[String(pull.number)] ?? { updatedAt: '', reported: [] };
+      now[String(pull.number)] = seen;
+      if (found !== undefined || seen.updatedAt === pull.updated_at) continue;
+      log.debug(`#${pull.number} changed on GitHub at ${pull.updated_at}`);
+      const feedback = yield* Result.await(readFeedback(session, pull.number));
+      const reported = new Set(seen.reported);
+      const fresh = commentIds(feedback).filter((id) => !reported.has(id));
+      now[String(pull.number)] = { updatedAt: pull.updated_at, reported: [...seen.reported, ...fresh] };
+      if (fresh.length > 0) {
+        log.info(`New feedback on ${repo}#${pull.number}: ${count(fresh.length, 'new comment')}`);
+        found = { pullRequest: { number: pull.number, title: pull.title, url: pull.html_url }, comments: fresh };
+      }
+    }
+    if (found === undefined) log.debug(`Nothing new on ${count(mine.length, 'open pull request')}`);
+    return Result.ok(found);
+  });
+}
+
+/** The IDs of every comment in `feedback` from a person (not the bot's own replies). */
+function commentIds(feedback: Feedback): number[] {
+  const inThreads = feedback.threads.flatMap((thread) => thread.comments.filter((c) => !c.byBot));
+  return [...inThreads, ...feedback.reviews, ...feedback.comments].map((comment) => comment.id);
+}
+
+/** The saved state; a missing or unreadable file starts afresh (it only means comments may be reported again). */
+async function readState(path: string, { log }: BotSession): Promise<State> {
+  const text = await readFile(path, 'utf8').catch(() => undefined);
+  if (text === undefined) return {};
+  const parsed = Result.try((): unknown => JSON.parse(text));
+  const state = parsed.isOk() ? State(parsed.value) : undefined;
+  if (state === undefined || state instanceof type.errors) {
+    log.warn(`Starting afresh: ${path} isn't what the watcher writes, so earlier feedback may be reported again`);
+    return {};
+  }
+  return state;
+}
+
+async function writeState(path: string, state: State): Promise<Result<void, StateUnwritable>> {
+  return Result.tryPromise({
+    try: async () => {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+    },
+    catch: (cause) =>
+      new StateUnwritable({ path, cause, message: `Couldn't save what the watcher reported to ${path}` }),
+  });
+}

@@ -31,7 +31,7 @@ export type Feedback = {
   ignored: { author: string; reason: 'no write access' | 'bot'; count: number }[];
 };
 
-type FeedbackError = PullRequestNotFound | GitHubRequestFailed | UnexpectedGitHubResponse;
+export type FeedbackError = PullRequestNotFound | GitHubRequestFailed | UnexpectedGitHubResponse;
 
 // GitHub's GraphQL `author`: null for a deleted account ("ghost"). The queries alias `__typename` as `kind`,
 // which is `Bot` for apps.
@@ -197,7 +197,8 @@ async function hasWriteAccess(
 }
 
 /** `count(1, 'review')` → "1 review", `count(2, 'review')` → "2 reviews". */
-function count(n: number, one: string, many = `${one}s`): string {
+/** `count(1, 'comment')` is "1 comment"; `count(2, 'person', 'people')` is "2 people". */
+export function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 

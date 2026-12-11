@@ -18,9 +18,14 @@ export type { Logger } from 'pino';
 
 const Level = type("'debug' | 'info' | 'warn' | 'error'");
 
+/** pr-feedback's folder for logs and other state: `$XDG_STATE_HOME/pr-feedback`, or ~/.local/state/pr-feedback. */
+export function stateDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'pr-feedback');
+}
+
 /** Where the log file is. */
 export function logPath(env: NodeJS.ProcessEnv = process.env): string {
-  return join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'pr-feedback', 'pr-feedback.log');
+  return join(stateDir(env), 'pr-feedback.log');
 }
 
 /**

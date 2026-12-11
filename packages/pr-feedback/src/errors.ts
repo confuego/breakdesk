@@ -29,6 +29,12 @@ export class PullRequestNotFound extends TaggedError('PullRequestNotFound')<{
   message: string;
 }> {}
 
+export class StateUnwritable extends TaggedError('StateUnwritable')<{
+  path: string;
+  cause: unknown;
+  message: string;
+}> {}
+
 export class UnexpectedGitHubResponse extends TaggedError('UnexpectedGitHubResponse')<{ message: string }> {}
 
 /** A git command exited with an error. `command` is what ran, without the `git`; the message ends with git's own. */
