@@ -32,8 +32,8 @@ message), and text nobody changed.
 
 ## 2. Check it against the rules
 
-1. **Use everyday words.** "Use", not "utilise" or "leverage"; "decide", not "rule on" or "adjudicate"; "about", not "with regard
-   to". If a technical term is needed, explain it in a few words the first time it appears: "a worktree (a second
+1. **Use everyday words.** "Use", not "utilise" or "leverage"; "decide", not "rule on" or "adjudicate";
+   "about", not "with regard to". If a technical term is needed, explain it in a few words the first time it appears: "a worktree (a second
    copy of the repo in another folder)".
 2. **Spell out abbreviations the first time**, except ones every programmer knows (PR, CI, API, URL, JSON, SQL).
 3. **Say who does what.** "The bot pushes the fix", not "the fix is pushed". "Validate the input", not "perform
