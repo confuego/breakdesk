@@ -72,9 +72,7 @@ export async function cleanUp(
     const done: Cleanup = { branches: [], worktrees: [], kept: [] };
 
     yield* Result.await(git('fetch', () => local.fetch(['--prune', 'origin'])));
-    const { data: repository } = yield* Result.await(
-      gitHub(repo, () => github.request('GET /repos/{owner}/{repo}', { owner, repo: name })),
-    );
+    const { data: repository } = yield* Result.await(gitHub(repo, () => github.rest.repos.get({ owner, repo: name })));
     const branches = yield* Result.await(git('branch', () => local.branchLocal()));
     const remote = yield* Result.await(git('branch -r', () => local.branch(['-r'])));
     const [main, ...others] = parseWorktrees(
@@ -105,7 +103,7 @@ export async function cleanUp(
       const tip = (yield* Result.await(git('rev-parse', () => local.revparse([branch])))).trim();
       const { data: pulls } = yield* Result.await(
         gitHub(`the pull requests for ${branch}`, () =>
-          github.request('GET /repos/{owner}/{repo}/pulls', {
+          github.rest.pulls.list({
             owner,
             repo: name,
             state: 'all',
@@ -142,7 +140,7 @@ export async function cleanUp(
     for (const worktree of others.filter((candidate) => candidate.branch === undefined)) {
       const { data: pulls } = yield* Result.await(
         gitHub(`the pull requests for ${worktree.head}`, () =>
-          github.request('GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls', {
+          github.rest.repos.listPullRequestsAssociatedWithCommit({
             owner,
             repo: name,
             commit_sha: worktree.head,

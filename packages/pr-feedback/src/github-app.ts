@@ -3,6 +3,7 @@
 import { createAppAuth } from '@octokit/auth-app';
 import { Octokit } from '@octokit/core';
 import { paginateGraphQL } from '@octokit/plugin-paginate-graphql';
+import { restEndpointMethods } from '@octokit/plugin-rest-endpoint-methods';
 import { RequestError } from '@octokit/request-error';
 import { type } from 'arktype';
 import { Result } from 'better-result';
@@ -10,8 +11,10 @@ import { readFile } from 'node:fs/promises';
 import { AppNotInstalled, GitHubRequestFailed, NotAGitHubRepo, PrivateKeyUnreadable } from './errors.ts';
 import { expandHome, type Bot } from './settings.ts';
 
-/** Octokit with `graphql.paginate`, for reading lists longer than one page. */
-const GitHub = Octokit.plugin(paginateGraphQL);
+/** Octokit with named methods for GitHub's REST API (`github.rest.repos.get(...)`). */
+const App = Octokit.plugin(restEndpointMethods);
+/** The same, plus `graphql.paginate`, for reading lists longer than one page. */
+const GitHub = Octokit.plugin(restEndpointMethods, paginateGraphQL);
 export type GitHub = InstanceType<typeof GitHub>;
 
 const InstallationToken = type({ token: 'string' });
@@ -50,11 +53,11 @@ export async function startSession(
     );
     // Two clients, because there are two identities. The app itself, signed with its private key, can only find
     // its installation and issue tokens. The bot works on the repo with an installation token limited to it.
-    const app = new Octokit({ authStrategy: createAppAuth, auth: { appId: bot.appId, privateKey } });
+    const app = new App({ authStrategy: createAppAuth, auth: { appId: bot.appId, privateKey } });
 
     const installation = yield* Result.await(
       Result.tryPromise({
-        try: () => app.request('GET /repos/{owner}/{repo}/installation', { owner, repo: name }),
+        try: () => app.rest.apps.getRepoInstallation({ owner, repo: name }),
         catch: (cause) =>
           cause instanceof RequestError && cause.status === 404
             ? new AppNotInstalled({ bot: bot.name, repo, message: `${bot.name} isn't installed on ${repo}` })
@@ -77,7 +80,7 @@ export async function startSession(
     const login = `${bot.name}[bot]`;
     const user = yield* Result.await(
       Result.tryPromise({
-        try: () => github.request('GET /users/{username}', { username: login }),
+        try: () => github.rest.users.getByUsername({ username: login }),
         catch: (cause) => new GitHubRequestFailed({ cause, message: `Couldn't look up the ${login} user` }),
       }),
     );

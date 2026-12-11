@@ -185,11 +185,7 @@ async function hasWriteAccess(
 ): Promise<Result<boolean, GitHubRequestFailed>> {
   return Result.tryPromise({
     try: async () => {
-      const { data } = await github.request('GET /repos/{owner}/{repo}/collaborators/{username}/permission', {
-        owner,
-        repo: name,
-        username: login,
-      });
+      const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo: name, username: login });
       return data.permission === 'admin' || data.permission === 'write';
     },
     catch: (cause) => new GitHubRequestFailed({ cause, message: `Couldn't check ${login}'s access to ${repo}` }),
