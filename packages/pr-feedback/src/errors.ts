@@ -43,3 +43,10 @@ export class GitCommandFailed extends TaggedError('GitCommandFailed')<{
   cause: unknown;
   message: string;
 }> {}
+
+/** cleanup couldn't tell whether a pull request has a branch's last commit, because a git command failed. */
+export class CommitCheckFailed extends TaggedError('CommitCheckFailed')<{
+  pullRequest: { number: number; state: 'open' | 'closed' };
+  cause: GitCommandFailed;
+  message: string;
+}> {}

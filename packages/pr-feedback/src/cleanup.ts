@@ -14,7 +14,7 @@ import { RequestError } from '@octokit/request-error';
 import { type } from 'arktype';
 import { Result } from 'better-result';
 import { simpleGit } from 'simple-git';
-import { GitCommandFailed, GitHubRequestFailed, UnexpectedGitHubResponse } from './errors.ts';
+import { CommitCheckFailed, GitCommandFailed, GitHubRequestFailed, UnexpectedGitHubResponse } from './errors.ts';
 import type { BotSession } from './github-app.ts';
 import type { Logger } from './log.ts';
 
@@ -48,8 +48,20 @@ export type Facts = {
   detachedWorktrees: DetachedWorktree[];
 };
 
-/** A local branch that's gone from GitHub, with the pull requests opened from it and its worktree, if any. */
-export type GoneBranch = { name: BranchName; tip: Sha; pullRequests: PullRequest[]; worktree: Worktree | undefined };
+/**
+ * A local branch that's gone from GitHub, with the pull requests opened from it and its worktree, if any. For each
+ * pull request, `hasTip` says whether it contains the branch's last commit: true when the branch is at the pull
+ * request's last commit or behind it (someone pushed more to the pull request from elsewhere, like /pr-feedback's
+ * fixes), false when the branch has commits the pull request never got. `unchecked` holds the pull requests
+ * whose commits git couldn't read, each with git's error.
+ */
+export type GoneBranch = {
+  name: BranchName;
+  tip: Sha;
+  pullRequests: (PullRequest & { hasTip: boolean })[];
+  unchecked: { pullRequest: Pick<PullRequest, 'number' | 'state'>; error: string }[];
+  worktree: Worktree | undefined;
+};
 
 /** A worktree on no branch, with the pull requests containing its commit, or `'not_on_github'`. */
 export type DetachedWorktree = { worktree: Worktree; pullRequests: PullRequest[] | 'not_on_github' };
@@ -58,7 +70,8 @@ export type DetachedWorktree = { worktree: Worktree; pullRequests: PullRequest[]
 export type KeepReason =
   | { why: 'pull_request_open'; pullRequest: number }
   | { why: 'no_pull_request' }
-  | { why: 'not_at_last_commit' }
+  | { why: 'commits_not_in_pull_request' }
+  | { why: 'check_failed'; pullRequest: number; error: string }
   | { why: 'checked_out' }
   | { why: 'uncommitted_changes' }
   | { why: 'commit_in_no_pull_request' }
@@ -96,9 +109,9 @@ export function describe(action: Action, { dryRun }: { dryRun: boolean }): strin
 }
 
 /** The words for each reason to keep something. TypeScript checks every reason has them. */
-const keptBecause: Record<Exclude<KeepReason['why'], 'pull_request_open'>, string> = {
+const keptBecause: Record<Exclude<KeepReason['why'], 'pull_request_open' | 'check_failed'>, string> = {
   no_pull_request: 'no pull request was opened from it',
-  not_at_last_commit: "it isn't at its pull request's last commit",
+  commits_not_in_pull_request: "it has commits its pull request doesn't",
   checked_out: "it's checked out here; switch to another branch first",
   uncommitted_changes: 'its worktree has uncommitted changes',
   commit_in_no_pull_request: 'its commit is in no pull request',
@@ -106,9 +119,9 @@ const keptBecause: Record<Exclude<KeepReason['why'], 'pull_request_open'>, strin
 };
 
 function explain(reason: KeepReason): string {
-  return reason.why === 'pull_request_open'
-    ? `pull request #${reason.pullRequest} is still open`
-    : keptBecause[reason.why];
+  if (reason.why === 'pull_request_open') return `pull request #${reason.pullRequest} is still open`;
+  if (reason.why === 'check_failed') return `couldn't check PR #${reason.pullRequest}'s commits: ${reason.error}`;
+  return keptBecause[reason.why];
 }
 
 // Decide ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -122,16 +135,21 @@ export function decide(facts: Facts): Action[] {
 }
 
 /**
- * A branch gone from GitHub. Finished means merged or closed, with nothing on the branch that the pull request
- * didn't have. git won't delete a branch a worktree still uses, so a worktree with changes keeps both.
+ * A branch gone from GitHub. Finished means merged or closed, and containing the branch's last commit, so nothing
+ * on the branch is lost. git won't delete a branch a worktree still uses, so a worktree with changes keeps both.
  */
-function decideBranch({ name, tip, pullRequests, worktree }: GoneBranch, checkedOut: BranchName[]): Action[] {
-  const open = pullRequests.find((pull) => pull.state === 'open');
-  const finished = pullRequests.find((pull) => pull.state === 'closed' && pull.head === tip);
+function decideBranch({ name, pullRequests, unchecked, worktree }: GoneBranch, checkedOut: BranchName[]): Action[] {
+  const all = [...pullRequests, ...unchecked.map(({ pullRequest }) => pullRequest)];
+  const open = all.find((pull) => pull.state === 'open');
+  const finished = pullRequests.find((pull) => pull.state === 'closed' && pull.hasTip);
+  const failed = unchecked[0];
 
   if (open !== undefined) return keep(name, { why: 'pull_request_open', pullRequest: open.number });
-  if (pullRequests.length === 0) return keep(name, { why: 'no_pull_request' });
-  if (finished === undefined) return keep(name, { why: 'not_at_last_commit' });
+  if (all.length === 0) return keep(name, { why: 'no_pull_request' });
+  if (finished === undefined && failed !== undefined) {
+    return keep(name, { why: 'check_failed', pullRequest: failed.pullRequest.number, error: failed.error });
+  }
+  if (finished === undefined) return keep(name, { why: 'commits_not_in_pull_request' });
   if (checkedOut.includes(name)) return keep(name, { why: 'checked_out' });
   if (worktree === undefined) return [deleteBranch(name, finished)];
   if (!worktree.clean) return keep(worktree.path, { why: 'uncommitted_changes' });
@@ -208,9 +226,13 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
       if (branch.name === defaultBranch || onGitHub.includes(`origin/${branch.name}`)) continue;
       log.info(`Checking ${branch.name}, which isn't on GitHub, against its pull requests`);
       const listed = removable.find((worktree) => worktree.branch === branch.name);
+      const pullRequests = yield* Result.await(pullRequestsForBranch(session, branch.name));
+      // Every check runs, even after one fails: a failed check keeps only its own branch, and says why.
+      const [checked, failed] = await Result.partitionAsync(pullRequests.map((pull) => includes(pull, branch.tip)));
       goneBranches.push({
         ...branch,
-        pullRequests: yield* Result.await(pullRequestsForBranch(session, branch.name)),
+        pullRequests: checked,
+        unchecked: failed.map(({ pullRequest, message }) => ({ pullRequest, error: message })),
         worktree: listed === undefined ? undefined : yield* Result.await(worktreeState(listed.path)),
       });
     }
@@ -305,6 +327,31 @@ async function localBranches(): Promise<Result<(typeof LocalBranch.infer)[], Git
       }),
     ),
   );
+}
+
+/**
+ * Whether `pull`'s last commit is `commit` or comes after it. A closed pull request's branch is usually gone from
+ * GitHub, so if its last commit isn't here, it's fetched from the pull request's own ref, `refs/pull/<n>/head`,
+ * which GitHub keeps. If git fails (the commit can't be fetched), the error says which pull request it was.
+ */
+async function includes(
+  pull: PullRequest,
+  commit: Sha,
+): Promise<Result<PullRequest & { hasTip: boolean }, CommitCheckFailed>> {
+  if (pull.head === commit) return Result.ok({ ...pull, hasTip: true });
+  const failed = (cause: GitCommandFailed) =>
+    new CommitCheckFailed({ pullRequest: pull, cause, message: cause.message });
+  // These checks read what git prints, not its exit code: simple-git counts a command as failed only when it also
+  // prints an error, and `merge-base --is-ancestor` answers "no" silently.
+  // `cat-file` failing isn't a failure: it means the commit isn't here yet, so it's fetched.
+  if ((await git('.', ['cat-file', '-t', pull.head])).isErr()) {
+    const fetched = await git('.', ['fetch', '--quiet', 'origin', `refs/pull/${pull.number}/head`]);
+    if (fetched.isErr()) return Result.err(failed(fetched.error));
+  }
+  // The newest commit both have is `commit` itself exactly when the pull request contains it.
+  return (await git('.', ['merge-base', commit, pull.head]))
+    .map((shared) => ({ ...pull, hasTip: shared.trim() === commit }))
+    .mapError(failed);
 }
 
 async function worktreeState(path: string): Promise<Result<Worktree, GitCommandFailed>> {

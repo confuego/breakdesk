@@ -197,7 +197,6 @@ async function hasWriteAccess(
 }
 
 /** `count(1, 'review')` → "1 review", `count(2, 'review')` → "2 reviews". */
-/** `count(1, 'comment')` is "1 comment"; `count(2, 'person', 'people')` is "2 people". */
 export function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }

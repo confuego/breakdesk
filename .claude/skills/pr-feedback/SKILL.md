@@ -42,8 +42,8 @@ pull request's own log file, next to `feedback`'s, and the person can read one p
 pnpm -s pr-feedback feedback <pr>
 ```
 
-Each step it takes shows on stderr as `pr-feedback: …` lines, and is kept in
-`~/.local/state/pr-feedback/pr-feedback.log`, so the person can see what ran. It prints JSON on stdout: the PR, its
+Each step it takes shows on stderr as `pr-feedback: …` lines, and is kept in the pull request's own log file,
+`~/.local/state/pr-feedback/<owner>/<repo>/pr-<pr>.log`, so the person can see what ran. It prints JSON on stdout: the PR, its
 unresolved `threads` (however old), and the `reviews` and `comments` since the last commit, from people with write
 access only. `ignored` names everyone else who commented, without their comment text. If `threads`, `reviews` and
 `comments` are all empty, say there's nothing to address (naming who was ignored, if anyone) and stop.
@@ -82,7 +82,8 @@ One plan item per request, in the order they appear. Each item says:
 ## 4. Get the plan approved
 
 Nothing is changed until the person approves. Silence isn't approval: wait for an explicit yes, per item or for
-all. Revise and re-send the plan until it's approved.
+all. Revise and re-send the plan until it's approved. Before sending each version, run the plain-language skill
+over it: the person reads it without your context, often away from the code.
 
 - **inbox:** send the plan with the Inbox's `send_message` in a thread named `PR #<pr> feedback`. Each item that
   needs their decision (disagree, needs the owner, a real choice between fixes) is its own `:::question` block; the
@@ -129,7 +130,8 @@ Reply as the bot, once the push has landed:
   answers: `pnpm -s pr-feedback --pr <pr> gh pr comment <pr> --body-file <file>`.
 
 Each reply says what was done and in which commit (`Fixed in abc1234: …`), or gives the answer, the disagreement,
-or why it needs the owner. Leave every thread unresolved.
+or why it needs the owner. Run the plain-language skill over the replies before posting: they stay on the PR for
+anyone reading it later. Leave every thread unresolved.
 
 ## 7. Finish
 
