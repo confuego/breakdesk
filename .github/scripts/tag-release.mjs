@@ -8,10 +8,14 @@ import { simpleGit } from 'simple-git';
 
 const git = simpleGit();
 
-/** The `version` in a package.json at a commit, or undefined if the file didn't exist there. */
+/**
+ * The `version` in a package.json at a commit. Returns undefined when the file didn't exist at that commit (a new
+ * package). Any other git failure stops the run with git's error, before more tags are made.
+ */
 async function versionAt(commit, path) {
-  const text = await git.show([`${commit}:${path}`]).catch(() => undefined);
-  return text === undefined ? undefined : JSON.parse(text).version;
+  const existed = (await git.raw(['ls-tree', '--name-only', commit, '--', path])).trim() !== '';
+  if (!existed) return undefined;
+  return JSON.parse(await git.show([`${commit}:${path}`])).version;
 }
 
 const changed = (await git.raw(['diff', '--name-only', 'HEAD^', 'HEAD', '--', '**/package.json', 'package.json']))
