@@ -19,7 +19,7 @@ jobs:
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: low
-          allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, ISC, BlueOak-1.0.0
+          allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, ISC, BlueOak-1.0.0, Unlicense
           show-openssf-scorecard: true
           warn-on-openssf-scorecard-level: 4
           comment-summary-in-pr: on-failure
