@@ -33,7 +33,7 @@ const BudgetFile = type({
 const Dollars = type('number | string.numeric.parse')
   .describe('a number of dollars')
   .to(type('number >= 0').describe("a number of dollars that isn't negative"))
-  .pipe((dollars) => Math.round(dollars * 1_000_000))
+  .pipe((amount) => Math.round(amount * 1_000_000))
   .to(type('number.safe').describe('a number of dollars small enough to count exactly'));
 
 /** Reads the budget from the file at `path`, with any limits set in `env` replacing the file's. */
