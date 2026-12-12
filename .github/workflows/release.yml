@@ -88,7 +88,7 @@ jobs:
           if [ "${#title}" -gt 100 ]; then
             title="chore(release): publish $(grep -o '@[^,]*@' result.txt | wc -l) packages"
           fi
-          { echo "Merging this releases:"; echo; cat notes.md; echo; echo "It's rebuilt after every merge to main; merge it when you want a release. The tags are added when it lands."; } > body.md
+          { echo "When you merge this pull request, these packages are released:"; echo; cat notes.md; echo; echo "The release workflow rebuilds this pull request after every merge to main. Merge it when you want a release: each package is tagged when it lands."; } > body.md
           git push --force origin release/next
           if [ -n "$open" ]; then
             gh pr edit "$open" --title "$title" --body-file body.md
