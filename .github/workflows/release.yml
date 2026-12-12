@@ -1,0 +1,97 @@
+name: Release
+
+# After each merge to main, either:
+# - the merge was a release PR: tag each package it released (`<package>@<version>`); or
+# - otherwise: open or update the release PR, "chore(release): publish ...", which bumps versions and writes the
+#   CHANGELOG.md files for everything merged since the last release. Merging it is how a person releases.
+#
+# It works as the bot (the GitHub App in vars.RELEASE_APP_ID, key in secrets.RELEASE_APP_PRIVATE_KEY), not with
+# the built-in token: pushes and PRs made with that token don't start other workflows, so the release PR would
+# never get its checks. This workflow owns the release PR's branch, release/next, and rebuilds it from main each
+# time. It's the only branch anything force-pushes to.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, and never cancelled: a release in progress must finish before the next merge's run starts.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag a merged release, or open or update the release PR
+    # Only on this repo's main: a fork has no bot key, and a manual run on another branch must not release it.
+    if: github.repository == 'confuego/breakdesk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Maintained by GitHub; the token is limited to this repo, and to writing code and pull requests.
+      - name: Get a token for the bot, limited to this repo's code and pull requests
+        id: bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Check out the code, with all tags, as the bot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.bot.outputs.token }}
+
+      - name: Install pinned tools and dependencies (mise, pnpm)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with: { install_args: 'node pnpm uv python gh' }
+
+      - name: Set git's name and email to the bot's, for the release commit and tags
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          BOT: ${{ steps.bot.outputs.app-slug }}[bot]
+        run: |
+          id=$(gh api "/users/$BOT" --jq .id)
+          git config user.name "$BOT"
+          git config user.email "$id+$BOT@users.noreply.github.com"
+
+      - name: Tag the packages a merged release PR released
+        id: tag
+        run: |
+          if git log -1 --format=%s | grep -q '^chore(release):'; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            node .github/scripts/tag-release.mjs | tee tags.txt
+            # Only the new tags, one by one: `git push --tags` would also push any stray local tag.
+            while read -r tag; do git push origin "refs/tags/$tag"; done < tags.txt
+          fi
+
+      - name: Open or update the release PR (or close it when there's nothing to release)
+        if: steps.tag.outputs.merged != 'true'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          git switch -C release/next
+          node .github/scripts/release.mjs --no-tag --notes notes.md | tee result.txt
+          open=$(gh pr list --head release/next --state open --json number --jq '.[0].number // empty')
+          if grep -qx 'Nothing to release.' result.txt; then
+            if [ -n "$open" ]; then
+              gh pr close "$open" --delete-branch --comment "Nothing left to release since the last release."
+            fi
+            exit 0
+          fi
+          title="chore(release): publish $(sed -n 's/^Released: //p' result.txt)"
+          # The PR title check allows 100 characters; with many packages, say how many instead of listing them.
+          if [ "${#title}" -gt 100 ]; then
+            title="chore(release): publish $(grep -o '@[^,]*@' result.txt | wc -l) packages"
+          fi
+          { echo "Merging this releases:"; echo; cat notes.md; echo; echo "It's rebuilt after every merge to main; merge it when you want a release. The tags are added when it lands."; } > body.md
+          git push --force origin release/next
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --title "$title" --body-file body.md
+          else
+            gh pr create --base main --head release/next --title "$title" --body-file body.md
+          fi
