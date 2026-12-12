@@ -78,7 +78,8 @@ One plan item per request, in the order they appear. Each item says:
 ## 4. Get the plan approved
 
 Nothing is changed until the person approves. Silence isn't approval: wait for an explicit yes, per item or for
-all. Revise and re-send the plan until it's approved.
+all. Revise and re-send the plan until it's approved. Before sending each version, run the plain-language skill
+over it: the person reads it without your context, often away from the code.
 
 - **inbox:** send the plan with the Inbox's `send_message` in a thread named `PR #<pr> feedback`. Each item that
   needs their decision (disagree, needs the owner, a real choice between fixes) is its own `:::question` block; the
@@ -125,7 +126,8 @@ Reply as the bot, once the push has landed:
   answers: `pnpm -s pr-feedback gh pr comment <pr> --body-file <file>`.
 
 Each reply says what was done and in which commit (`Fixed in abc1234: …`), or gives the answer, the disagreement,
-or why it needs the owner. Leave every thread unresolved.
+or why it needs the owner. Run the plain-language skill over the replies before posting: they stay on the PR for
+anyone reading it later. Leave every thread unresolved.
 
 ## 7. Finish
 
