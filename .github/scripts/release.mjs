@@ -16,9 +16,12 @@ export const releaseCommitPrefix = 'chore(release):';
 
 /**
  * Returns each released package's new version and changelog entry: { '@breakdesk/oms-data': { releaseVersion, contents } }.
- * Empty when no commit since the last release changes a version (e.g. only chore, docs or test commits), and when
- * the last commit is itself a release that hasn't been tagged yet: it's tagged when it lands on main, and
- * releasing again on top of it would bump the same changes twice.
+ *
+ * Returns {} and releases nothing (no version bump, no changelog, no commit, no tag) in two cases:
+ * - No commit since the last release changes a version: they're all chore, docs, test or other types that
+ *   release nothing (commit-message skill). There is never an empty release; the workflow opens no release PR.
+ * - The last commit is a merged release PR. The workflow tags it instead (tag-release.mjs). Releasing again on
+ *   top of it would bump the same changes twice.
  *
  * The caller chooses the mode: pr-report.mjs calls release({ dryRun: true }); run from the command line,
  * dryRun is true when `--dry-run` is passed (see the bottom of this file).
