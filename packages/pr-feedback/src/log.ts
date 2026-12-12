@@ -13,11 +13,20 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Writable } from 'node:stream';
+import { styleText } from 'node:util';
 import { pino, type Logger } from 'pino';
 
 export type { Logger } from 'pino';
 
 const Level = type("'debug' | 'info' | 'warn' | 'error'");
+
+/**
+ * pr-feedback's folder for its log files and the watcher's record (`watch.json`): `$XDG_STATE_HOME/pr-feedback`,
+ * or ~/.local/state/pr-feedback.
+ */
+export function filesDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'pr-feedback');
+}
 
 /** The pull request a run is for, whose own log file it writes to. */
 export type LogFor = { repo: string; pullRequest: number };
@@ -27,10 +36,9 @@ export type LogFor = { repo: string; pullRequest: number };
  * `…/pr-feedback/pr-feedback.log` for a run that isn't for one pull request.
  */
 export function logPath(logFor?: LogFor, env: NodeJS.ProcessEnv = process.env): string {
-  const folder = join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'pr-feedback');
   return logFor === undefined
-    ? join(folder, 'pr-feedback.log')
-    : join(folder, ...logFor.repo.split('/'), `pr-${logFor.pullRequest}.log`);
+    ? join(filesDir(env), 'pr-feedback.log')
+    : join(filesDir(env), ...logFor.repo.split('/'), `pr-${logFor.pullRequest}.log`);
 }
 
 /**
@@ -60,7 +68,11 @@ export function createLogger(
       { level: 'info', stream: pino.destination({ dest: path, sync: true, mode: 0o600 }) },
     ]),
   );
-  if (wanted instanceof type.errors) log.warn(`PR_FEEDBACK_LOG must be debug, info, warn or error: ${wanted.summary}`);
+  if (wanted instanceof type.errors) {
+    log.warn(
+      `PR_FEEDBACK_LOG is "${env['PR_FEEDBACK_LOG'] ?? ''}", so using info: it can be debug, info, warn or error`,
+    );
+  }
   return log;
 }
 
@@ -69,10 +81,22 @@ const PinoLine = type({ level: 'number', msg: 'string', '[string]': 'unknown' })
 const warnLevel = 40;
 const errorLevel = 50;
 
+/** How each level looks on a terminal: an icon, so the level shows even without colour, and a colour. */
+const looks: { from: number; icon: string; colour: 'red' | 'yellow' | 'gray' }[] = [
+  { from: errorLevel, icon: '✖', colour: 'red' },
+  { from: warnLevel, icon: '⚠', colour: 'yellow' },
+  { from: 30, icon: '›', colour: 'gray' }, // info
+  { from: 0, icon: '·', colour: 'gray' }, // debug
+];
+
 /**
  * Turns pino's JSON lines into one readable line each, e.g. `pr-feedback: Fetching from origin`. Warnings say so;
- * errors read as they always have (`pr-feedback: <what failed>`). At debug, the line's other fields follow it. pino-pretty does this too, but brings 13 dependencies
- * for what's a few lines here.
+ * errors read as they always have (`pr-feedback: <what failed>`). At debug, the line's other fields follow it.
+ *
+ * On a terminal, each line also starts with its level's icon and a bold `pr-feedback:`, and is coloured: steps
+ * grey, warnings yellow, errors red, so the command's own output stands out. NO_COLOR turns the colour off but
+ * keeps the icons. Anywhere else (piped, a file, Claude Code's output) the line is plain text, as above.
+ * pino-pretty does all this too, but brings 13 dependencies for what's a few lines here.
  */
 function forPeople(stderr: Writable, withFields: boolean): { write: (line: string) => void } {
   return {
@@ -83,7 +107,17 @@ function forPeople(stderr: Writable, withFields: boolean): { write: (line: strin
       const { level, msg, time: _time, ...fields } = entry;
       const marker = level >= warnLevel && level < errorLevel ? 'warning: ' : '';
       const extra = withFields && Object.keys(fields).length > 0 ? ` ${JSON.stringify(fields)}` : '';
-      stderr.write(`pr-feedback: ${marker}${msg}${extra}\n`);
+      const text = `${marker}${msg}${extra}`;
+      const look = looks.find(({ from }) => level >= from);
+      if (!('isTTY' in stderr && stderr.isTTY === true) || look === undefined) {
+        stderr.write(`pr-feedback: ${text}\n`);
+        return;
+      }
+      const style = (format: Parameters<typeof styleText>[0], part: string) =>
+        styleText(format, part, { stream: stderr });
+      stderr.write(
+        `${style(look.colour, look.icon)} ${style(['bold', look.colour], 'pr-feedback:')} ${style(look.colour, text)}\n`,
+      );
     },
   };
 }
