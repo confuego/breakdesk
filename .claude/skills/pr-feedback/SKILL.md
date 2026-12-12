@@ -6,6 +6,8 @@ argument-hint: <pr> [chat|pr|inbox]
 
 # /pr-feedback
 
+To start this by itself whenever a bot PR gets feedback, use [the `pr-feedback-watch` skill](../pr-feedback-watch/SKILL.md).
+
 Arguments: the pull request number, then where the plan is reviewed:
 
 - `inbox`: the Plannotator Inbox, one thread per PR. The default when a `plannotator_inbox` tool is available.
