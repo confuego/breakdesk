@@ -7,6 +7,7 @@
 //   pr-feedback token                print a token (one hour, this repo only)
 //   pr-feedback feedback 12          the review feedback on PR 12 to act on, as JSON (see feedback.ts)
 //   pr-feedback cleanup              delete branches and worktrees whose PR is finished (see cleanup.ts)
+//   pr-feedback watch                wait for new feedback on the bot's open PRs, then print it (see watch.ts)
 //   pr-feedback setup                connect a GitHub App to this repo and save the settings (see setup.ts)
 //
 // The repo is this folder's `origin` remote, or $PR_FEEDBACK_REPO (owner/repo). Bots come from the settings file
@@ -33,6 +34,7 @@ import { startSession, type BotSession } from './github-app.ts';
 import { createLogger, type Logger } from './log.ts';
 import { botFor, readSettings } from './settings.ts';
 import { setup } from './setup.ts';
+import { watch } from './watch.ts';
 
 /** `owner/repo` from a GitHub remote URL in any form git accepts (https, ssh, scp-style), or undefined. */
 function repoFromRemote(url: string): string | undefined {
@@ -212,6 +214,20 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       process.stdout.write(lines.length === 0 ? 'Nothing to clean up.\n' : `${lines.join('\n')}\n`);
     });
   program
+    .command('watch')
+    .description(
+      "wait until one of the bot's open pull requests has review feedback not reported before, print it as JSON, " +
+        'and exit',
+    )
+    .option('--every <seconds>', 'how often to check GitHub', seconds, 120)
+    .action(async (options: { every: number }) => {
+      const session = await botSession(stderr, undefined);
+      if (session === undefined) return;
+      const found = await watch(session, { intervalSeconds: options.every });
+      if (found.isErr()) return fail(session.log, found.error.message);
+      process.stdout.write(`${JSON.stringify(found.value, null, 2)}\n`);
+    });
+  program
     .command('setup')
     .description('connect a GitHub App to a repo: checks it can work there, then saves the settings')
     .action(async () => {
@@ -220,6 +236,15 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       process.exitCode = await setup(input, repo.isOk() ? repo.value : undefined, createLogger(undefined));
     });
   return program;
+}
+
+const Seconds = type('string.numeric.parse').to('number > 0');
+
+/** Commander's parser for a number of seconds. */
+function seconds(value: string): number {
+  const parsed = Seconds(value);
+  if (parsed instanceof type.errors) throw new InvalidArgumentError(`${value} isn't a number of seconds`);
+  return parsed;
 }
 
 const PullRequestNumber = type('string.integer.parse').to('number > 0');
