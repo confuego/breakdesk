@@ -26,6 +26,9 @@ pnpm -s pr-feedback watch
 - Don't redirect its stderr: that's where its step lines go (`pr-feedback: …`). They're also kept in
   `pr-feedback.log` in pr-feedback's folder (`$XDG_STATE_HOME/pr-feedback/`, usually `~/.local/state/pr-feedback/`).
 - Run one watcher per session. If one is already running, say so instead of starting another.
+- Before each start, the first and every restart, run `pnpm -s pr-feedback cleanup`. It deletes the local branches
+  and worktrees of pull requests that were merged or closed and whose branch is gone from GitHub, and keeps
+  anything with work not yet pushed. If it deleted anything, tell the person what (it lists each).
 
 Tell the person it's watching, how often it checks, and that it stops when this session ends.
 
