@@ -43,9 +43,10 @@ test('when the watcher finds feedback, the session is asked to run /pr-feedback'
   expect(statuses).toContain('pr-feedback: Reading the review threads on confuego/breakdesk#45');
   expect(toasts).toContain('Deleted branch feat/old (PR #40)');
 
-  const stopped = await $.command.run({ command: 'pr-watch', args: 'stop' });
+  // Stop answers once the watcher has ended, so the test lets the fake watcher end first.
+  const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
   releaseSecond();
-  expect(stopped.text).toBe('Stopped watching for review feedback.');
+  expect((await stopping).text).toBe('Stopped watching for review feedback.');
   expect(watches).toBe(2);
 });
 
@@ -56,4 +57,23 @@ test('an unknown place for the plans is refused', async ($, on) => {
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
   const answer = await $.command.run({ command: 'pr-watch', args: 'email' });
   expect(answer.text).toBe('Use /pr-watch [inbox|chat|pr], or /pr-watch stop.');
+});
+
+test("when the watcher can't run at all, a toast says why, and it stops", async ($, on) => {
+  const toasts: string[] = [];
+  const toasted = new Promise<void>((resolve) => {
+    on('command.register', () => ({ value: { command: 'pr-watch' } }));
+    on('session.start', (_, e) => ({ cwd: e.cwd }));
+    on('ui.status', () => ({ value: undefined }));
+    on('ui.toast', (_, e) => (toasts.push(e.text ?? ''), resolve(), { value: undefined }));
+    on('process.run', () => ({ deny: 'pnpm is not installed' }));
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await toasted;
+
+  expect(toasts).toEqual([expect.stringContaining('pr-feedback watch stopped:')]);
+  const again = await $.command.run({ command: 'pr-watch', args: 'stop' });
+  expect(again.text).toBe("The watcher isn't running.");
 });

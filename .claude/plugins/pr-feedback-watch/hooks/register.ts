@@ -11,7 +11,16 @@
 import type { EngineInterface, Register } from 'claude-code';
 
 /** One run of the watcher, until it's stopped. */
-type Watching = { where: string; stopped: boolean; stopChild: () => void };
+type Watching = {
+  where: string;
+  stopped: boolean;
+  /** Ends the running `pr-feedback watch`, resolving once it has ended. */
+  stopChild: () => Promise<unknown>;
+  /** Aborted on stop, so a minute's wait before a retry ends at once. */
+  cancel: AbortController;
+  /** The watch loop. It never rejects: a failure is caught and shown in a toast. */
+  done: Promise<void>;
+};
 
 // The watcher this session runs, if any. Starts again empty when the plugin reloads; a reload also ends the watcher
 // it started.
@@ -46,12 +55,18 @@ export const register: Register = (on) => {
   });
 };
 
-/** `/pr-watch stop`: stops the watcher, if one is running. */
-function stop($: EngineInterface) {
-  if (watching === undefined) return { text: "The watcher isn't running." };
-  watching.stopped = true;
-  watching.stopChild();
-  watching = undefined;
+/** `/pr-watch stop`: stops the watcher, if one is running, and answers once it has stopped. */
+async function stop($: EngineInterface) {
+  const run = watching;
+  if (run === undefined) return { text: "The watcher isn't running." };
+  run.stopped = true;
+  run.cancel.abort();
+  try {
+    await run.stopChild();
+  } catch (err) {
+    return { text: `Couldn't stop pr-feedback watch: ${message(err)}. It stops when this session ends.` };
+  }
+  await run.done;
   $.ui.status(undefined);
   return { text: 'Stopped watching for review feedback.' };
 }
@@ -61,11 +76,26 @@ function start($: EngineInterface, where: string) {
   if (watching !== undefined) {
     return { text: `Already watching; plans go to ${watching.where}. /pr-watch stop stops it.` };
   }
-  const run: Watching = { where, stopped: false, stopChild: () => undefined };
+  const run: Watching = {
+    where,
+    stopped: false,
+    stopChild: () => Promise.resolve(),
+    cancel: new AbortController(),
+    done: Promise.resolve(),
+  };
   watching = run;
-  void watch($, run).finally(() => {
-    if (watching === run) watching = undefined;
-  });
+  // The loop runs on after this returns, so /pr-watch answers straight away. `done` keeps hold of it, for `stop`
+  // to wait on. Anything it throws, such as a command that can't start, is shown here instead of being lost.
+  run.done = watch($, run)
+    .catch((err: unknown) => {
+      // Stopping ends a wait early by making it throw; that isn't a failure.
+      if (run.stopped) return;
+      $.ui.status(undefined);
+      $.ui.toast(`pr-feedback watch stopped: ${message(err)}`);
+    })
+    .finally(() => {
+      if (watching === run) watching = undefined;
+    });
   return {
     text:
       `Watching the bot's open pull requests for review feedback, every 2 minutes. Plans go to ${where}. ` +
@@ -99,7 +129,7 @@ async function watch($: EngineInterface, run: Watching): Promise<void> {
     }
     // A failure that may pass on its own, such as no network: one more try, a minute later.
     $.ui.status(`pr-feedback watch failed (${ended.reason}); trying again in a minute`);
-    await $.clock.sleep(60_000);
+    await $.clock.sleep(60_000, { signal: run.cancel.signal });
   }
   $.ui.status(undefined);
 }
@@ -112,7 +142,7 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   const child = $.process.spawn({ argv: ['pnpm', '-s', 'pr-feedback', 'watch'] });
   // Ending the stream ends the child at once, without waiting for its next line. The value passed is only what
   // the stream reports as its result; nothing reads it.
-  run.stopChild = () => void child.return({ code: null, signal: null });
+  run.stopChild = () => child.return({ code: null, signal: null });
   let stdout = '';
   let lastLine = '';
   for await (const { stream, text } of child) {
@@ -158,4 +188,9 @@ async function cleanup($: EngineInterface): Promise<void> {
   }
   const deleted = stdout.split('\n').filter((line) => line.startsWith('Deleted'));
   if (deleted.length > 0) $.ui.toast(deleted.join('\n'));
+}
+
+/** An error's message, or the thrown value as text if it isn't an Error. */
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
