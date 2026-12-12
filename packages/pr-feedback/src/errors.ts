@@ -29,7 +29,11 @@ export class PullRequestNotFound extends TaggedError('PullRequestNotFound')<{
   message: string;
 }> {}
 
-export class StateUnwritable extends TaggedError('StateUnwritable')<{
+/**
+ * The watcher couldn't save watch.json, for example because the folder can't be written to. It stops, rather than
+ * print the same comments again next time.
+ */
+export class WatchFileNotSaved extends TaggedError('WatchFileNotSaved')<{
   path: string;
   cause: unknown;
   message: string;

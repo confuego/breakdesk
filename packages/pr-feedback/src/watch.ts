@@ -14,7 +14,7 @@ import { Result } from 'better-result';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { GitHubRequestFailed, StateUnwritable, UnexpectedGitHubResponse } from './errors.ts';
+import { GitHubRequestFailed, WatchFileNotSaved, UnexpectedGitHubResponse } from './errors.ts';
 import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
 import type { BotSession } from './github-app.ts';
 import { filesDir } from './log.ts';
@@ -26,32 +26,36 @@ export type NewFeedback = {
   comments: number[];
 };
 
-type WatchError = FeedbackError | GitHubRequestFailed | StateUnwritable;
+type WatchError = FeedbackError | GitHubRequestFailed | WatchFileNotSaved;
 
 const OpenPullRequest = type({ number: 'number', title: 'string', html_url: 'string', updated_at: 'string' })
   .and({ user: type({ login: 'string' }).or('null') })
   .array();
 
-/** Per repo, then per open pull request: when GitHub last updated it, and the comment IDs already reported. */
-const State = type({ '[string]': { '[string]': { updatedAt: 'string', reported: 'number[]' } } });
-type State = typeof State.infer;
+/** One open pull request, as of the watcher's last look at it. */
+const SeenPullRequest = type({ updatedAt: 'string', reportedCommentIds: 'number[]' });
+type SeenPullRequest = typeof SeenPullRequest.infer;
 
-/** Where the watcher keeps what it has reported. */
-export function statePath(env: NodeJS.ProcessEnv = process.env): string {
+/** watch.json: per repo, then per open pull request, what the watcher has seen. */
+const WatchFile = type({ '[string]': { '[string]': SeenPullRequest } });
+type WatchFile = typeof WatchFile.infer;
+
+/** Where watch.json is. */
+export function watchFilePath(env: NodeJS.ProcessEnv = process.env): string {
   return join(filesDir(env), 'watch.json');
 }
 
 /** Waits for new feedback on one of the bot's open pull requests, checking every `intervalSeconds`. */
 export async function watch(
   session: BotSession,
-  { intervalSeconds, path = statePath() }: { intervalSeconds: number; path?: string },
+  { intervalSeconds, path = watchFilePath() }: { intervalSeconds: number; path?: string },
 ): Promise<Result<NewFeedback, WatchError>> {
   const { log, repo } = session;
   log.info(`Watching ${repo} for new feedback on ${session.author.name}'s pull requests, every ${intervalSeconds}s`);
-  const state = await readState(path, session);
+  const watchFile = await readWatchFile(path, session);
   for (;;) {
-    const found = await check(session, state);
-    const saved = await writeState(path, state);
+    const found = await check(session, watchFile);
+    const saved = await saveWatchFile(path, watchFile);
     if (found.isErr()) return found;
     if (saved.isErr()) return saved;
     if (found.value !== undefined) return Result.ok(found.value);
@@ -59,8 +63,8 @@ export async function watch(
   }
 }
 
-/** One check of every open pull request the bot opened; updates `state` with what it saw and reports. */
-async function check(session: BotSession, state: State): Promise<Result<NewFeedback | undefined, WatchError>> {
+/** One check of every open pull request the bot opened; updates `watchFile` with what it saw and reports. */
+async function check(session: BotSession, watchFile: WatchFile): Promise<Result<NewFeedback | undefined, WatchError>> {
   return Result.gen(async function* () {
     const { github, owner, name, repo, log } = session;
     const data = yield* Result.await(
@@ -78,20 +82,23 @@ async function check(session: BotSession, state: State): Promise<Result<NewFeedb
       );
     }
     const mine = pulls.filter((pull) => pull.user?.login === session.author.name);
-    const before = state[repo] ?? {};
+    const before = watchFile[repo] ?? {};
     // Only open pull requests are kept, so the file doesn't grow forever.
-    const now: State[string] = {};
-    state[repo] = now;
+    const now: Record<string, SeenPullRequest> = {};
+    watchFile[repo] = now;
     let found: NewFeedback | undefined;
     for (const pull of mine) {
-      const seen = before[String(pull.number)] ?? { updatedAt: '', reported: [] };
+      const seen = before[String(pull.number)] ?? { updatedAt: '', reportedCommentIds: [] };
       now[String(pull.number)] = seen;
       if (found !== undefined || seen.updatedAt === pull.updated_at) continue;
       log.debug(`#${pull.number} changed on GitHub at ${pull.updated_at}`);
       const feedback = yield* Result.await(readFeedback(session, pull.number));
-      const reported = new Set(seen.reported);
+      const reported = new Set(seen.reportedCommentIds);
       const fresh = commentIds(feedback).filter((id) => !reported.has(id));
-      now[String(pull.number)] = { updatedAt: pull.updated_at, reported: [...seen.reported, ...fresh] };
+      now[String(pull.number)] = {
+        updatedAt: pull.updated_at,
+        reportedCommentIds: [...seen.reportedCommentIds, ...fresh],
+      };
       if (fresh.length > 0) {
         log.info(`New feedback on ${repo}#${pull.number}: ${count(fresh.length, 'new comment')}`);
         found = { pullRequest: { number: pull.number, title: pull.title, url: pull.html_url }, comments: fresh };
@@ -108,26 +115,26 @@ function commentIds(feedback: Feedback): number[] {
   return [...inThreads, ...feedback.reviews, ...feedback.comments].map((comment) => comment.id);
 }
 
-/** The saved state; a missing or unreadable file starts afresh (it only means comments may be reported again). */
-async function readState(path: string, { log }: BotSession): Promise<State> {
+/** The saved watch.json; a missing or unreadable file starts afresh (it only means comments may be reported again). */
+async function readWatchFile(path: string, { log }: BotSession): Promise<WatchFile> {
   const text = await readFile(path, 'utf8').catch(() => undefined);
   if (text === undefined) return {};
   const parsed = Result.try((): unknown => JSON.parse(text));
-  const state = parsed.isOk() ? State(parsed.value) : undefined;
-  if (state === undefined || state instanceof type.errors) {
+  const watchFile = parsed.isOk() ? WatchFile(parsed.value) : undefined;
+  if (watchFile === undefined || watchFile instanceof type.errors) {
     log.warn(`Starting afresh: ${path} isn't what the watcher writes, so earlier feedback may be reported again`);
     return {};
   }
-  return state;
+  return watchFile;
 }
 
-async function writeState(path: string, state: State): Promise<Result<void, StateUnwritable>> {
+async function saveWatchFile(path: string, watchFile: WatchFile): Promise<Result<void, WatchFileNotSaved>> {
   return Result.tryPromise({
     try: async () => {
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+      await writeFile(path, `${JSON.stringify(watchFile, null, 2)}\n`, { mode: 0o600 });
     },
     catch: (cause) =>
-      new StateUnwritable({ path, cause, message: `Couldn't save what the watcher reported to ${path}` }),
+      new WatchFileNotSaved({ path, cause, message: `Couldn't save the comments the watcher reported to ${path}` }),
   });
 }

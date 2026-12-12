@@ -167,7 +167,7 @@ describe('pr-feedback watch', () => {
     await watch();
     const path = join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', 'watch.json');
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
-      'example-owner/example-repo': { '7': { updatedAt: '2026-12-01T11:00:00Z', reported: [1] } },
+      'example-owner/example-repo': { '7': { updatedAt: '2026-12-01T11:00:00Z', reportedCommentIds: [1] } },
     });
     expect((await stat(path)).mode & 0o777).toBe(0o600);
   });
