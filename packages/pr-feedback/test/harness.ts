@@ -143,6 +143,8 @@ export async function pr(...argv: string[]) {
       done();
     },
   });
+  // A terminal when the test says so: on one, pr-feedback colours its stderr lines.
+  Object.assign(stderrStream, { isTTY: process.env['FAKE_TERMINAL'] === '1' });
   const program = createProgram(input, stderrStream);
   // Commander copies these settings only to commands created after them, so set them on every command.
   for (const command of [program, ...program.commands]) {
