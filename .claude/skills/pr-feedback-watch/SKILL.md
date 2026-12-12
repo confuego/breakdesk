@@ -20,8 +20,9 @@ Run it as a background command (the Bash tool's `run_in_background`), so this se
 pnpm -s pr-feedback watch
 ```
 
-- It checks GitHub every 2 minutes (`--every <seconds>` to change that), and exits as soon as a pull request has
-  feedback it hasn't reported before. When it exits, the session is woken up with its output.
+- It checks GitHub every 2 minutes (`--every <seconds>` to change that). When a pull request has feedback it
+  hasn't reported before, it prints what it found and stops running. A background command that ends is what wakes
+  the session: Claude Code tells the session when one finishes, not while it runs.
 - Don't redirect its stderr: that's where its step lines go (`pr-feedback: …`). They're also kept in
   `pr-feedback.log` in pr-feedback's folder (`$XDG_STATE_HOME/pr-feedback/`, usually `~/.local/state/pr-feedback/`).
 - Run one watcher per session. If one is already running, say so instead of starting another.
