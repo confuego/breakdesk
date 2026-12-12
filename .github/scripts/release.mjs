@@ -1,27 +1,40 @@
 // Versions and changelogs every changed package from its conventional commits, with Nx Release.
 // On every PR, CI runs it as a dry run for the PR report, then for real on a throwaway copy (the release
-// rehearsal), so a PR previews exactly what this code will do once merged. A release workflow on main comes later.
+// rehearsal), so a PR previews exactly what this code will do once merged. On main, the release workflow runs it
+// with --no-tag to build the release PR; the tags are added when that PR is merged (tag-release.mjs).
 //
-//   node .github/scripts/release.mjs --dry-run   # preview: changes no files, makes no commit or tag
-//   node .github/scripts/release.mjs             # bump versions, write CHANGELOG.md files, commit and tag
+//   node .github/scripts/release.mjs --dry-run              # preview: changes no files, makes no commit or tag
+//   node .github/scripts/release.mjs                        # bump versions, write CHANGELOG.md files, commit and tag
+//   node .github/scripts/release.mjs --no-tag --notes out.md # the same without tags, and the changelogs in out.md
+import { writeFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
 import { releaseChangelog, releaseVersion } from 'nx/release';
 import { simpleGit } from 'simple-git';
 
+/** A release PR's title, and so its squashed commit's first line, starts with this. */
+export const releaseCommitPrefix = 'chore(release):';
+
 /**
  * Returns each released package's new version and changelog entry: { '@breakdesk/oms-data': { releaseVersion, contents } }.
- * Empty when no commit since the last release changes a version (e.g. only chore, docs or test commits).
+ * Empty when no commit since the last release changes a version (e.g. only chore, docs or test commits), and when
+ * the last commit is itself a release that hasn't been tagged yet: it's tagged when it lands on main, and
+ * releasing again on top of it would bump the same changes twice.
  *
  * The caller chooses the mode: pr-report.mjs calls release({ dryRun: true }); run from the command line,
  * dryRun is true when `--dry-run` is passed (see the bottom of this file).
- * @param {{ dryRun: boolean, commit?: boolean }} options
+ * @param {{ dryRun: boolean, commit?: boolean, tag?: boolean }} options
  *   dryRun: compute versions and changelogs without writing files.
- *   commit: make the release commit and tags; defaults to the opposite of dryRun.
+ *   commit: make the release commit; defaults to the opposite of dryRun.
+ *   tag: tag the release commit; defaults to `commit`.
  */
-export async function release({ dryRun, commit = !dryRun }) {
+export async function release({ dryRun, commit = !dryRun, tag = commit }) {
+  const git = simpleGit();
+  const lastCommit = (await git.raw(['log', '-1', '--format=%s'])).trim();
+  if (lastCommit.startsWith(releaseCommitPrefix)) return {};
   // Before the first release there are no tags to compare against. After it, a package that has never been
   // released still has no tag of its own: nx.json's fallbackCurrentVersionResolver "disk" makes Nx start that
   // package from the version in its package.json instead of failing.
-  const firstRelease = (await simpleGit().tags(['--list', '*@*'])).all.length === 0;
+  const firstRelease = (await git.tags(['--list', '*@*'])).all.length === 0;
   const { workspaceVersion, projectsVersionData } = await releaseVersion({ dryRun, firstRelease, verbose: false });
   const { projectChangelogs = {} } = await releaseChangelog({
     version: workspaceVersion,
@@ -29,13 +42,24 @@ export async function release({ dryRun, commit = !dryRun }) {
     dryRun,
     firstRelease,
     gitCommit: commit,
-    gitTag: commit,
+    gitTag: tag,
   });
   return projectChangelogs;
 }
 
 if (import.meta.main) {
-  const released = await release({ dryRun: process.argv.includes('--dry-run') });
+  const { values } = parseArgs({
+    options: { 'dry-run': { type: 'boolean' }, 'no-tag': { type: 'boolean' }, notes: { type: 'string' } },
+  });
+  const dryRun = values['dry-run'] === true;
+  const released = await release({ dryRun, tag: !dryRun && values['no-tag'] !== true });
   const names = Object.entries(released).map(([name, c]) => `${name}@${c.releaseVersion.rawVersion}`);
   console.log(names.length ? `Released: ${names.join(', ')}` : 'Nothing to release.');
+  if (values.notes !== undefined) {
+    // Each package under its own heading, with its changelog's headings one level down.
+    const sections = Object.entries(released).map(
+      ([name, changelog]) => `## ${name}\n\n${changelog.contents.trim().replace(/^(#+)/gm, '#$1')}`,
+    );
+    await writeFile(values.notes, `${sections.join('\n\n')}\n`);
+  }
 }
