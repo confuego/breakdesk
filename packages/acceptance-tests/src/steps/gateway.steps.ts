@@ -34,6 +34,8 @@ Given('the environment sets {word} to {word}', (world, name, value) => {
 
 When('the gateway starts', async (world) => {
   const gateway = world.gateway;
+  // One gateway per scenario: the @gateway hook closes only `running`, so a second one would be left running.
+  if (gateway.running !== undefined) throw new Error('The gateway is already running in this scenario');
   gateway.tempDir ??= await mkdtemp(join(tmpdir(), 'breakdesk-gateway-'));
   const budgetFile = join(gateway.tempDir, 'budget.yaml');
   if (gateway.budgetFileText !== null) {
