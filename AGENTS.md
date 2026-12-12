@@ -50,6 +50,9 @@ Rules for anyone changing this repo, people and AI agents alike.
 - TypeScript is strict. No type assertions (`as`), no non-null assertions (`!`) and no `any`: narrow types with
   checks instead. oxlint enforces all three (`pnpm nx run-many -t lint`); type-checking uses TypeScript 7 (`-t typecheck`).
 - Code is formatted by oxfmt (`pnpm format`); CI fails on unformatted files.
+- Log with pino, following [the `logging` skill](.claude/skills/logging/SKILL.md): the level, the fields every
+  line carries, and no secrets. AI agents run it over the diff before every PR that changes code: every `catch`
+  must log the error, return it as a `Result`, or say why ignoring it is safe.
 - Validate data from outside the program (requests, tool inputs, files) at the boundary with ArkType.
 - Expected failures (not found, over budget, a migration failing) are returned as a `Result`, not thrown
   ([ADR 0004](docs/adr/0004-expected-failures-are-returned-as-results.md)). Throw only for bugs and broken infrastructure.
