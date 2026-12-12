@@ -21,6 +21,8 @@
     "@types/node": "26.6.11",
     "commander": "15.1.0",
     "knip": "6.53.0",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-to-markdown": "2.2.6",
     "nx": "24.1.1",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",

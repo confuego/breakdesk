@@ -8,6 +8,8 @@
 //   node .github/scripts/release.mjs --no-tag --notes out.md # the same without tags, and the changelogs in out.md
 import { writeFile } from 'node:fs/promises';
 import { Command } from 'commander';
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { toMarkdown } from 'mdast-util-to-markdown';
 import { releaseChangelog, releaseVersion } from 'nx/release';
 import { simpleGit } from 'simple-git';
 
@@ -50,6 +52,25 @@ export async function release({ dryRun, commit = !dryRun, tag = commit }) {
   return projectChangelogs;
 }
 
+/**
+ * The release PR's description: each package under its own level-2 heading, followed by its changelog with every
+ * top-level heading moved one level down (at most level 6), so the package names stand out. The changelogs are
+ * read as markdown trees, so a `#` inside a code block is never mistaken for a heading.
+ * Returns an empty string when nothing was released.
+ *
+ *   releaseNotes({ '@breakdesk/gateway': { contents: '## 0.1.0\n\n### Features\n\n- start' } })
+ *   // '## @breakdesk/gateway\n\n### 0.1.0\n\n#### Features\n\n- start\n'
+ */
+function releaseNotes(released) {
+  const children = Object.entries(released).flatMap(([name, changelog]) => [
+    { type: 'heading', depth: 2, children: [{ type: 'text', value: name }] },
+    ...fromMarkdown(changelog.contents).children.map((node) =>
+      node.type === 'heading' ? { ...node, depth: Math.min(node.depth + 1, 6) } : node,
+    ),
+  ]);
+  return children.length === 0 ? '' : toMarkdown({ type: 'root', children }, { bullet: '-' });
+}
+
 if (import.meta.main) {
   const options = new Command('release.mjs')
     .description('Version and changelog every changed package, then commit and tag the release.')
@@ -63,10 +84,6 @@ if (import.meta.main) {
   const names = Object.entries(released).map(([name, c]) => `${name}@${c.releaseVersion.rawVersion}`);
   console.log(names.length ? `Released: ${names.join(', ')}` : 'Nothing to release.');
   if (typeof options.notes === 'string') {
-    // Each package under its own heading, with its changelog's headings one level down.
-    const sections = Object.entries(released).map(
-      ([name, changelog]) => `## ${name}\n\n${changelog.contents.trim().replace(/^(#+)/gm, '#$1')}`,
-    );
-    await writeFile(options.notes, `${sections.join('\n\n')}\n`);
+    await writeFile(options.notes, releaseNotes(released));
   }
 }
