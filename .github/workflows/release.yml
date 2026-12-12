@@ -5,9 +5,9 @@ name: Release
 # - otherwise: open or update the release PR, "chore(release): publish ...", which bumps versions and writes the
 #   CHANGELOG.md files for everything merged since the last release. Merging it is how a person releases.
 #
-# It works as the bot (the GitHub App in vars.RELEASE_APP_ID, key in secrets.RELEASE_APP_PRIVATE_KEY), not with
-# the built-in token: pushes and PRs made with that token don't start other workflows, so the release PR would
-# never get its checks. This workflow owns the release PR's branch, release/next, and rebuilds it from main each
+# It works as the bot (the GitHub App whose client ID is in vars.RELEASE_APP_CLIENT_ID, with its key in
+# secrets.RELEASE_APP_PRIVATE_KEY), not with the built-in token: pushes and PRs made with that token don't start
+# other workflows, so the release PR would never get its checks. This workflow owns the release PR's branch, release/next, and rebuilds it from main each
 # time. It's the only branch anything force-pushes to.
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
         id: bot
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
