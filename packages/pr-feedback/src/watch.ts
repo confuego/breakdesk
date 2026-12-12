@@ -33,10 +33,26 @@ const OpenPullRequest = type({ number: 'number', title: 'string', html_url: 'str
   .array();
 
 /** One open pull request, as of the watcher's last look at it. */
-const SeenPullRequest = type({ updatedAt: 'string', reportedCommentIds: 'number[]' });
+const SeenPullRequest = type({
+  /** GitHub's `updated_at` when the watcher last read its feedback. If it hasn't changed, there's nothing new. */
+  updatedAt: 'string',
+  /** IDs of the comments already printed (in review threads, reviews and conversation comments), so each prints once. */
+  reportedCommentIds: 'number[]',
+});
 type SeenPullRequest = typeof SeenPullRequest.infer;
 
-/** watch.json: per repo, then per open pull request, what the watcher has seen. */
+/**
+ * watch.json: for each repo ("owner/name"), the bot's open pull requests the watcher has seen, by number. Closed
+ * pull requests are dropped, so the file doesn't grow forever. For example:
+ *
+ * ```json
+ * {
+ *   "confuego/breakdesk": {
+ *     "28": { "updatedAt": "2026-12-12T05:30:00Z", "reportedCommentIds": [4897044050, 4897048862] }
+ *   }
+ * }
+ * ```
+ */
 const WatchFile = type({ '[string]': { '[string]': SeenPullRequest } });
 type WatchFile = typeof WatchFile.infer;
 
