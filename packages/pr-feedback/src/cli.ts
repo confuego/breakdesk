@@ -71,10 +71,18 @@ function fail(log: Logger, message: string): void {
   process.exitCode = 1;
 }
 
-/** The bot's session for the current repo, or logs why there isn't one (and sets exit code 1). */
-async function botSession(log: Logger): Promise<BotSession | undefined> {
+/**
+ * The bot's session for the current repo, or logs why there isn't one (and sets exit code 1). The one place a
+ * command's logger is made: a run for `pullRequest` logs to that pull request's own file (see log.ts).
+ */
+async function botSession(stderr: Writable, pullRequest: number | undefined): Promise<BotSession | undefined> {
+  const found = await currentRepo();
+  const log = createLogger(
+    stderr,
+    found.isOk() && pullRequest !== undefined ? { repo: found.value, pullRequest } : undefined,
+  );
   const session = await Result.gen(async function* () {
-    const repo = yield* Result.await(currentRepo());
+    const repo = yield* found;
     const settings = yield* Result.await(readSettings());
     const bot = yield* botFor(settings, repo);
     return Result.ok(yield* Result.await(startSession(bot, repo, log)));
@@ -113,8 +121,8 @@ function passThrough(
     .helpOption(false)
     .allowUnknownOption()
     .passThroughOptions()
-    .action(async (args: string[]) => {
-      const session = await botSession(createLogger(stderr));
+    .action(async (args: string[], _options: unknown, command: Command) => {
+      const session = await botSession(stderr, forPullRequest(command));
       if (session === undefined) return;
       // Your arguments, not the ones pr-feedback adds (git's credential helper).
       session.log.info(`Running ${name} ${args[0] ?? ''} as ${session.author.name}`);
@@ -130,6 +138,11 @@ function passThrough(
 export function createProgram(input: Readable = process.stdin, stderr: Writable = process.stderr): Command {
   const program = new Command('pr-feedback')
     .description("Run gh and git as the bot set up for this folder's GitHub repo (see settings.ts).")
+    .option(
+      '--pr <number>',
+      "the pull request this run is for, so its steps go to that pull request's log file; before the command",
+      pullRequestNumber,
+    )
     .enablePositionalOptions()
     .addCommand(
       passThrough('gh', "run gh with the bot's token", stderr, (session, args) =>
@@ -164,8 +177,8 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
   program
     .command('token')
     .description('print a token for the bot (one hour, this repo only)')
-    .action(async () => {
-      const session = await botSession(createLogger(stderr));
+    .action(async (_options: unknown, command: Command) => {
+      const session = await botSession(stderr, forPullRequest(command));
       if (session !== undefined) process.stdout.write(session.token);
     });
   program
@@ -176,7 +189,7 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
     )
     .argument('<pr>', 'pull request number', pullRequestNumber)
     .action(async (number: number) => {
-      const session = await botSession(createLogger(stderr));
+      const session = await botSession(stderr, number);
       if (session === undefined) return;
       const feedback = await readFeedback(session, number);
       if (feedback.isErr()) return fail(session.log, feedback.error.message);
@@ -190,7 +203,7 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
     )
     .option('--dry-run', 'only say what would be deleted')
     .action(async (options: { dryRun?: boolean }) => {
-      const session = await botSession(createLogger(stderr));
+      const session = await botSession(stderr, undefined);
       if (session === undefined) return;
       const dryRun = options.dryRun === true;
       const cleanup = await cleanUp(session, { dryRun });
@@ -210,6 +223,13 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
 }
 
 const PullRequestNumber = type('string.integer.parse').to('number > 0');
+const GlobalOptions = type({ 'pr?': 'number' });
+
+/** The `--pr` given before the command, if any. */
+function forPullRequest(command: Command): number | undefined {
+  const options = GlobalOptions(command.optsWithGlobals());
+  return options instanceof type.errors ? undefined : options.pr;
+}
 
 /** Commander's parser for a pull request number argument. */
 function pullRequestNumber(value: string): number {

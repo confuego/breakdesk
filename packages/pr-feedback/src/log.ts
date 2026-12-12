@@ -3,9 +3,10 @@
 //
 // - stderr shows `info` and above by default: one line per step, `pr-feedback: <what it's doing>`. Set
 //   PR_FEEDBACK_LOG to `debug` for more detail, or to `warn` or `error` for less. Errors always show.
-// - The log file keeps `info` and above as JSON lines (pino's format), at
-//   `$XDG_STATE_HOME/pr-feedback/pr-feedback.log`, or `~/.local/state/pr-feedback/pr-feedback.log` when
-//   XDG_STATE_HOME isn't set (the Linux standard folder for logs and other state).
+// - The log files keep `info` and above as JSON lines (pino's format), in `$XDG_STATE_HOME/pr-feedback/`, or
+//   `~/.local/state/pr-feedback/` when XDG_STATE_HOME isn't set (the Linux standard folder for logs and other
+//   state). A run for one pull request writes to that pull request's own file, `<owner>/<repo>/pr-<number>.log`;
+//   every other run writes to `pr-feedback.log`.
 // - Tokens and keys never reach either: any field named `token`, `privateKey` or `authorization` is hidden.
 import { type } from 'arktype';
 import { mkdirSync } from 'node:fs';
@@ -18,20 +19,33 @@ export type { Logger } from 'pino';
 
 const Level = type("'debug' | 'info' | 'warn' | 'error'");
 
-/** Where the log file is. */
-export function logPath(env: NodeJS.ProcessEnv = process.env): string {
-  return join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'pr-feedback', 'pr-feedback.log');
+/** The pull request a run is for, whose own log file it writes to. */
+export type LogFor = { repo: string; pullRequest: number };
+
+/**
+ * Where the log file is: the pull request's own, e.g. `…/pr-feedback/example-owner/example-repo/pr-27.log`, or
+ * `…/pr-feedback/pr-feedback.log` for a run that isn't for one pull request.
+ */
+export function logPath(logFor?: LogFor, env: NodeJS.ProcessEnv = process.env): string {
+  const folder = join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'pr-feedback');
+  return logFor === undefined
+    ? join(folder, 'pr-feedback.log')
+    : join(folder, ...logFor.repo.split('/'), `pr-${logFor.pullRequest}.log`);
 }
 
 /**
- * A logger writing to `stderr` and to the log file; with `stderr` undefined, only to the file (for the setup
- * screen, which owns the terminal). An unknown PR_FEEDBACK_LOG value is reported and treated as `info`, so a typo
+ * A logger writing to `stderr` and to the log file (see `logPath`); with `stderr` undefined, only to the file (for
+ * the setup screen, which owns the terminal). An unknown PR_FEEDBACK_LOG value is reported and treated as `info`, so a typo
  * can't hide errors.
  */
-export function createLogger(stderr: Writable | undefined, env: NodeJS.ProcessEnv = process.env): Logger {
+export function createLogger(
+  stderr: Writable | undefined,
+  logFor?: LogFor,
+  env: NodeJS.ProcessEnv = process.env,
+): Logger {
   const wanted = Level(env['PR_FEEDBACK_LOG'] ?? 'info');
   const stderrLevel = wanted instanceof type.errors ? 'info' : wanted;
-  const path = logPath(env);
+  const path = logPath(logFor, env);
   mkdirSync(dirname(path), { recursive: true });
   const log = pino(
     {
