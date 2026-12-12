@@ -16,33 +16,36 @@ async function logFile(): Promise<{ level: number; msg: string; time: string }[]
     .map((line) => JSON.parse(line));
 }
 
+/**
+ * One line as a terminal shows it. Node's terminal codes: 1 bold, 22 not bold; 33 yellow, 90 grey, 39 back to normal.
+ */
+const line = (colour: number, icon: string, text: string) =>
+  `\u001b[${colour}m${icon}\u001b[39m \u001b[1m\u001b[${colour}mpr-feedback:\u001b[39m\u001b[22m ` +
+  `\u001b[${colour}m${text}\u001b[39m\n`;
+
 describe('on stderr', () => {
   test('each step shows by default', async () => {
     const { stderr } = await pr('git', 'status');
     expect(stderr).toBe(`${workingAs}pr-feedback: Running git status as example-bot[bot]\n`);
   });
 
-  test('on a terminal, steps are grey and warnings yellow, so results stand out', async () => {
+  test("on a terminal, each line has its level's icon and colour, and a bold pr-feedback:", async () => {
     vi.stubEnv('FAKE_TERMINAL', '1');
     vi.stubEnv('PR_FEEDBACK_LOG', 'loud');
     const { stderr } = await pr('git', 'status');
-    const [warning, ...steps] = stderr.split('\n');
-    expect(warning).toBe(
-      '\u001b[33mpr-feedback: warning: PR_FEEDBACK_LOG is "loud", so using info: it can be debug, info, warn or ' +
-        'error\u001b[39m',
+    expect(stderr).toBe(
+      line(33, '⚠', 'warning: PR_FEEDBACK_LOG is "loud", so using info: it can be debug, info, warn or error') +
+        line(90, '›', `Working on ${repo} as example-bot[bot]`) +
+        line(90, '›', 'Running git status as example-bot[bot]'),
     );
-    expect(steps).toEqual([
-      `\u001b[90m${workingAs.trim()}\u001b[39m`,
-      '\u001b[90mpr-feedback: Running git status as example-bot[bot]\u001b[39m',
-      '',
-    ]);
   });
 
-  test('errors are red on a terminal', async () => {
+  test('errors are red, with a cross, on a terminal', async () => {
     vi.stubEnv('FAKE_TERMINAL', '1');
     vi.stubEnv('PR_FEEDBACK_CONFIG', join(dir, 'missing.json'));
     const { stderr } = await pr('token');
-    const red = '\u001b[31mpr-feedback: No settings file at ';
+    const red =
+      '\u001b[31m✖\u001b[39m \u001b[1m\u001b[31mpr-feedback:\u001b[39m\u001b[22m \u001b[31mNo settings file at ';
     expect(stderr.slice(0, red.length)).toBe(red);
   });
 

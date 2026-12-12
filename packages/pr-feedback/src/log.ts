@@ -60,12 +60,22 @@ const PinoLine = type({ level: 'number', msg: 'string', '[string]': 'unknown' })
 const warnLevel = 40;
 const errorLevel = 50;
 
+/** How each level looks on a terminal: an icon, so the level shows even without colour, and a colour. */
+const looks: { from: number; icon: string; colour: 'red' | 'yellow' | 'gray' }[] = [
+  { from: errorLevel, icon: '✖', colour: 'red' },
+  { from: warnLevel, icon: '⚠', colour: 'yellow' },
+  { from: 30, icon: '›', colour: 'gray' }, // info
+  { from: 0, icon: '·', colour: 'gray' }, // debug
+];
+
 /**
  * Turns pino's JSON lines into one readable line each, e.g. `pr-feedback: Fetching from origin`. Warnings say so;
  * errors read as they always have (`pr-feedback: <what failed>`). At debug, the line's other fields follow it.
- * On a terminal, steps are grey, warnings yellow and errors red, so the command's own output stands out; the text
- * stays plain when stderr isn't a terminal or NO_COLOR is set (styleText checks). pino-pretty does all this too,
- * but brings 13 dependencies for what's a few lines here.
+ *
+ * On a terminal, each line also starts with its level's icon and a bold `pr-feedback:`, and is coloured: steps
+ * grey, warnings yellow, errors red, so the command's own output stands out. NO_COLOR turns the colour off but
+ * keeps the icons. Anywhere else (piped, a file, Claude Code's output) the line is plain text, as above.
+ * pino-pretty does all this too, but brings 13 dependencies for what's a few lines here.
  */
 function forPeople(stderr: Writable, withFields: boolean): { write: (line: string) => void } {
   return {
@@ -76,8 +86,17 @@ function forPeople(stderr: Writable, withFields: boolean): { write: (line: strin
       const { level, msg, time: _time, ...fields } = entry;
       const marker = level >= warnLevel && level < errorLevel ? 'warning: ' : '';
       const extra = withFields && Object.keys(fields).length > 0 ? ` ${JSON.stringify(fields)}` : '';
-      const colour = level >= errorLevel ? 'red' : level >= warnLevel ? 'yellow' : 'gray';
-      stderr.write(`${styleText(colour, `pr-feedback: ${marker}${msg}${extra}`, { stream: stderr })}\n`);
+      const text = `${marker}${msg}${extra}`;
+      const look = looks.find(({ from }) => level >= from);
+      if (!('isTTY' in stderr && stderr.isTTY === true) || look === undefined) {
+        stderr.write(`pr-feedback: ${text}\n`);
+        return;
+      }
+      const style = (format: Parameters<typeof styleText>[0], part: string) =>
+        styleText(format, part, { stream: stderr });
+      stderr.write(
+        `${style(look.colour, look.icon)} ${style(['bold', look.colour], 'pr-feedback:')} ${style(look.colour, text)}\n`,
+      );
     },
   };
 }
