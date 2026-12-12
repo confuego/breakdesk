@@ -6,6 +6,7 @@ import { Result } from 'better-result';
 import type { Readable } from 'node:stream';
 import { AppNotInstalled, SettingsInvalid, SettingsUnwritable, SetupCancelled } from './errors.ts';
 import { startSession } from './github-app.ts';
+import type { Logger } from './log.ts';
 import { BotField, botFor, readSettings, saveBot, settingsPath } from './settings.ts';
 
 type Question = {
@@ -35,7 +36,7 @@ async function ask(input: Readable, question: Question): Promise<Result<string, 
 }
 
 /** Runs the setup screen. `suggestedRepo` is this folder's repo, when there is one. */
-export async function setup(input: Readable, suggestedRepo: string | undefined): Promise<number> {
+export async function setup(input: Readable, suggestedRepo: string | undefined, logger: Logger): Promise<number> {
   intro('Connect a GitHub App to pr-feedback');
   const done = await Result.gen(async function* () {
     const repo = yield* Result.await(
@@ -76,7 +77,7 @@ export async function setup(input: Readable, suggestedRepo: string | undefined):
 
     const checking = spinner();
     checking.start(`Checking ${name} can work on ${repo}`);
-    const session = await startSession({ ...bot, repos: [repo] }, repo);
+    const session = await startSession({ ...bot, repos: [repo] }, repo, logger);
     if (session.isErr()) {
       checking.error(session.error.message);
       if (AppNotInstalled.is(session.error))
@@ -85,12 +86,14 @@ export async function setup(input: Readable, suggestedRepo: string | undefined):
     }
     checking.stop(`${name} can work on ${repo} as ${session.value.author.name}`);
     yield* Result.await(saveBot(bot, repo));
+    logger.info(`Saved ${name} for ${repo} to ${settingsPath()}`);
     return Result.ok(`Saved to ${settingsPath()}`);
   });
   if (done.isOk()) {
     outro(done.value);
     return 0;
   }
+  logger.warn(`Setup didn't save anything: ${done.error.message}`);
   // A failed check was already shown by the spinner.
   if (SetupCancelled.is(done.error)) cancel(done.error.message);
   else if (SettingsInvalid.is(done.error) || SettingsUnwritable.is(done.error)) log.error(done.error.message);
