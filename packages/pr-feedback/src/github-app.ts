@@ -9,6 +9,7 @@ import { type } from 'arktype';
 import { Result } from 'better-result';
 import { readFile } from 'node:fs/promises';
 import { AppNotInstalled, GitHubRequestFailed, NotAGitHubRepo, PrivateKeyUnreadable } from './errors.ts';
+import type { Logger } from './log.ts';
 import { expandHome, type Bot } from './settings.ts';
 
 /** Octokit with named methods for GitHub's REST API (`github.rest.repos.get(...)`). */
@@ -29,17 +30,21 @@ export type BotSession = {
   github: GitHub;
   /** For commits: `<name>[bot] <id+name[bot]@users.noreply.github.com>`, which GitHub links to the app. */
   author: { name: string; email: string };
+  /** Where each step is logged (see log.ts). */
+  log: Logger;
 };
 
 export async function startSession(
   bot: Bot,
   repo: string,
+  log: Logger,
 ): Promise<Result<BotSession, NotAGitHubRepo | PrivateKeyUnreadable | AppNotInstalled | GitHubRequestFailed>> {
   return Result.gen(async function* () {
     const [owner = '', name = '', ...extra] = repo.split('/');
     if (owner === '' || name === '' || extra.length > 0)
       return Result.err(new NotAGitHubRepo({ message: `${repo} isn't a GitHub repo name (owner/repo)` }));
     const keyPath = expandHome(bot.privateKeyPath);
+    log.debug({ bot: bot.name, appId: bot.appId, keyPath }, `Reading ${bot.name}'s private key`);
     const privateKey = yield* Result.await(
       Result.tryPromise({
         try: () => readFile(keyPath, 'utf8'),
@@ -55,6 +60,7 @@ export async function startSession(
     // its installation and issue tokens. The bot works on the repo with an installation token limited to it.
     const app = new App({ authStrategy: createAppAuth, auth: { appId: bot.appId, privateKey } });
 
+    log.debug(`Finding ${bot.name}'s installation on ${repo}`);
     const installation = yield* Result.await(
       Result.tryPromise({
         try: () => app.rest.apps.getRepoInstallation({ owner, repo: name }),
@@ -77,6 +83,7 @@ export async function startSession(
     if (installationToken instanceof type.errors) return Result.err(tokenFailed(installationToken.summary));
     const { token } = installationToken;
     const github = new GitHub({ auth: token });
+    log.info(`Working on ${repo} as ${bot.name}[bot]`);
     const login = `${bot.name}[bot]`;
     const user = yield* Result.await(
       Result.tryPromise({
@@ -91,6 +98,7 @@ export async function startSession(
       token,
       github,
       author: { name: login, email: `${user.data.id}+${login}@users.noreply.github.com` },
+      log,
     });
   });
 }

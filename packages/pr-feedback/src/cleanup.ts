@@ -16,6 +16,7 @@ import { Result } from 'better-result';
 import { simpleGit } from 'simple-git';
 import { CommitCheckFailed, GitCommandFailed, GitHubRequestFailed, UnexpectedGitHubResponse } from './errors.ts';
 import type { BotSession } from './github-app.ts';
+import type { Logger } from './log.ts';
 
 /** A commit ID: 40 hex characters. */
 export const Sha = type(/^[0-9a-f]{40}$/).brand('Sha');
@@ -91,7 +92,7 @@ export async function cleanUp(
 ): Promise<Result<Action[], CleanupError>> {
   return Result.gen(async function* () {
     const actions = decide(yield* Result.await(read(session)));
-    if (!dryRun) yield* Result.await(act(actions));
+    if (!dryRun) yield* Result.await(act(actions, session.log));
     return Result.ok(actions);
   });
 }
@@ -183,11 +184,17 @@ function deleteBranch(branch: BranchName, pullRequest: PullRequest): Action {
 // Act ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Carries out the actions in order, stopping at the first that fails, then tidies git's list of worktrees. */
-async function act(actions: Action[]): Promise<Result<void, GitCommandFailed>> {
+async function act(actions: Action[], log: Logger): Promise<Result<void, GitCommandFailed>> {
   return Result.gen(async function* () {
     for (const action of actions) {
-      if (action.kind === 'removeWorktree') yield* Result.await(git('.', ['worktree', 'remove', action.path]));
-      if (action.kind === 'deleteBranch') yield* Result.await(git('.', ['branch', '-D', action.branch]));
+      if (action.kind === 'removeWorktree') {
+        log.info(`Removing worktree ${action.path} (PR #${action.pullRequest})`);
+        yield* Result.await(git('.', ['worktree', 'remove', action.path]));
+      }
+      if (action.kind === 'deleteBranch') {
+        log.info(`Deleting branch ${action.branch} (PR #${action.pullRequest})`);
+        yield* Result.await(git('.', ['branch', '-D', action.branch]));
+      }
     }
     yield* Result.await(git('.', ['worktree', 'prune']));
     return Result.ok();
@@ -198,7 +205,9 @@ async function act(actions: Action[]): Promise<Result<void, GitCommandFailed>> {
 
 /** Gathers the facts. Fetches from GitHub, so deleted branches show as gone, but changes nothing else. */
 async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
+  const { log } = session;
   return Result.gen(async function* () {
+    log.info('Fetching from origin, so branches deleted on GitHub show as gone');
     yield* Result.await(git('.', ['fetch', '--prune', 'origin']));
     const defaultBranch = yield* Result.await(defaultBranchOf(session));
     const here = (yield* Result.await(git('.', ['rev-parse', '--show-toplevel']))).trim();
@@ -215,6 +224,7 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
     const goneBranches: GoneBranch[] = [];
     for (const branch of branches) {
       if (branch.name === defaultBranch || onGitHub.includes(`origin/${branch.name}`)) continue;
+      log.info(`Checking ${branch.name}, which isn't on GitHub, against its pull requests`);
       const listed = removable.find((worktree) => worktree.branch === branch.name);
       const pullRequests = yield* Result.await(pullRequestsForBranch(session, branch.name));
       // Every check runs, even after one fails: a failed check keeps only its own branch, and says why.
@@ -229,6 +239,7 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
 
     const detachedWorktrees: DetachedWorktree[] = [];
     for (const listed of removable.filter((worktree) => worktree.branch === undefined)) {
+      log.info(`Checking worktree ${listed.path}, which is on no branch, against its pull requests`);
       detachedWorktrees.push({
         worktree: yield* Result.await(worktreeState(listed.path)),
         pullRequests: yield* Result.await(pullRequestsForCommit(session, listed.head)),

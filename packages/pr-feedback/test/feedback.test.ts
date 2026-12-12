@@ -2,8 +2,10 @@
 // request. Reviewers: `reviewer` (write), `owner` (admin), `reader` (read only) and `stranger` (not a
 // collaborator: GitHub answers 404).
 import { http, HttpResponse } from 'msw';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { graphql } from 'msw/graphql';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { github, pr } from './harness.ts';
 
 /** GitHub's GraphQL API. */
@@ -80,8 +82,9 @@ beforeEach(() => {
   );
 });
 
-/** Runs `pr-feedback feedback 7` and returns the JSON it printed. */
+/** Runs `pr-feedback feedback 7` and returns the JSON it printed, checking it warned of nothing. */
 async function feedback() {
+  vi.stubEnv('PR_FEEDBACK_LOG', 'warn');
   const { stdout, stderr, exitCode } = await pr('feedback', '7');
   expect({ stderr, exitCode }).toEqual({ stderr: '', exitCode: 0 });
   const parsed: unknown = JSON.parse(stdout);
@@ -180,6 +183,15 @@ describe('reviews and comments', () => {
         { author: 'ghost', reason: 'no write access', count: 1 },
       ],
     });
+  });
+});
+
+describe('the log', () => {
+  test("goes to the pull request's own file", async () => {
+    pullRequest({});
+    await feedback();
+    const path = join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', 'example-owner', 'example-repo', 'pr-7.log');
+    expect(await readFile(path, 'utf8')).toContain('"msg":"Working on example-owner/example-repo as example-bot[bot]"');
   });
 });
 

@@ -10,14 +10,15 @@
 //   pr-feedback setup                connect a GitHub App to this repo and save the settings (see setup.ts)
 //
 // The repo is this folder's `origin` remote, or $PR_FEEDBACK_REPO (owner/repo). Bots come from the settings file
-// (see settings.ts). Your own gh and git sign-ins and config are untouched.
+// (see settings.ts). Your own gh and git sign-ins and config are untouched. Each step is shown on stderr and kept
+// in a log file (see log.ts).
 import { Result } from 'better-result';
 import { type } from 'arktype';
 import { Command, InvalidArgumentError } from 'commander';
 import hostedGitInfo from 'hosted-git-info';
 import { simpleGit } from 'simple-git';
 import { spawnSync } from 'node:child_process';
-import type { Readable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 import {
   AppNotInstalled,
   NoBotForRepo,
@@ -29,6 +30,7 @@ import {
 import { cleanUp, describe } from './cleanup.ts';
 import { readFeedback } from './feedback.ts';
 import { startSession, type BotSession } from './github-app.ts';
+import { createLogger, type Logger } from './log.ts';
 import { botFor, readSettings } from './settings.ts';
 import { setup } from './setup.ts';
 
@@ -54,27 +56,40 @@ async function currentRepo(): Promise<Result<string, NotAGitHubRepo>> {
   });
 }
 
-function run(command: string, args: string[], env: NodeJS.ProcessEnv): number {
+function run(command: string, args: string[], env: NodeJS.ProcessEnv, session: BotSession): number {
   const child = spawnSync(command, args, { stdio: 'inherit', env: { ...process.env, ...env } });
   if (child.error !== undefined) {
-    console.error(`pr-feedback: couldn't run ${command}: ${child.error.message}`);
+    session.log.error(`couldn't run ${command}: ${child.error.message}`);
     return 1;
   }
   return child.status ?? 1;
 }
 
-/** The bot's session for the current repo, or prints why there isn't one (and sets exit code 1). */
-async function botSession(): Promise<BotSession | undefined> {
+/** Logs why a command failed and sets exit code 1. */
+function fail(log: Logger, message: string): void {
+  log.error(message);
+  process.exitCode = 1;
+}
+
+/**
+ * The bot's session for the current repo, or logs why there isn't one (and sets exit code 1). The one place a
+ * command's logger is made: a run for `pullRequest` logs to that pull request's own file (see log.ts).
+ */
+async function botSession(stderr: Writable, pullRequest: number | undefined): Promise<BotSession | undefined> {
+  const found = await currentRepo();
+  const log = createLogger(
+    stderr,
+    found.isOk() && pullRequest !== undefined ? { repo: found.value, pullRequest } : undefined,
+  );
   const session = await Result.gen(async function* () {
-    const repo = yield* Result.await(currentRepo());
+    const repo = yield* found;
     const settings = yield* Result.await(readSettings());
     const bot = yield* botFor(settings, repo);
-    return Result.ok(yield* Result.await(startSession(bot, repo)));
+    return Result.ok(yield* Result.await(startSession(bot, repo, log)));
   });
   if (session.isOk()) return session.value;
   const fix = howToFix(session.error);
-  console.error(`pr-feedback: ${session.error.message}${fix === undefined ? '' : `\n${fix}`}`);
-  process.exitCode = 1;
+  fail(log, `${session.error.message}${fix === undefined ? '' : `\n${fix}`}`);
   return undefined;
 }
 
@@ -94,34 +109,51 @@ function howToFix(error: unknown): string | undefined {
  * A command that hands every argument after its name, untouched, to the real program: no parsing, no
  * --help or --version of its own, so `pr-feedback git push --force-with-lease` reaches git exactly as typed.
  */
-function passThrough(name: string, description: string, runAsBot: (session: BotSession, args: string[]) => number) {
+function passThrough(
+  name: string,
+  description: string,
+  stderr: Writable,
+  runAsBot: (session: BotSession, args: string[]) => number,
+) {
   return new Command(name)
     .description(description)
     .argument('[args...]', `arguments for ${name}`)
     .helpOption(false)
     .allowUnknownOption()
     .passThroughOptions()
-    .action(async (args: string[]) => {
-      const session = await botSession();
-      if (session !== undefined) process.exitCode = runAsBot(session, args);
+    .action(async (args: string[], _options: unknown, command: Command) => {
+      const session = await botSession(stderr, forPullRequest(command));
+      if (session === undefined) return;
+      // Your arguments, not the ones pr-feedback adds (git's credential helper).
+      session.log.info(`Running ${name} ${args[0] ?? ''} as ${session.author.name}`);
+      session.log.debug({ args }, `${name} arguments`);
+      process.exitCode = runAsBot(session, args);
     });
 }
 
 /**
  * The `pr-feedback` command line. A new one each call, so tests can run it more than once. `input` is where the
- * setup screen reads keys from; tests type into it.
+ * setup screen reads keys from, and `stderr` where each step is shown (see log.ts); tests use their own.
  */
-export function createProgram(input: Readable = process.stdin): Command {
+export function createProgram(input: Readable = process.stdin, stderr: Writable = process.stderr): Command {
   const program = new Command('pr-feedback')
     .description("Run gh and git as the bot set up for this folder's GitHub repo (see settings.ts).")
+    .option(
+      '--pr <number>',
+      "the pull request this run is for, so its steps go to that pull request's log file; before the command",
+      pullRequestNumber,
+    )
     .enablePositionalOptions()
     .addCommand(
-      passThrough('gh', "run gh with the bot's token", (session, args) => run('gh', args, { GH_TOKEN: session.token })),
+      passThrough('gh', "run gh with the bot's token", stderr, (session, args) =>
+        run('gh', args, { GH_TOKEN: session.token }, session),
+      ),
     )
     .addCommand(
       passThrough(
         'git',
         "run git with the bot's token for github.com, and the bot as commit author",
+        stderr,
         (session, args) => {
           // The token reaches git's credential helper through the environment, never the command line. Not
           // `gh auth git-credential`: it hands git your own saved gh login and ignores GH_TOKEN, so pushes would
@@ -137,6 +169,7 @@ export function createProgram(input: Readable = process.stdin): Command {
               GIT_COMMITTER_NAME: session.author.name,
               GIT_COMMITTER_EMAIL: session.author.email,
             },
+            session,
           );
         },
       ),
@@ -144,8 +177,8 @@ export function createProgram(input: Readable = process.stdin): Command {
   program
     .command('token')
     .description('print a token for the bot (one hour, this repo only)')
-    .action(async () => {
-      const session = await botSession();
+    .action(async (_options: unknown, command: Command) => {
+      const session = await botSession(stderr, forPullRequest(command));
       if (session !== undefined) process.stdout.write(session.token);
     });
   program
@@ -156,14 +189,10 @@ export function createProgram(input: Readable = process.stdin): Command {
     )
     .argument('<pr>', 'pull request number', pullRequestNumber)
     .action(async (number: number) => {
-      const session = await botSession();
+      const session = await botSession(stderr, number);
       if (session === undefined) return;
       const feedback = await readFeedback(session, number);
-      if (feedback.isErr()) {
-        console.error(`pr-feedback: ${feedback.error.message}`);
-        process.exitCode = 1;
-        return;
-      }
+      if (feedback.isErr()) return fail(session.log, feedback.error.message);
       process.stdout.write(`${JSON.stringify(feedback.value, null, 2)}\n`);
     });
   program
@@ -174,15 +203,11 @@ export function createProgram(input: Readable = process.stdin): Command {
     )
     .option('--dry-run', 'only say what would be deleted')
     .action(async (options: { dryRun?: boolean }) => {
-      const session = await botSession();
+      const session = await botSession(stderr, undefined);
       if (session === undefined) return;
       const dryRun = options.dryRun === true;
       const cleanup = await cleanUp(session, { dryRun });
-      if (cleanup.isErr()) {
-        console.error(`pr-feedback: ${cleanup.error.message}`);
-        process.exitCode = 1;
-        return;
-      }
+      if (cleanup.isErr()) return fail(session.log, cleanup.error.message);
       const lines = cleanup.value.map((action) => describe(action, { dryRun }));
       process.stdout.write(lines.length === 0 ? 'Nothing to clean up.\n' : `${lines.join('\n')}\n`);
     });
@@ -191,12 +216,20 @@ export function createProgram(input: Readable = process.stdin): Command {
     .description('connect a GitHub App to a repo: checks it can work there, then saves the settings')
     .action(async () => {
       const repo = await currentRepo();
-      process.exitCode = await setup(input, repo.isOk() ? repo.value : undefined);
+      // The setup screen owns the terminal, so its steps go to the log file only.
+      process.exitCode = await setup(input, repo.isOk() ? repo.value : undefined, createLogger(undefined));
     });
   return program;
 }
 
 const PullRequestNumber = type('string.integer.parse').to('number > 0');
+const GlobalOptions = type({ 'pr?': 'number' });
+
+/** The `--pr` given before the command, if any. */
+function forPullRequest(command: Command): number | undefined {
+  const options = GlobalOptions(command.optsWithGlobals());
+  return options instanceof type.errors ? undefined : options.pr;
+}
 
 /** Commander's parser for a pull request number argument. */
 function pullRequestNumber(value: string): number {
