@@ -250,6 +250,27 @@ importers:
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
 
+  apps/gateway:
+    dependencies:
+      '@hono/node-server':
+        specifier: 2.1.11
+        version: 2.1.11(hono@5.0.1)
+      arktype:
+        specifier: 3.0.5
+        version: 3.0.5
+      better-result:
+        specifier: 3.0.1
+        version: 3.0.1
+      hono:
+        specifier: 5.0.1
+        version: 5.0.1
+      pino:
+        specifier: 10.4.0
+        version: 10.4.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
   packages/acceptance-tests:
     dependencies:
       arktype:
@@ -259,6 +280,9 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
     devDependencies:
+      '@breakdesk/gateway':
+        specifier: workspace:*
+        version: link:../../apps/gateway
       '@breakdesk/oms-data':
         specifier: workspace:*
         version: link:../oms-data
@@ -1061,6 +1085,12 @@ packages:
     resolution: {integrity: sha512-wtF6h+DY6M3YaDBPAmvuuA6jV8Sif9MjtOI5euKFWRgCDl5PeDpPsHR9u2l6St5ceY8AZgoNDww5+HvEsXFsGg==}
     engines: {node: '>=6'}
     hasBin: true
+
+  '@hono/node-server@2.1.11':
+    resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      hono: ^4 || ^5.0.0-0
 
   '@iarna/toml@2.2.5':
     resolution: {integrity: sha512-trnsAYxU3xnS1gPHPyU961coFyLkh4gAD/0zQ5mymY4yOZ+CYvsPqUbOFSw0aDM4y0tV7tiFxL/1XfXPNC6IPg==}
@@ -2791,6 +2821,10 @@ packages:
 
   headers-polyfill@5.0.1:
     resolution: {integrity: sha512-1TJ6Fih/b8h5TIcv+1+Hw0PDQWJTKDKzFZzcKOiW1wJza3XoAQlkCuXLbymPYB8+ZQyw8mHvdw560e8zVFIWyA==}
+
+  hono@5.0.1:
+    resolution: {integrity: sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw==}
+    engines: {node: '>=22.12.0'}
 
   hosted-git-info@10.1.1:
     resolution: {integrity: sha512-DeOnSPAvOndYKfw075gt8yZzQ7S2hNztw34zBTfhIzLhmBTswIBg5/y+pqu/VD5cYWm5goAFTusDmUEmKZ0PEQ==}
@@ -4948,6 +4982,10 @@ snapshots:
       protobufjs: 7.6.6
       yargs: 17.7.2
 
+  '@hono/node-server@2.1.11(hono@5.0.1)':
+    dependencies:
+      hono: 5.0.1
+
   '@iarna/toml@2.2.5': {}
 
   '@inquirer/ansi@2.1.2': {}
@@ -6370,6 +6408,8 @@ snapshots:
     dependencies:
       '@types/set-cookie-parser': 2.4.10
       set-cookie-parser: 3.2.3
+
+  hono@5.0.1: {}
 
   hosted-git-info@10.1.1:
     dependencies:

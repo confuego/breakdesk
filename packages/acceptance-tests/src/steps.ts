@@ -24,6 +24,8 @@ const runtimeType = {
   int: 'number',
   float: 'number',
   shares: 'number',
+  dollars: 'number',
+  text: 'string',
 } satisfies Record<keyof ParameterTypes, 'string' | 'number'>;
 
 function isParameterName(name: string): name is keyof ParameterTypes {

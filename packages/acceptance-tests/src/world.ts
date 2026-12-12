@@ -1,7 +1,26 @@
 // The World is the per-scenario state every step receives. QuickPickle creates a new one for each scenario.
 import { QuickPickleWorld } from 'quickpickle';
 import type { AllocationSummary, OmsData } from '@breakdesk/oms-data';
+import type { BudgetFileUnreadable, BudgetInvalid, Gateway } from '@breakdesk/gateway';
 import type { Seed } from './seed.ts';
+
+/** The gateway in one scenario. */
+type ScenarioGateway = {
+  /** The budget file it starts with, as YAML would read it. Steps change its limits. */
+  readonly budgetFile: { limits: { monthly_usd: unknown; daily_usd: unknown } };
+  /** Text to write as the budget file instead of `budgetFile`, or `null` for no budget file at all. */
+  budgetFileText: string | null | undefined;
+  /** Its environment: only what the scenario sets, never this machine's own variables. */
+  readonly env: Record<string, string>;
+  /** Set when it started. The @gateway hook stops it after the scenario. */
+  running: Gateway | undefined;
+  /** Why it refused to start, if it did. */
+  refusal: BudgetFileUnreadable | BudgetInvalid | undefined;
+  /** Its log lines, as JSON text. */
+  readonly log: string[];
+  /** A folder for this scenario's files (the budget file). The @gateway hook deletes it. */
+  tempDir: string | undefined;
+};
 
 export class BreakdeskWorld extends QuickPickleWorld {
   /** Set by the @postgres hook: the data package, connected to this scenario's own database. */
@@ -14,6 +33,17 @@ export class BreakdeskWorld extends QuickPickleWorld {
   readonly accounts = new Map<string, string>();
   /** What Maya saw when she looked up allocations. `null` means the order wasn't found. */
   summary: AllocationSummary | null | undefined;
+
+  /** Everything about the gateway in this scenario: how it starts, and what happened when it did. */
+  readonly gateway: ScenarioGateway = {
+    budgetFile: { limits: { monthly_usd: 50, daily_usd: 5 } },
+    budgetFileText: undefined,
+    env: {},
+    running: undefined,
+    refusal: undefined,
+    log: [],
+    tempDir: undefined,
+  };
 
   /** Seeds already loaded into this scenario's database, so a seed used by several others runs once. */
   readonly #seeded = new Set<Seed>();
@@ -45,6 +75,14 @@ export class BreakdeskWorld extends QuickPickleWorld {
       this.accounts.set(role, id);
     }
     return id;
+  }
+
+  requireGateway(): Gateway {
+    const { running, refusal } = this.gateway;
+    if (running === undefined) {
+      throw new Error(`The gateway isn't running: ${refusal?.message ?? 'start it with "When the gateway starts"'}`);
+    }
+    return running;
   }
 
   requireSummary(): AllocationSummary {
