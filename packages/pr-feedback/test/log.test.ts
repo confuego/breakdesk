@@ -7,9 +7,13 @@ import { botToken, dir, pr, repo } from './harness.ts';
 
 const workingAs = `pr-feedback: Working on ${repo} as example-bot[bot]\n`;
 
-/** The log file's entries, as pino wrote them. */
-async function logFile(): Promise<{ level: number; msg: string; time: string }[]> {
-  const text = await readFile(join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', 'pr-feedback.log'), 'utf8');
+/** A log file's path: the shared one, or one pull request's, e.g. `example-owner/example-repo/pr-27.log`. */
+const logAt = (...file: string[]) => join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', ...file);
+const sharedLog = () => logAt('pr-feedback.log');
+
+/** A log file's entries, as pino wrote them. */
+async function logFile(path = sharedLog()): Promise<{ level: number; msg: string; time: string }[]> {
+  const text = await readFile(path, 'utf8');
   return text
     .split('\n')
     .filter((line) => line !== '')
@@ -93,16 +97,28 @@ describe('the log file', () => {
       { level: 50, msg: expect.stringMatching(/^No settings file at /) },
     ]);
     for (const { time } of entries) expect(time).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
-    const path = join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', 'pr-feedback.log');
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect((await stat(sharedLog())).mode & 0o777).toBe(0o600);
   });
 
   test("never holds the bot's token, even at debug", async () => {
     vi.stubEnv('PR_FEEDBACK_LOG', 'debug');
     const { stdout, stderr } = await pr('token');
     expect(stdout).toBe(botToken);
-    const file = await readFile(join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', 'pr-feedback.log'), 'utf8');
+    const file = await readFile(sharedLog(), 'utf8');
     expect(file).not.toContain(botToken);
     expect(stderr).not.toContain(botToken);
+  });
+
+  test("a run for one pull request writes to that pull request's own file, and nothing to the shared one", async () => {
+    await pr('--pr', '27', 'git', 'status');
+    await pr('--pr', '28', 'git', 'log');
+    const [owner = '', name = ''] = repo.split('/');
+    const messages = async (file: string) => (await logFile(logAt(owner, name, file))).map(({ msg }) => msg);
+    expect(await messages('pr-27.log')).toEqual([
+      `Working on ${repo} as example-bot[bot]`,
+      'Running git status as example-bot[bot]',
+    ]);
+    expect(await messages('pr-28.log')).toContain('Running git log as example-bot[bot]');
+    await expect(stat(sharedLog())).rejects.toThrow(/ENOENT/);
   });
 });
