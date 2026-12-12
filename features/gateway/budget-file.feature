@@ -13,6 +13,11 @@ Feature: The gateway starts only with a budget that makes sense
     And the daily limit is $5.00
     And it says it's ready for calls
 
+  Scenario: The gateway says when a route doesn't exist
+    When the gateway starts
+    Then asking it for "GET /spend" says there's no such route
+    And asking it for "GET /ready?probe=kubernetes" says it's ready
+
   Scenario: A limit set in the environment replaces the one in the budget file
     Given the budget file sets the monthly limit to $50.00
     And the environment sets BUDGET_MONTHLY_USD to 25

@@ -66,6 +66,20 @@ Then("it says it's ready for calls", async (world) => {
   expect(response.status).toBe(200);
 });
 
+Then("asking it for {string} says there's no such route", async (world, request) => {
+  const [method, path] = request.split(' ');
+  const response = await fetch(`${world.requireGateway().url}${path}`, { method });
+  expect(response.status).toBe(404);
+  expect(await response.json()).toEqual({ error: `No route for ${method} ${path}` });
+});
+
+Then("asking it for {string} says it's ready", async (world, request) => {
+  const [method, path] = request.split(' ');
+  const response = await fetch(`${world.requireGateway().url}${path}`, { method });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ready: true });
+});
+
 Then('it refuses to start, saying: {text}', (world, problem) => {
   expect(world.gateway.running).toBeUndefined();
   expect(world.gateway.refusal?.message).toContain(problem);

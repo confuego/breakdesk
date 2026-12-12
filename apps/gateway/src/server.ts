@@ -1,8 +1,10 @@
-// The gateway's HTTP server. Routes so far:
+// The gateway's HTTP server, built with Hono (ADR 0008). Routes so far:
 // - GET /ready: 200 once the gateway takes calls. Once it's deployed, Kubernetes asks this before sending it calls.
 // - GET /budget: the limits in force, in micros (millionths of a dollar).
+// Anything else gets a 404 with a JSON body.
+import { createAdaptorServer } from '@hono/node-server';
 import { Result } from 'better-result';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { Hono } from 'hono';
 import { once } from 'node:events';
 import { readBudget, type Budget } from './budget.ts';
 import type { BudgetFileUnreadable, BudgetInvalid } from './errors.ts';
@@ -32,7 +34,7 @@ export async function startGateway(
   const { budgetFile, port, env, log } = options;
   return Result.gen(async function* () {
     const budget = yield* Result.await(readBudget(budgetFile, env));
-    const server = createServer((request, response) => route(request, response, budget));
+    const server = createAdaptorServer({ fetch: routes(budget).fetch });
     server.listen(port);
     // Rejects if the port can't be used (e.g. it's taken): broken infrastructure, so it's thrown (ADR 0004).
     await once(server, 'listening');
@@ -54,18 +56,15 @@ export async function startGateway(
   });
 }
 
-function route(request: IncomingMessage, response: ServerResponse, budget: Budget): void {
-  const path = `${request.method} ${request.url}`;
-  if (path === 'GET /ready') return json(response, 200, { ready: true });
-  if (path === 'GET /budget') {
-    return json(response, 200, {
-      monthly_limit_usd_micros: budget.monthlyLimitMicros,
-      daily_limit_usd_micros: budget.dailyLimitMicros,
-    });
-  }
-  json(response, 404, { error: `No route for ${path}` });
-}
-
-function json(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+/** The gateway's routes. Hono matches the method and the path, so a query string doesn't change the route. */
+function routes(budget: Budget) {
+  return new Hono()
+    .get('/ready', (c) => c.json({ ready: true }))
+    .get('/budget', (c) =>
+      c.json({
+        monthly_limit_usd_micros: budget.monthlyLimitMicros,
+        daily_limit_usd_micros: budget.dailyLimitMicros,
+      }),
+    )
+    .notFound((c) => c.json({ error: `No route for ${c.req.method} ${c.req.path}` }, 404));
 }

@@ -12,8 +12,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@hono/node-server": "2.1.11",
     "arktype": "3.0.5",
     "better-result": "3.0.1",
+    "hono": "5.0.1",
     "pino": "10.4.0",
     "yaml": "2.9.1"
   },
