@@ -133,6 +133,22 @@ describe('branches', () => {
     expect(await localBranches()).not.toContain('feat/reviewed');
   });
 
+  test("a branch whose pull request's commit can't be fetched is kept with git's error, and the rest go on", async () => {
+    await finishedBranch('feat/lost');
+    const done = await finishedBranch('feat/done');
+    // GitHub says the pull request's last commit is one this clone doesn't have, and its ref is gone.
+    pullsByBranch['feat/lost'] = [merged(17, 'f'.repeat(40))];
+    pullsByBranch['feat/done'] = [merged(12, done)];
+    const { stdout, exitCode } = await pr('cleanup');
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe(
+      'Deleted branch feat/done (PR #12)\n' +
+        "Kept feat/lost: couldn't check PR #17's commits: git fetch --quiet origin refs/pull/17/head failed: " +
+        "fatal: couldn't find remote ref refs/pull/17/head\n",
+    );
+    expect(await localBranches()).toEqual(['feat/lost', 'main']);
+  });
+
   test('a branch never opened as a pull request is kept', async () => {
     await finishedBranch('spike');
     const { stdout } = await pr('cleanup');

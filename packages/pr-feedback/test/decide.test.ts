@@ -24,7 +24,7 @@ const open = (number: number, head = tip): BranchPull => ({ number, state: 'open
 function goneBranch(changes: Partial<GoneBranch>, checkedOut: BranchName[] = []): Facts {
   return {
     checkedOut,
-    goneBranches: [{ name: branch, tip, pullRequests: [merged(12)], worktree: undefined, ...changes }],
+    goneBranches: [{ name: branch, tip, pullRequests: [merged(12)], unchecked: [], worktree: undefined, ...changes }],
     detachedWorktrees: [],
   };
 }
@@ -48,6 +48,19 @@ describe('a branch gone from GitHub', () => {
     [
       'behind its pull request (more was pushed to it from elsewhere): deleted',
       goneBranch({ pullRequests: [merged(12, { head: older, hasTip: true })] }),
+      [{ kind: 'deleteBranch', branch, pullRequest: 12 }],
+    ],
+    [
+      "whose pull request's commits git couldn't read: kept, with git's error",
+      goneBranch({
+        pullRequests: [],
+        unchecked: [{ pullRequest: { number: 12, state: 'closed' }, error: 'git failed' }],
+      }),
+      [{ kind: 'keep', name: branch, reason: { why: 'check_failed', pullRequest: 12, error: 'git failed' } }],
+    ],
+    [
+      'finished in one pull request, even if another could not be checked: deleted',
+      goneBranch({ unchecked: [{ pullRequest: { number: 11, state: 'closed' }, error: 'git failed' }] }),
       [{ kind: 'deleteBranch', branch, pullRequest: 12 }],
     ],
     [
