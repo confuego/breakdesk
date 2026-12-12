@@ -18,6 +18,9 @@ What a framework must do here:
 - **Streaming:** pass a streamed answer (server-sent events, the format Anthropic's API streams in) through
   without holding it in memory.
 - **Checking requests at the boundary** (AGENTS.md): with ArkType in TypeScript, so one library does that job.
+- **GraphQL for the UI:** the Next.js UI (`apps/ui`) will query BreakDesk's API (`apps/api`) with GraphQL, so the
+  framework must be able to serve it. Which GraphQL server, and how the schema is written, is its own ADR when the
+  API starts.
 - **Tests in the test process:** the scenarios start the service in Vitest's process (as `startGateway` does), so
   its code counts toward coverage.
 - **The library-or-custom checks:** maintained, widely used, few dependencies, a permissive licence, its own types.
@@ -42,12 +45,15 @@ Figures from npm and the OpenSSF Scorecard, 2026-12-12.
 - **Hono:** small, and built on the web's standard `Request` and `Response`, the same objects `fetch` uses. Passing
   Claude's streamed answer through is returning the upstream `Response`'s body. Its validator package
   (`@hono/standard-validator`) takes any library that implements Standard Schema, a shared interface for
-  validation libraries, which ArkType does. Hono 5 came out on 2026-12-08, so
+  validation libraries, which ArkType does. GraphQL: GraphQL Yoga (3.6 million downloads a week) also runs on
+  `Request` and `Response`, so it mounts as one route:
+  `app.on(['GET', 'POST'], '/graphql', (c) => yoga.fetch(c.req.raw))`. Hono 5 came out on 2026-12-08, so
   it's new; Hono 4 still gets releases.
 - **Fastify:** fast, mature and well run, with a large plugin set. Its request checking is built around JSON
-  Schema, so ArkType would sit beside it rather than in it. More to learn than the job needs.
+  Schema, so ArkType would sit beside it rather than in it. More to learn than the job needs. GraphQL: Mercurius,
+  its own plugin.
 - **Express:** the most used and the most familiar, but the most dependencies, and nothing built in for checking
-  requests or for types. Much of what we'd need comes from plugins.
+  requests or for types. Much of what we'd need comes from plugins. GraphQL: Apollo Server's Express integration.
 
 ## Options: Python
 
