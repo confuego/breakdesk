@@ -12,6 +12,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Writable } from 'node:stream';
+import { styleText } from 'node:util';
 import { pino, type Logger } from 'pino';
 
 export type { Logger } from 'pino';
@@ -46,7 +47,11 @@ export function createLogger(stderr: Writable | undefined, env: NodeJS.ProcessEn
       { level: 'info', stream: pino.destination({ dest: path, sync: true, mode: 0o600 }) },
     ]),
   );
-  if (wanted instanceof type.errors) log.warn(`PR_FEEDBACK_LOG must be debug, info, warn or error: ${wanted.summary}`);
+  if (wanted instanceof type.errors) {
+    log.warn(
+      `PR_FEEDBACK_LOG is "${env['PR_FEEDBACK_LOG'] ?? ''}", so using info: it can be debug, info, warn or error`,
+    );
+  }
   return log;
 }
 
@@ -57,8 +62,10 @@ const errorLevel = 50;
 
 /**
  * Turns pino's JSON lines into one readable line each, e.g. `pr-feedback: Fetching from origin`. Warnings say so;
- * errors read as they always have (`pr-feedback: <what failed>`). At debug, the line's other fields follow it. pino-pretty does this too, but brings 13 dependencies
- * for what's a few lines here.
+ * errors read as they always have (`pr-feedback: <what failed>`). At debug, the line's other fields follow it.
+ * On a terminal, steps are grey, warnings yellow and errors red, so the command's own output stands out; the text
+ * stays plain when stderr isn't a terminal or NO_COLOR is set (styleText checks). pino-pretty does all this too,
+ * but brings 13 dependencies for what's a few lines here.
  */
 function forPeople(stderr: Writable, withFields: boolean): { write: (line: string) => void } {
   return {
@@ -69,7 +76,8 @@ function forPeople(stderr: Writable, withFields: boolean): { write: (line: strin
       const { level, msg, time: _time, ...fields } = entry;
       const marker = level >= warnLevel && level < errorLevel ? 'warning: ' : '';
       const extra = withFields && Object.keys(fields).length > 0 ? ` ${JSON.stringify(fields)}` : '';
-      stderr.write(`pr-feedback: ${marker}${msg}${extra}\n`);
+      const colour = level >= errorLevel ? 'red' : level >= warnLevel ? 'yellow' : 'gray';
+      stderr.write(`${styleText(colour, `pr-feedback: ${marker}${msg}${extra}`, { stream: stderr })}\n`);
     },
   };
 }

@@ -22,6 +22,30 @@ describe('on stderr', () => {
     expect(stderr).toBe(`${workingAs}pr-feedback: Running git status as example-bot[bot]\n`);
   });
 
+  test('on a terminal, steps are grey and warnings yellow, so results stand out', async () => {
+    vi.stubEnv('FAKE_TERMINAL', '1');
+    vi.stubEnv('PR_FEEDBACK_LOG', 'loud');
+    const { stderr } = await pr('git', 'status');
+    const [warning, ...steps] = stderr.split('\n');
+    expect(warning).toBe(
+      '\u001b[33mpr-feedback: warning: PR_FEEDBACK_LOG is "loud", so using info: it can be debug, info, warn or ' +
+        'error\u001b[39m',
+    );
+    expect(steps).toEqual([
+      `\u001b[90m${workingAs.trim()}\u001b[39m`,
+      '\u001b[90mpr-feedback: Running git status as example-bot[bot]\u001b[39m',
+      '',
+    ]);
+  });
+
+  test('errors are red on a terminal', async () => {
+    vi.stubEnv('FAKE_TERMINAL', '1');
+    vi.stubEnv('PR_FEEDBACK_CONFIG', join(dir, 'missing.json'));
+    const { stderr } = await pr('token');
+    const red = '\u001b[31mpr-feedback: No settings file at ';
+    expect(stderr.slice(0, red.length)).toBe(red);
+  });
+
   test('PR_FEEDBACK_LOG=warn hides the steps', async () => {
     vi.stubEnv('PR_FEEDBACK_LOG', 'warn');
     const { stderr, exitCode } = await pr('git', 'status');
@@ -46,7 +70,9 @@ describe('on stderr', () => {
   test('an unknown PR_FEEDBACK_LOG is reported, and the steps still show', async () => {
     vi.stubEnv('PR_FEEDBACK_LOG', 'loud');
     const { stderr } = await pr('git', 'status');
-    expect(stderr).toMatch(/^pr-feedback: warning: PR_FEEDBACK_LOG must be debug, info, warn or error/);
+    expect(stderr).toMatch(
+      /^pr-feedback: warning: PR_FEEDBACK_LOG is "loud", so using info: it can be debug, info, warn or error\n/,
+    );
     expect(stderr).toContain(workingAs);
   });
 });
