@@ -7,7 +7,7 @@
 //   node .github/scripts/release.mjs                        # bump versions, write CHANGELOG.md files, commit and tag
 //   node .github/scripts/release.mjs --no-tag --notes out.md # the same without tags, and the changelogs in out.md
 import { writeFile } from 'node:fs/promises';
-import { parseArgs } from 'node:util';
+import { Command } from 'commander';
 import { releaseChangelog, releaseVersion } from 'nx/release';
 import { simpleGit } from 'simple-git';
 
@@ -51,18 +51,22 @@ export async function release({ dryRun, commit = !dryRun, tag = commit }) {
 }
 
 if (import.meta.main) {
-  const { values } = parseArgs({
-    options: { 'dry-run': { type: 'boolean' }, 'no-tag': { type: 'boolean' }, notes: { type: 'string' } },
-  });
-  const dryRun = values['dry-run'] === true;
-  const released = await release({ dryRun, tag: !dryRun && values['no-tag'] !== true });
+  const options = new Command('release.mjs')
+    .description('Version and changelog every changed package, then commit and tag the release.')
+    .option('--dry-run', 'say what would be released, but change no files and make no commit or tag')
+    .option('--no-tag', 'make the release commit without tagging it (the release PR is tagged when merged)')
+    .option('--notes <file>', "write each released package's changelog to this file, for the release PR")
+    .parse()
+    .opts();
+  const dryRun = options.dryRun === true;
+  const released = await release({ dryRun, tag: !dryRun && options.tag !== false });
   const names = Object.entries(released).map(([name, c]) => `${name}@${c.releaseVersion.rawVersion}`);
   console.log(names.length ? `Released: ${names.join(', ')}` : 'Nothing to release.');
-  if (values.notes !== undefined) {
+  if (typeof options.notes === 'string') {
     // Each package under its own heading, with its changelog's headings one level down.
     const sections = Object.entries(released).map(
       ([name, changelog]) => `## ${name}\n\n${changelog.contents.trim().replace(/^(#+)/gm, '#$1')}`,
     );
-    await writeFile(values.notes, `${sections.join('\n\n')}\n`);
+    await writeFile(options.notes, `${sections.join('\n\n')}\n`);
   }
 }
