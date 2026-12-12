@@ -69,14 +69,17 @@ export async function watch(
   const { log, repo } = session;
   log.info(`Watching ${repo} for new feedback on ${session.author.name}'s pull requests, every ${intervalSeconds}s`);
   const watchFile = await readWatchFile(path, session);
-  for (;;) {
-    const found = await check(session, watchFile);
-    const saved = await saveWatchFile(path, watchFile);
-    if (found.isErr()) return found;
-    if (saved.isErr()) return saved;
-    if (found.value !== undefined) return Result.ok(found.value);
-    await sleep(intervalSeconds * 1000);
-  }
+  return Result.gen(async function* () {
+    for (;;) {
+      const found = await check(session, watchFile);
+      // Save what this check saw before stopping on its error, so a failed check doesn't lose earlier ones.
+      const saved = await saveWatchFile(path, watchFile);
+      const newFeedback = yield* found;
+      yield* saved;
+      if (newFeedback !== undefined) return Result.ok(newFeedback);
+      await sleep(intervalSeconds * 1000);
+    }
+  });
 }
 
 /** One check of every open pull request the bot opened; updates `watchFile` with what it saw and reports. */
