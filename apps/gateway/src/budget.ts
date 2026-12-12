@@ -16,13 +16,14 @@ export type Budget = Readonly<{ monthlyLimitMicros: number; dailyLimitMicros: nu
 const microsPerDollar = 1_000_000;
 
 /**
- * The budget file's shape. Unknown keys are refused, so a misspelt setting (e.g. `weekly_usd`) isn't silently
- * ignored. The limits' values are checked one by one below, to say exactly what's wrong.
+ * The budget file's shape. The limits' values are checked one by one below, to say exactly what's wrong.
+ *
+ * A key the shape doesn't list is refused, at every level, so a misspelt setting isn't silently ignored. For
+ * example, `limits: { monthly_usd: 50, weekly_usd: 1 }` is refused with "limits.weekly_usd must be removed".
  */
 const BudgetFile = type({
-  '+': 'reject',
-  'limits?': { '+': 'reject', 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' },
-});
+  'limits?': { 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' },
+}).onDeepUndeclaredKey('reject');
 
 /** Text that's a number, such as "25" or "5.00"; not "fifty" or "$5". */
 const NumericText = type('string.numeric.parse');
