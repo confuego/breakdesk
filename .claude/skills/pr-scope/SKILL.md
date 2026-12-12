@@ -65,8 +65,25 @@ schema (ADR 0002).
   tool that calls it, a tool not yet given to the agent). If a half-built feature would be reachable, put it behind
   a setting that's off by default, note it in the PR, and remove the setting within a month of finishing.
 
-## 5. Report the plan before splitting
+## 5. Say how it could be misused
+
+`/security-review` reads a finished diff, so it finds mistakes only after the code is written. A plan can be
+checked earlier. If a planned PR handles money (budgets, spending), tokens or keys, secrets, or a route or tool
+that something outside the service can call, list the ways it could be misused under **How it could be misused**
+in the plan. One line each: who, what they try, and what stops them. For example, for the gateway's route to
+Claude:
+
+- someone in the cluster with no token calls the gateway: it refuses before calling Claude;
+- an agent's token leaks: the gateway passes on only a few named headers, so the token never reaches Anthropic,
+  and the agents file keeps only a hash of it;
+- a call tries to reach a host other than Anthropic: the gateway builds the address itself and takes only the
+  query string from the call.
+
+If nothing stops one of them, the plan changes before any code is written. Each answer then needs a scenario that
+shows it, so a later change can't quietly undo it.
+
+## 6. Report the plan before splitting
 
 Show the user the PRs in merge order, one line each: title (type chosen with the `commit-message` skill), what it
-does, rough size, and what it depends on. Then make one branch per PR. If a branch picks up an unrelated change
+does, rough size, and what it depends on. Add the misuse list from step 5 under each PR it applies to. Then make one branch per PR. If a branch picks up an unrelated change
 while in review, move it to its own branch instead of growing the PR.
