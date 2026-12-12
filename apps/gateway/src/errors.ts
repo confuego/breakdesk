@@ -14,3 +14,22 @@ export class BudgetFileUnreadable extends TaggedError('BudgetFileUnreadable')<{
  * can't let calls through unchecked.
  */
 export class BudgetInvalid extends TaggedError('BudgetInvalid')<{ path: string; problem: string; message: string }> {}
+
+/** The agents file couldn't be read, for example because it doesn't exist. The gateway doesn't start. */
+export class AgentsFileUnreadable extends TaggedError('AgentsFileUnreadable')<{
+  path: string;
+  cause: unknown;
+  message: string;
+}> {}
+
+/**
+ * The agents file isn't valid YAML or isn't in the expected shape, or two agents share a token. `problem` says
+ * which. The gateway doesn't start, so no agent is let in by mistake.
+ */
+export class AgentsInvalid extends TaggedError('AgentsInvalid')<{ path: string; problem: string; message: string }> {}
+
+/**
+ * A setting the gateway can't run without is missing or makes no sense, such as ANTHROPIC_API_KEY. `problem` says
+ * which. The gateway doesn't start.
+ */
+export class SettingInvalid extends TaggedError('SettingInvalid')<{ problem: string; message: string }> {}

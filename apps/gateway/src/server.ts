@@ -1,13 +1,22 @@
 // The gateway's HTTP server, built with Hono (ADR 0008). Routes so far:
 // - GET /ready: 200 once the gateway takes calls. Once it's deployed, Kubernetes asks this before sending it calls.
 // - GET /budget: the limits in force, in micros (millionths of a dollar).
+// - POST /v1/messages: an agent's call to Claude, passed on to Anthropic (claude.ts).
 // Anything else gets a 404 with a JSON body.
 import { createAdaptorServer } from '@hono/node-server';
 import { Result } from 'better-result';
 import { Hono } from 'hono';
 import { once } from 'node:events';
+import { readAgents } from './agents.ts';
 import { readBudget, type Budget } from './budget.ts';
-import type { BudgetFileUnreadable, BudgetInvalid } from './errors.ts';
+import { claudeRoutes, type Anthropic } from './claude.ts';
+import {
+  SettingInvalid,
+  type AgentsFileUnreadable,
+  type AgentsInvalid,
+  type BudgetFileUnreadable,
+  type BudgetInvalid,
+} from './errors.ts';
 import type { Logger } from './log.ts';
 
 export type Gateway = Readonly<{
@@ -20,21 +29,32 @@ export type Gateway = Readonly<{
 
 export type StartOptions = {
   budgetFile: string;
+  /** The agents allowed to call Claude, with a hash of each one's token (agents.ts). */
+  agentsFile: string;
   /** 0 picks a free port. */
   port: number;
-  /** Where BUDGET_MONTHLY_USD and BUDGET_DAILY_USD are read from. */
+  /**
+   * Where these are read from:
+   * - ANTHROPIC_API_KEY: the key the gateway calls Anthropic with. Required.
+   * - ANTHROPIC_API_URL: where Anthropic's API is (https://api.anthropic.com by default).
+   * - BUDGET_MONTHLY_USD and BUDGET_DAILY_USD: limits that replace the budget file's.
+   */
   env: NodeJS.ProcessEnv;
   log: Logger;
 };
 
-/** Starts the gateway, unless its budget is missing or makes no sense. */
-export async function startGateway(
-  options: StartOptions,
-): Promise<Result<Gateway, BudgetFileUnreadable | BudgetInvalid>> {
-  const { budgetFile, port, env, log } = options;
+/** Why the gateway can refuse to start. */
+export type StartRefusal = BudgetFileUnreadable | BudgetInvalid | AgentsFileUnreadable | AgentsInvalid | SettingInvalid;
+
+/** Starts the gateway, unless its budget, its agents or its Anthropic settings are missing or make no sense. */
+export async function startGateway(options: StartOptions): Promise<Result<Gateway, StartRefusal>> {
+  const { budgetFile, agentsFile, port, env, log } = options;
   return Result.gen(async function* () {
     const budget = yield* Result.await(readBudget(budgetFile, env));
-    const server = createAdaptorServer({ fetch: routes(budget).fetch });
+    const agents = yield* Result.await(readAgents(agentsFile));
+    const anthropic = yield* anthropicSettings(env);
+    const app = routes(budget).route('/', claudeRoutes(agents, anthropic, log));
+    const server = createAdaptorServer({ fetch: app.fetch });
     server.listen(port);
     // Rejects if the port can't be used (e.g. it's taken): broken infrastructure, so it's thrown (ADR 0004).
     await once(server, 'listening');
@@ -54,6 +74,23 @@ export async function startGateway(
       close: () => server[Symbol.asyncDispose](),
     });
   });
+}
+
+/**
+ * Where Anthropic is and the key to call it with, from ANTHROPIC_API_URL and ANTHROPIC_API_KEY, or why they can't be
+ * used: the key is missing or empty, or the URL isn't a URL.
+ */
+function anthropicSettings(env: NodeJS.ProcessEnv): Result<Anthropic, SettingInvalid> {
+  const apiKey = env['ANTHROPIC_API_KEY'];
+  if (apiKey === undefined || apiKey === '') return settingInvalid('ANTHROPIC_API_KEY must be set');
+  const url = URL.parse(env['ANTHROPIC_API_URL'] ?? 'https://api.anthropic.com');
+  if (url === null)
+    return settingInvalid(`ANTHROPIC_API_URL must be a URL, not ${JSON.stringify(env['ANTHROPIC_API_URL'])}`);
+  return Result.ok({ url, apiKey });
+}
+
+function settingInvalid(problem: string): Result<never, SettingInvalid> {
+  return Result.err(new SettingInvalid({ problem, message: `The gateway can't call Claude: ${problem}` }));
 }
 
 /** The gateway's routes. Hono matches the method and the path, so a query string doesn't change the route. */

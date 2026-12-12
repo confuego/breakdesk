@@ -1,14 +1,21 @@
-// Steps about the gateway every Claude call goes through: its budget, and starting it.
+// Steps about the gateway every Claude call goes through: its budget, its agents, starting it, and calling Claude
+// through it as an agent does, with Anthropic's SDK.
+import Anthropic, { APIError } from '@anthropic-ai/sdk';
 import { type } from 'arktype';
+import { createHash } from 'node:crypto';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { parse, stringify } from 'yaml';
-import { createLogger, startGateway } from '@breakdesk/gateway';
+import { createLogger, startGateway as gatewayStarted } from '@breakdesk/gateway';
+import { startFakeClaude } from '../fake-claude.ts';
 import { Given, Then, When } from '../steps.ts';
+import type { BreakdeskWorld } from '../world.ts';
 
 const BudgetAnswer = type({ monthly_limit_usd_micros: 'number', daily_limit_usd_micros: 'number' });
+/** The parts of Claude's answer the steps check. */
+const Message = type({ content: type({ type: "'text'", text: 'string' }).array() });
 
 Given('the budget file sets the monthly limit to {dollars}', (world, monthly) => {
   world.gateway.budgetFile.limits.monthly_usd = monthly / 1_000_000;
@@ -32,7 +39,32 @@ Given('the environment sets {word} to {word}', (world, name, value) => {
   world.gateway.env[name] = value;
 });
 
-When('the gateway starts', async (world) => {
+Given("the environment doesn't set {word}", (world, name) => {
+  delete world.gateway.env[name];
+});
+
+Given('there is no agents file', (world) => {
+  world.gateway.agentsFileText = null;
+});
+
+Given('the agents file is {string}', (world, text) => {
+  world.gateway.agentsFileText = text;
+});
+
+Given('the gateway is running', startGateway);
+
+Given("Claude can't be reached", async (world) => {
+  await world.requireClaude().close();
+});
+
+When('the gateway starts', startGateway);
+
+/**
+ * Starts the gateway with the scenario's budget file, agents file and environment. Unless the scenario set
+ * ANTHROPIC_API_URL, it also starts a fake Claude for the gateway to call. The gateway keeps why it refused to start,
+ * if it did, in `world.gateway.refusal`.
+ */
+async function startGateway(world: BreakdeskWorld) {
   const gateway = world.gateway;
   // One gateway per scenario: the @gateway hook closes only `running`, so a second one would be left running.
   if (gateway.running !== undefined) throw new Error('The gateway is already running in this scenario');
@@ -41,13 +73,22 @@ When('the gateway starts', async (world) => {
   if (gateway.budgetFileText !== null) {
     await writeFile(budgetFile, gateway.budgetFileText ?? stringify(gateway.budgetFile));
   }
+  const agentsFile = join(gateway.tempDir, 'agents.yaml');
+  if (gateway.agentsFileText !== null) {
+    const hash = createHash('sha256').update(gateway.agentToken).digest('hex');
+    await writeFile(agentsFile, gateway.agentsFileText ?? stringify({ agents: { 'an-agent': hash } }));
+  }
+  if (gateway.env['ANTHROPIC_API_URL'] === undefined) {
+    gateway.claude = await startFakeClaude();
+    gateway.env['ANTHROPIC_API_URL'] = gateway.claude.url;
+  }
   const log = createLogger({}, { write: (line) => gateway.log.push(line) });
   // Port 0 asks the operating system for any free port, so scenarios running at the same time never clash. The
   // gateway's `url` says which port it got.
-  const started = await startGateway({ budgetFile, port: 0, env: gateway.env, log });
+  const started = await gatewayStarted({ budgetFile, agentsFile, port: 0, env: gateway.env, log });
   if (started.isOk()) gateway.running = started.value;
   else gateway.refusal = started.error;
-});
+}
 
 Then('the monthly limit is {dollars}', async (world, monthly) => {
   const response = await fetch(`${world.requireGateway().url}/budget`);
@@ -83,4 +124,139 @@ Then("asking it for {string} says it's ready", async (world, request) => {
 Then('it refuses to start, saying: {text}', (world, problem) => {
   expect(world.gateway.running).toBeUndefined();
   expect(world.gateway.refusal?.message).toContain(problem);
+});
+
+/** Anthropic's SDK as an agent sets it up: the gateway as its base URL, and its own token as the API key. */
+function agentClient(world: BreakdeskWorld, headers: Record<string, string>) {
+  return new Anthropic({
+    baseURL: world.requireGateway().url,
+    apiKey: world.gateway.agentToken,
+    defaultHeaders: headers,
+    // The SDK retries some errors by default; a scenario checks what one call does.
+    maxRetries: 0,
+  });
+}
+
+const QUESTION = {
+  model: 'claude-haiku-5-5',
+  max_tokens: 200,
+  messages: [{ role: 'user' as const, content: 'Why did 600 shares of the order never reach client accounts?' }],
+};
+
+/** Runs an agent's call, keeping Claude's answer or the error the agent's SDK reported. */
+async function agentCalls(world: BreakdeskWorld, call: () => Promise<Anthropic.Message>) {
+  world.gateway.agentGot = await call().catch((err: unknown) => (err instanceof Error ? err : new Error(String(err))));
+}
+
+When('an agent asks Claude a question for a case', (world) =>
+  agentCalls(world, () => agentClient(world, { 'breakdesk-case': 'CASE-1' }).messages.create(QUESTION)),
+);
+
+When('an agent asks Claude a question for a case, with the answer streamed', (world) =>
+  agentCalls(world, () => agentClient(world, { 'breakdesk-case': 'CASE-1' }).messages.stream(QUESTION).finalMessage()),
+);
+
+When("an agent asks Claude a question without saying which case it's for", (world) =>
+  agentCalls(world, () => agentClient(world, {}).messages.create(QUESTION)),
+);
+
+When('an agent asks Claude a question with the case {string}', (world, caseId) =>
+  agentCalls(world, () => agentClient(world, { 'breakdesk-case': caseId }).messages.create(QUESTION)),
+);
+
+When('an agent asks Claude a question and Claude answers with an error', (world) => {
+  world.requireClaude().answer = { kind: 'error', status: 529, type: 'overloaded_error', message: 'Overloaded' };
+  return agentCalls(world, () => agentClient(world, { 'breakdesk-case': 'CASE-1' }).messages.create(QUESTION));
+});
+
+When("someone asks Claude a question with a token the gateway doesn't know", (world) =>
+  agentCalls(world, () =>
+    new Anthropic({
+      baseURL: world.requireGateway().url,
+      apiKey: 'a-made-up-token',
+      defaultHeaders: { 'breakdesk-case': 'CASE-1' },
+      maxRetries: 0,
+    }).messages.create(QUESTION),
+  ),
+);
+
+// The SDK won't send a call without a key, so this one is sent as a plain HTTP request, as anyone could.
+When('someone asks Claude a question without a token', async (world) => {
+  const response = await fetch(`${world.requireGateway().url}/v1/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'breakdesk-case': 'CASE-1' },
+    body: JSON.stringify(QUESTION),
+  });
+  world.gateway.agentGot = APIError.generate(response.status, await response.json(), undefined, response.headers);
+});
+
+// Older versions of Anthropic's SDK send the key as x-api-key. The current one can't be made to, so this call is a
+// plain HTTP request, as those versions send it.
+When('an agent asks Claude a question for a case, sending its token as x-api-key', async (world) => {
+  const response = await fetch(`${world.requireGateway().url}/v1/messages`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'anthropic-version': '2023-06-01',
+      'x-api-key': world.gateway.agentToken,
+      'breakdesk-case': 'CASE-1',
+    },
+    body: JSON.stringify(QUESTION),
+  });
+  world.gateway.agentGot = Message.assert(await response.json());
+});
+
+Then("the agent gets Claude's answer", (world) => {
+  const got = world.gateway.agentGot;
+  if (got === undefined || got instanceof Error) throw new Error(`The agent got no answer: ${String(got)}`);
+  expect(got.content).toEqual([{ type: 'text', text: world.requireClaude().text }]);
+});
+
+Then("Claude got the call with the gateway's own API key, not the agent's token", (world) => {
+  const [call] = world.requireClaude().calls;
+  // Anthropic's SDK sends the key as a bearer token, so the gateway sends its own key the same way.
+  expect(call?.headers['authorization']).toBe(`Bearer ${world.gateway.env['ANTHROPIC_API_KEY']}`);
+  expect(Object.values(call?.headers ?? {})).not.toContain(world.gateway.agentToken);
+});
+
+Then("Claude got the call with the gateway's own API key in x-api-key", (world) => {
+  const [call] = world.requireClaude().calls;
+  expect(call?.headers['x-api-key']).toBe(world.gateway.env['ANTHROPIC_API_KEY']);
+  expect(call?.headers).not.toHaveProperty('authorization');
+});
+
+Then("Claude wasn't told which case the call was for", (world) => {
+  const [call] = world.requireClaude().calls;
+  expect(call?.headers).not.toHaveProperty('breakdesk-case');
+});
+
+Then('the agent is refused with status {int}: {text}', (world, status, message) => {
+  const got = world.gateway.agentGot;
+  if (!(got instanceof APIError)) throw new Error(`The agent wasn't refused: ${JSON.stringify(got)}`);
+  expect(got.status).toBe(status);
+  expect(got.message).toContain(message);
+});
+
+Then("the agent gets Claude's error: status {int}, {word}", (world, status, errorType) => {
+  const got = world.gateway.agentGot;
+  if (!(got instanceof APIError)) throw new Error(`The agent got no error: ${JSON.stringify(got)}`);
+  expect(got.status).toBe(status);
+  expect(got.type).toBe(errorType);
+});
+
+Then('Claude was not called', (world) => {
+  expect(world.requireClaude().calls).toHaveLength(0);
+});
+
+Then('the gateway logs the call with the agent, the case and the status {int}', (world, status) => {
+  const lines = world.gateway.log.map((line): unknown => JSON.parse(line));
+  expect(lines).toContainEqual(
+    expect.objectContaining({
+      msg: 'Passed a call to Claude',
+      'breakdesk.agent.name': 'an-agent',
+      'breakdesk.case.id': 'CASE-1',
+      'http.response.status_code': status,
+    }),
+  );
+  expect(world.gateway.log.join('\n')).not.toContain(world.gateway.agentToken);
 });
