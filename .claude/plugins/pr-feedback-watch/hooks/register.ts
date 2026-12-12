@@ -1,0 +1,145 @@
+// The pr-feedback-watch plugin: `/pr-watch` runs `pnpm -s pr-feedback watch` for this session, the same command the
+// pr-feedback-watch skill runs (.claude/skills/pr-feedback-watch/SKILL.md). The plugin does what that skill asks
+// Claude to do, so Claude doesn't have to:
+// - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
+// - it shows the watcher's latest step line in Claude Code's status line, which costs no tokens;
+// - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
+//   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
+// - when the watcher fails, it starts it once more after a minute; a second failure in a row stops watching.
+//
+// `/pr-watch stop` stops it, and so does the session ending.
+import type { EngineInterface, Register } from 'claude-code';
+
+/** Where `/pr-feedback` sends its plan: the Plannotator Inbox, this chat, or a comment on the pull request. */
+const PLACES = ['inbox', 'chat', 'pr'];
+
+/** One run of the watcher, until it's stopped. */
+type Watching = { where: string; stopped: boolean; stopChild: () => void };
+
+export const register: Register = (on) => {
+  // Starts again empty when the plugin reloads; a reload also ends the watcher it started.
+  let watching: Watching | undefined;
+
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: 'pr-watch',
+      description:
+        "Watch the bot's pull requests for review feedback and plan it with /pr-feedback: /pr-watch [inbox|chat|pr], or /pr-watch stop",
+    });
+    return next(e);
+  });
+
+  on('command.run', { command: 'pr-watch' }, ($, e) => {
+    const arg = e.args.trim();
+    if (arg === 'stop') {
+      if (watching === undefined) return { text: "The watcher isn't running." };
+      watching.stopped = true;
+      watching.stopChild();
+      watching = undefined;
+      $.ui.status(undefined);
+      return { text: 'Stopped watching for review feedback.' };
+    }
+    const where = arg === '' ? 'inbox' : arg;
+    if (!PLACES.includes(where)) return { text: 'Use /pr-watch [inbox|chat|pr], or /pr-watch stop.' };
+    if (watching !== undefined) {
+      return { text: `Already watching; plans go to ${watching.where}. /pr-watch stop stops it.` };
+    }
+    const run: Watching = { where, stopped: false, stopChild: () => undefined };
+    watching = run;
+    void watch($, run).finally(() => {
+      if (watching === run) watching = undefined;
+    });
+    return {
+      text:
+        `Watching the bot's open pull requests for review feedback, every 2 minutes. Plans go to ${where}. ` +
+        'It stops when this session ends, or with /pr-watch stop.',
+    };
+  });
+};
+
+/** Runs the watcher again and again until it's stopped or fails twice in a row. */
+async function watch($: EngineInterface, run: Watching): Promise<void> {
+  let failures = 0;
+  while (!run.stopped) {
+    await cleanup($);
+    if (run.stopped) break;
+    const ended = await watchOnce($, run);
+    if (run.stopped) break;
+    if (ended.kind === 'found') {
+      failures = 0;
+      await $.prompt.submit({
+        text:
+          // Only the number goes in the prompt: a title is text from GitHub, and the session reads it as untrusted data.
+          `The pr-feedback watcher found new review feedback on #${ended.number}. ` +
+          `Run /pr-feedback ${ended.number} ${run.where}. The plugin has already started the watcher again.`,
+      });
+      continue;
+    }
+    failures += 1;
+    if (failures >= 2) {
+      $.ui.status(undefined);
+      $.ui.toast(`pr-feedback watch failed twice, so it stopped: ${ended.reason}. See pr-feedback.log.`);
+      return;
+    }
+    // A failure that may pass on its own, such as no network: one more try, a minute later.
+    $.ui.status(`pr-feedback watch failed (${ended.reason}); trying again in a minute`);
+    await $.clock.sleep(60_000);
+  }
+  $.ui.status(undefined);
+}
+
+/** How one run of the watcher ended. */
+type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: string };
+
+/** Runs `pr-feedback watch` until it ends, showing each step line it writes in the status line. */
+async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
+  const child = $.process.spawn({ argv: ['pnpm', '-s', 'pr-feedback', 'watch'] });
+  // Ending the stream ends the child at once, without waiting for its next line. The value passed is only what
+  // the stream reports as its result; nothing reads it.
+  run.stopChild = () => void child.return({ code: null, signal: null });
+  let stdout = '';
+  let lastLine = '';
+  for await (const { stream, text } of child) {
+    if (stream === 'stdout') {
+      stdout += text;
+      continue;
+    }
+    const lines = text.split('\n').filter((line) => line.trim() !== '');
+    lastLine = lines.at(-1) ?? lastLine;
+    if (lastLine !== '') $.ui.status(lastLine);
+  }
+  if (run.stopped) return { kind: 'failed', reason: 'stopped' };
+  const { code, signal } = await child.result;
+  if (code !== 0) return { kind: 'failed', reason: lastLine || `it ended with ${signal ?? `code ${code}`}` };
+  return found(stdout) ?? { kind: 'failed', reason: `it printed something unexpected: ${stdout.slice(0, 200)}` };
+}
+
+/**
+ * The pull request the watcher reported, from the JSON it prints, e.g.
+ * `{ "pullRequest": { "number": 45, "title": "…", "url": "…" }, "comments": [1] }`; undefined if it's not that shape.
+ */
+function found(stdout: string): Ended | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    // Not JSON: the caller reports what it printed instead, so nothing is lost.
+    return undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null || !('pullRequest' in parsed)) return undefined;
+  const pr = parsed.pullRequest;
+  if (typeof pr !== 'object' || pr === null || !('number' in pr) || typeof pr.number !== 'number') return undefined;
+  return { kind: 'found', number: pr.number };
+}
+
+/** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
+async function cleanup($: EngineInterface): Promise<void> {
+  const { exitCode, stdout } = await $.process.run(['pnpm', '-s', 'pr-feedback', 'cleanup'], { timeoutMs: 120_000 });
+  if (exitCode !== 0) {
+    // Cleanup only tidies up: watching goes on without it, and the toast says it failed.
+    $.ui.toast('pr-feedback cleanup failed; see pr-feedback.log. Watching anyway.');
+    return;
+  }
+  const deleted = stdout.split('\n').filter((line) => line.startsWith('Deleted'));
+  if (deleted.length > 0) $.ui.toast(deleted.join('\n'));
+}

@@ -1,0 +1,59 @@
+// Run with `claude plugin test .claude/plugins/pr-feedback-watch`. The hooks below stand for Claude Code and for
+// the commands the plugin runs: `pr-feedback cleanup` and `pr-feedback watch` are faked, never run.
+import { expect, test } from 'claude-code/testing';
+
+const FOUND = JSON.stringify({
+  pullRequest: { number: 45, title: 'feat(gateway): pass calls to claude', url: 'https://github.com/o/r/pull/45' },
+  comments: [1],
+});
+
+test('when the watcher finds feedback, the session is asked to run /pr-feedback', async ($, on) => {
+  const statuses: (string | undefined)[] = [];
+  const toasts: string[] = [];
+  const prompts: string[] = [];
+  let watches = 0;
+  // Set when the watcher starts a second time, which the test then holds until it stops it.
+  let releaseSecond: () => void = () => undefined;
+  const secondStarted = new Promise<void>((resolve) => {
+    on('command.register', () => ({ value: { command: 'pr-watch' } }));
+    on('session.start', (_, e) => ({ cwd: e.cwd }));
+    on('ui.status', (_, e) => (statuses.push(e.text), { value: undefined }));
+    on('ui.toast', (_, e) => (toasts.push(e.text ?? ''), { value: undefined }));
+    on('prompt.submit', (_, e) => (prompts.push(e.text), { text: e.text }));
+    on('process.run', () => ({ value: { exitCode: 0, stdout: 'Deleted branch feat/old (PR #40)\n', stderr: '' } }));
+    on('process.spawn', async function* (_$, _e, _next) {
+      watches += 1;
+      yield { stream: 'stderr', text: 'pr-feedback: Reading the review threads on confuego/breakdesk#45\n' };
+      if (watches === 1) {
+        yield { stream: 'stdout', text: FOUND };
+        return { value: { code: 0, signal: null } };
+      }
+      resolve();
+      await new Promise<void>((release) => (releaseSecond = release));
+      return { value: { code: null, signal: 'SIGTERM' } };
+    });
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  const started = await $.command.run({ command: 'pr-watch', args: 'inbox' });
+  expect(started.text).toContain('Plans go to inbox');
+
+  await secondStarted;
+  expect(prompts).toEqual([expect.stringContaining('Run /pr-feedback 45 inbox')]);
+  expect(statuses).toContain('pr-feedback: Reading the review threads on confuego/breakdesk#45');
+  expect(toasts).toContain('Deleted branch feat/old (PR #40)');
+
+  const stopped = await $.command.run({ command: 'pr-watch', args: 'stop' });
+  releaseSecond();
+  expect(stopped.text).toBe('Stopped watching for review feedback.');
+  expect(watches).toBe(2);
+});
+
+test('an unknown place for the plans is refused', async ($, on) => {
+  on('command.register', () => ({ value: { command: 'pr-watch' } }));
+  on('session.start', (_, e) => ({ cwd: e.cwd }));
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  const answer = await $.command.run({ command: 'pr-watch', args: 'email' });
+  expect(answer.text).toBe('Use /pr-watch [inbox|chat|pr], or /pr-watch stop.');
+});
