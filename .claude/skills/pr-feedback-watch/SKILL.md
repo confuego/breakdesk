@@ -39,8 +39,10 @@ It prints JSON and exits with code 0:
 
 1. Run `/pr-feedback <number> <where>`, all its steps. It reads the feedback itself, so `comments` only says how
    many are new.
-2. Once the plan is sent, start the watcher again (step 1). Don't wait for the approval: the watcher reports
-   each comment once (it keeps a record in `watch.json`), so the next time it exits, the feedback is new.
+2. Once the plan is sent, start the watcher again (step 1). Don't wait for the approval. The watcher had to stop
+   to wake the session, but nothing is missed while it's stopped: it compares each pull request with its record
+   of what it has reported (`watch.json`), not with a time. Feedback left while the plan was written is found on
+   its first check, and each comment is reported once.
 3. If the new feedback is on a pull request whose plan is still waiting for approval, revise that plan in the
    same place, rather than sending a second one.
 
