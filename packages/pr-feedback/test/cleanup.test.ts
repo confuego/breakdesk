@@ -111,8 +111,42 @@ describe('branches', () => {
     await git(clone, 'switch', 'main');
     pullsByBranch['feat/more-work'] = [merged(14, sha)];
     const { stdout } = await pr('cleanup');
-    expect(stdout).toBe("Kept feat/more-work: it isn't at its pull request's last commit\n");
+    expect(stdout).toBe("Kept feat/more-work: it has commits its pull request doesn't\n");
     expect(await localBranches()).toContain('feat/more-work');
+  });
+
+  test("a branch behind its pull request is deleted, fetching the pull request's last commit if needed", async () => {
+    // Like /pr-feedback: review fixes are pushed to the pull request from another folder, so this clone's branch
+    // is left behind, and the last commit is only on GitHub, under the pull request's own ref.
+    await finishedBranch('feat/reviewed', { deleteOnOrigin: false });
+    const elsewhere = join(root, 'elsewhere');
+    await git(root, 'clone', '-q', '-b', 'feat/reviewed', join(root, 'origin.git'), 'elsewhere');
+    await git(elsewhere, 'config', 'user.name', 'Bot');
+    await git(elsewhere, 'config', 'user.email', 'bot@example.com');
+    const fixed = await commit(elsewhere);
+    await git(elsewhere, 'push', '-q', 'origin', 'HEAD:refs/pull/16/head');
+    await git(clone, 'push', '-q', 'origin', '--delete', 'feat/reviewed');
+    pullsByBranch['feat/reviewed'] = [merged(16, fixed)];
+    const { stdout, exitCode } = await pr('cleanup');
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe('Deleted branch feat/reviewed (PR #16)\n');
+    expect(await localBranches()).not.toContain('feat/reviewed');
+  });
+
+  test("a branch whose pull request's commit can't be fetched is kept with git's error, and the rest go on", async () => {
+    await finishedBranch('feat/lost');
+    const done = await finishedBranch('feat/done');
+    // GitHub says the pull request's last commit is one this clone doesn't have, and its ref is gone.
+    pullsByBranch['feat/lost'] = [merged(17, 'f'.repeat(40))];
+    pullsByBranch['feat/done'] = [merged(12, done)];
+    const { stdout, exitCode } = await pr('cleanup');
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe(
+      'Deleted branch feat/done (PR #12)\n' +
+        "Kept feat/lost: couldn't check PR #17's commits: git fetch --quiet origin refs/pull/17/head failed: " +
+        "fatal: couldn't find remote ref refs/pull/17/head\n",
+    );
+    expect(await localBranches()).toEqual(['feat/lost', 'main']);
   });
 
   test('a branch never opened as a pull request is kept', async () => {
