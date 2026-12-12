@@ -119,8 +119,31 @@ From OWASP's cheat sheet:
 
 - **In a loop, log each item only at `trace`.** At `debug` and `info`, log one summary after the loop: "Checked 12
   files, 1 changed".
-- **A value that's costly to build is built even when its level is off,** because the language works out a call's
-  arguments before the logger checks the level. Check the level first when building the value costs real work.
+- **Pass values to the logger, not text built from them.** A logger checks the level before it turns a line into
+  text, so a line whose level is off costs almost nothing. But the language works out a call's arguments first, so
+  text you build yourself is built even when the line is never written:
+
+  ```ts
+  log.trace({ body: JSON.stringify(response) }, 'Got a response'); // builds the text every time
+  log.trace({ response }, 'Got a response'); // the logger turns it into text only if trace is on
+  ```
+
+  ```python
+  log.debug(f"Got {response}")  # builds the text every time
+  log.debug("Got %s", response)  # logging builds it only if debug is on
+  ```
+
+- **Check the level yourself only when working out the value costs real work,** such as a database query or
+  reading a file, not when it's text built from a value you already have. When you do:
+  - write a comment beside the check saying what it saves;
+  - show a measurement in the PR description: how long the code takes with and without the check, with that level
+    off. Without numbers, leave the check out: it's code that has to be read and kept for no proven gain.
+
+  ```ts
+  // Counting the queue is a database query. Skip it when debug is off: saves ~40 ms a request (see PR).
+  if (log.isLevelEnabled('debug')) log.debug({ 'breakdesk.queue.size': await queue.count() }, 'Queue size');
+  ```
+
 - **Log a failure once, where it's handled,** not at every level it passes through on the way up. A function that
   returns the failure to its caller doesn't log it; the code that handles it does.
 
