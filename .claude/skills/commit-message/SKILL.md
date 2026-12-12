@@ -38,8 +38,8 @@ Sources: [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.
 | 11  | Anything else: repo maintenance, `.gitignore`, Claude skills, local-only tooling (Tiltfile, `infra/local/`)                                              | `chore`    | none                                  |
 
 A **breaking change** to a released package adds `!` after the type or scope (`feat(oms-data)!: ...`) and a
-`BREAKING CHANGE: <what breaks and how to migrate>` footer, whatever the type. It's a major bump (or, before 1.0, as
-Nx Release decides). A migration that the previous release can't run on is breaking; see ADR 0002 before writing one.
+`BREAKING CHANGE: <what breaks and how to migrate>` footer, whatever the type. It's a major bump, even before 1.0: a
+breaking change to a 0.x package releases 1.0.0 (`adjustSemverBumpsForZeroMajorVersion` is off in `nx.json`). A migration that the previous release can't run on is breaking; see ADR 0002 before writing one.
 
 Traps:
 
