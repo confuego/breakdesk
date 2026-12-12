@@ -9,13 +9,31 @@ import { simpleGit } from 'simple-git';
 const git = simpleGit();
 
 /**
+ * A package.json's `name` and `version`, from its text. Throws, naming the file, when the text isn't valid JSON
+ * or either field is missing or not text, so the run stops before it makes a tag like `name@undefined`.
+ */
+function readPackage(text, where) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${where} isn't valid JSON`, { cause: error });
+  }
+  const { name, version } = json ?? {};
+  if (typeof name !== 'string' || typeof version !== 'string') {
+    throw new Error(`${where} has no name or version`);
+  }
+  return { name, version };
+}
+
+/**
  * The `version` in a package.json at a commit. Returns undefined when the file didn't exist at that commit (a new
  * package). Any other git failure stops the run with git's error, before more tags are made.
  */
 async function versionAt(commit, path) {
   const existed = (await git.raw(['ls-tree', '--name-only', commit, '--', path])).trim() !== '';
   if (!existed) return undefined;
-  return JSON.parse(await git.show([`${commit}:${path}`])).version;
+  return readPackage(await git.show([`${commit}:${path}`]), `${path} at ${commit}`).version;
 }
 
 const changed = (await git.raw(['diff', '--name-only', 'HEAD^', 'HEAD', '--', '**/package.json', 'package.json']))
@@ -23,7 +41,7 @@ const changed = (await git.raw(['diff', '--name-only', 'HEAD^', 'HEAD', '--', '*
   .filter((path) => path !== '');
 const existing = new Set((await git.tags()).all);
 for (const path of changed) {
-  const { name, version } = JSON.parse(await readFile(path, 'utf8'));
+  const { name, version } = readPackage(await readFile(path, 'utf8'), path);
   const tag = `${name}@${version}`;
   if (version === (await versionAt('HEAD^', path)) || existing.has(tag)) continue;
   await git.addAnnotatedTag(tag, `Release ${tag}`);
