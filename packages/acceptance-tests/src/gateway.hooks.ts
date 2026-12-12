@@ -7,6 +7,7 @@ import { BreakdeskWorld } from './world.ts';
 
 After('@gateway', async (world: unknown) => {
   if (!(world instanceof BreakdeskWorld)) throw new Error('The @gateway hook got an unexpected world');
-  await world.gateway?.close();
-  if (world.tempDir !== undefined) await rm(world.tempDir, { recursive: true, force: true });
+  const { running, tempDir } = world.gateway;
+  await running?.close();
+  if (tempDir !== undefined) await rm(tempDir, { recursive: true, force: true });
 });

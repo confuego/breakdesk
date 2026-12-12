@@ -4,6 +4,24 @@ import type { AllocationSummary, OmsData } from '@breakdesk/oms-data';
 import type { BudgetFileUnreadable, BudgetInvalid, Gateway } from '@breakdesk/gateway';
 import type { Seed } from './seed.ts';
 
+/** The gateway in one scenario. */
+type ScenarioGateway = {
+  /** The budget file it starts with, as YAML would read it. Steps change its limits. */
+  readonly budgetFile: { limits: { monthly_usd: unknown; daily_usd: unknown } };
+  /** Text to write as the budget file instead of `budgetFile`, or `null` for no budget file at all. */
+  budgetFileText: string | null | undefined;
+  /** Its environment: only what the scenario sets, never this machine's own variables. */
+  readonly env: Record<string, string>;
+  /** Set when it started. The @gateway hook stops it after the scenario. */
+  running: Gateway | undefined;
+  /** Why it refused to start, if it did. */
+  refusal: BudgetFileUnreadable | BudgetInvalid | undefined;
+  /** Its log lines, as JSON text. */
+  readonly log: string[];
+  /** A folder for this scenario's files (the budget file). The @gateway hook deletes it. */
+  tempDir: string | undefined;
+};
+
 export class BreakdeskWorld extends QuickPickleWorld {
   /** Set by the @postgres hook: the data package, connected to this scenario's own database. */
   oms: OmsData | undefined;
@@ -16,22 +34,16 @@ export class BreakdeskWorld extends QuickPickleWorld {
   /** What Maya saw when she looked up allocations. `null` means the order wasn't found. */
   summary: AllocationSummary | null | undefined;
 
-  /** The budget file the gateway will start with, as YAML would read it. Steps change its limits. */
-  readonly budgetFile: { limits: { monthly_usd: unknown; daily_usd: unknown } } = {
-    limits: { monthly_usd: 50, daily_usd: 5 },
+  /** Everything about the gateway in this scenario: how it starts, and what happened when it did. */
+  readonly gateway: ScenarioGateway = {
+    budgetFile: { limits: { monthly_usd: 50, daily_usd: 5 } },
+    budgetFileText: undefined,
+    env: {},
+    running: undefined,
+    refusal: undefined,
+    log: [],
+    tempDir: undefined,
   };
-  /** Text to write as the budget file instead of `budgetFile`, or `null` for no budget file at all. */
-  budgetFileText: string | null | undefined;
-  /** The gateway's environment: only what the scenario sets, never this machine's own variables. */
-  readonly gatewayEnv: Record<string, string> = {};
-  /** Set when the gateway started. The @gateway hook stops it after the scenario. */
-  gateway: Gateway | undefined;
-  /** Why the gateway refused to start, if it did. */
-  gatewayRefusal: BudgetFileUnreadable | BudgetInvalid | undefined;
-  /** The gateway's log lines, as JSON text. */
-  readonly gatewayLog: string[] = [];
-  /** A folder for this scenario's files (the budget file). The @gateway hook deletes it. */
-  tempDir: string | undefined;
 
   /** Seeds already loaded into this scenario's database, so a seed used by several others runs once. */
   readonly #seeded = new Set<Seed>();
@@ -66,12 +78,11 @@ export class BreakdeskWorld extends QuickPickleWorld {
   }
 
   requireGateway(): Gateway {
-    if (this.gateway === undefined) {
-      throw new Error(
-        `The gateway isn't running: ${this.gatewayRefusal?.message ?? 'start it with "When the gateway starts"'}`,
-      );
+    const { running, refusal } = this.gateway;
+    if (running === undefined) {
+      throw new Error(`The gateway isn't running: ${refusal?.message ?? 'start it with "When the gateway starts"'}`);
     }
-    return this.gateway;
+    return running;
   }
 
   requireSummary(): AllocationSummary {
