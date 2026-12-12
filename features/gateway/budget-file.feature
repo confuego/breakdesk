@@ -52,10 +52,10 @@ Feature: The gateway starts only with a budget that makes sense
     Then it refuses to start, saying: <problem>
 
     Examples:
-      | monthly | daily | problem                                                    |
-      | -1.00   | 5.00  | the monthly limit can't be negative                        |
-      | 50.00   | 60.00 | the daily limit can't be more than the monthly limit       |
-      | 50.00   |       | the budget file must set a daily limit                     |
-      | fifty   | 5.00  | the monthly limit must be a number of dollars, not "fifty" |
-      | 50.00   | $5    | the daily limit must be a number of dollars, not "$5"      |
-      | 1e20    | 5.00  | the monthly limit is too large                             |
+      | monthly | daily | problem                                                                              |
+      | -1.00   | 5.00  | the monthly limit must be a number of dollars that isn't negative, not -1            |
+      | 50.00   | 60.00 | the daily limit can't be more than the monthly limit                                 |
+      | 50.00   |       | the budget file must set a daily limit                                               |
+      | fifty   | 5.00  | the monthly limit must be a number of dollars, not "fifty"                           |
+      | 50.00   | $5    | the daily limit must be a number of dollars, not "$5"                                |
+      | 1e20    | 5.00  | the monthly limit must be a number of dollars small enough to count exactly, not 100000000000000000000 |

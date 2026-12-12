@@ -13,8 +13,6 @@ import { BudgetFileUnreadable, BudgetInvalid } from './errors.ts';
 /** The limits in force. Each is a whole number of micros, and the daily limit is never more than the monthly. */
 export type Budget = Readonly<{ monthlyLimitMicros: number; dailyLimitMicros: number }>;
 
-const microsPerDollar = 1_000_000;
-
 /**
  * The budget file's shape. The limits' values are checked one by one below, to say exactly what's wrong.
  *
@@ -25,8 +23,18 @@ const BudgetFile = type({
   'limits?': { 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' },
 }).onDeepUndeclaredKey('reject');
 
-/** Text that's a number, such as "25" or "5.00"; not "fifty" or "$5". */
-const NumericText = type('string.numeric.parse');
+/**
+ * A number of dollars, as micros: 5, 5.5 or "5.00" become 5_000_000, 5_500_000 and 5_000_000. It refuses, with
+ * the reason ArkType gives:
+ * - anything that isn't a number or a number written as text, such as "fifty" or "$5";
+ * - a negative amount;
+ * - an amount too large to count exactly in micros (over about $9 billion), where sums of costs could be wrong.
+ */
+const Dollars = type('number | string.numeric.parse')
+  .describe('a number of dollars')
+  .to(type('number >= 0').describe("a number of dollars that isn't negative"))
+  .pipe((dollars) => Math.round(dollars * 1_000_000))
+  .to(type('number.safe').describe('a number of dollars small enough to count exactly'));
 
 /** Reads the budget from the file at `path`, with any limits set in `env` replacing the file's. */
 export async function readBudget(
@@ -66,15 +74,16 @@ function limit(name: 'monthly' | 'daily', fromEnv: string | undefined, fromFile:
   return dollars(`the ${name} limit`, fromFile);
 }
 
-/** A number of dollars, as micros: 5, 5.5 or "5.00" → 5_000_000, 5_500_000, 5_000_000. `what` names it in errors. */
+/**
+ * `value` as micros (see Dollars), or why it can't be used, naming it as `what`. For example,
+ * dollars('the monthly limit', -1) is the error 'the monthly limit must be a number of dollars that isn't negative, not -1'.
+ */
 function dollars(what: string, value: unknown): Result<number, string> {
-  const amount = typeof value === 'string' ? NumericText(value) : value;
-  if (typeof amount !== 'number' || !Number.isFinite(amount)) {
-    return Result.err(`${what} must be a number of dollars, not ${JSON.stringify(value)}`);
+  const micros = Dollars(value);
+  if (micros instanceof type.errors) {
+    return Result.err(
+      `${what} ${micros.summary}, not ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`,
+    );
   }
-  if (amount < 0) return Result.err(`${what} can't be negative`);
-  const micros = Math.round(amount * microsPerDollar);
-  // Above this, whole numbers stop being exact, and sums of costs could be wrong.
-  if (!Number.isSafeInteger(micros)) return Result.err(`${what} is too large`);
   return Result.ok(micros);
 }
