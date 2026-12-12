@@ -24,8 +24,8 @@ guidance, cited where each rule is used:
 
 - **Structured log:** each line is a record with named fields (usually one JSON object per line), not only a
   sentence, so tools can search and count by field.
-- **Child logger** (also called a bound or contextual logger): a logger made from another that adds the same fields
-  to every line it writes, so they're set once instead of on every call.
+- **Startup fields:** fields set once when the program starts, which every line it writes carries.
+- **Request context:** fields attached once for one request or job, which every line written for it carries.
 - **OpenTelemetry:** an open standard for traces, metrics and logs, with standard names for common fields.
 - **Trace ID:** OpenTelemetry's ID for one request as it passes through several services. The same ID on a log
   line and a trace links the two.
@@ -63,15 +63,23 @@ The six levels below are OpenTelemetry's severity names. Ask the questions in or
 
 ## 3. Put the right fields on every line
 
-**On the top-level logger, set once at startup:** the fields that are the same on every line. Use OpenTelemetry's
-names, so logs, traces and error reports can be matched on them:
+**Startup fields,** set once when the program starts, however the library sets fields for every line. Use
+OpenTelemetry's names, so logs, traces and error reports can be matched on them:
 
 - `service.name`: the program's name;
 - `service.version`: its version, read from its package file (`package.json`, `pyproject.toml`), not typed in;
 - `deployment.environment.name`: where it runs, such as `local`, `ci` or `production`.
 
-**On a child logger, one per request or job:** the fields that stay the same for it, like the ID of the customer,
-case or job it's for. Pass the child logger down instead of adding these fields again on each call. If
+**Request context, one per request or job:** the fields that stay the same for it, like the ID of the customer,
+case or job it's for. Attach them once, when the request starts, so every line written for it carries them.
+Libraries do this in different ways:
+
+- a child or bound logger, made from the main one with the fields added, and passed down;
+- a filter or adapter that adds the current request's fields to each line (Python's `logging`);
+- a context map the library reads on each line (Java's MDC, "mapped diagnostic context").
+
+If the library has none of these, build the fields in one place and pass them with each call. Never retype them
+by hand in each log call: they drift apart. If
 OpenTelemetry tracing is set up, its logging integration adds `trace_id` and `span_id` (the step within the
 request) to each line, so no code is needed for them.
 
