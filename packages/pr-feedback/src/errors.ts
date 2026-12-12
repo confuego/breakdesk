@@ -29,6 +29,16 @@ export class PullRequestNotFound extends TaggedError('PullRequestNotFound')<{
   message: string;
 }> {}
 
+/**
+ * The watcher couldn't save watch.json, for example because the folder can't be written to. It stops, rather than
+ * print the same comments again next time.
+ */
+export class WatchFileNotSaved extends TaggedError('WatchFileNotSaved')<{
+  path: string;
+  cause: unknown;
+  message: string;
+}> {}
+
 export class UnexpectedGitHubResponse extends TaggedError('UnexpectedGitHubResponse')<{ message: string }> {}
 
 /** A git command exited with an error. `command` is what ran, without the `git`; the message ends with git's own. */
