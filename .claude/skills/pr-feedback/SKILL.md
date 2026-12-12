@@ -42,8 +42,8 @@ pull request's own log file, next to `feedback`'s, and the person can read one p
 pnpm -s pr-feedback feedback <pr>
 ```
 
-Each step it takes shows on stderr as `pr-feedback: …` lines, and is kept in
-`~/.local/state/pr-feedback/pr-feedback.log`, so the person can see what ran. It prints JSON on stdout: the PR, its
+Each step it takes shows on stderr as `pr-feedback: …` lines, and is kept in the pull request's own log file,
+`~/.local/state/pr-feedback/<owner>/<repo>/pr-<pr>.log`, so the person can see what ran. It prints JSON on stdout: the PR, its
 unresolved `threads` (however old), and the `reviews` and `comments` since the last commit, from people with write
 access only. `ignored` names everyone else who commented, without their comment text. If `threads`, `reviews` and
 `comments` are all empty, say there's nothing to address (naming who was ignored, if anyone) and stop.
