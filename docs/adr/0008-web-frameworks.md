@@ -14,7 +14,7 @@ rather than one per service.
 
 What a framework must do here:
 
-- **Routes:** match method and path, with path parameters and query strings, and answer 404 and 405 itself.
+- **Routes:** match method and path, with path parameters and query strings, and answer 404 for anything else.
 - **Streaming:** pass a streamed answer (server-sent events, the format Anthropic's API streams in) through
   without holding it in memory.
 - **Checking requests at the boundary** (AGENTS.md): with ArkType in TypeScript, so one library does that job.
