@@ -6,6 +6,8 @@ argument-hint: <pr> [chat|pr|inbox]
 
 # /pr-feedback
 
+To start this by itself whenever a bot PR gets feedback, use [the `pr-feedback-watch` skill](../pr-feedback-watch/SKILL.md).
+
 Arguments: the pull request number, then where the plan is reviewed:
 
 - `inbox`: the Plannotator Inbox, one thread per PR. The default when a `plannotator_inbox` tool is available.
@@ -109,7 +111,8 @@ Then, inside the worktree:
 2. Commit each fix on its own, as the bot: `pnpm -s pr-feedback --pr <pr> git commit`, with a message chosen with the
    commit-message skill, ending with the `Co-Authored-By:` lines this session uses for commits. One commit per item
    lets each reply name its commit.
-3. Run `/verify`. Don't push until it passes. If it can't pass, stop and report why.
+3. Run `/verify`, then `/security-review` (AGENTS.md). Don't push until both pass. If they can't, stop and report
+   why.
 4. Push as the bot to the PR's branch: `pnpm -s pr-feedback --pr <pr> git push origin HEAD:refs/heads/<branch>` ("these
    commits, onto that branch on GitHub"). If GitHub rejects it because someone else pushed to the branch since,
    merge `origin/<branch>` and push again. Never force-push: it would erase their commits.

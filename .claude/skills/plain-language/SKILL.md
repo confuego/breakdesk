@@ -20,10 +20,9 @@ commit and push). They read carefully, but they can't ask the writer what was me
 
 Only text that's new or changed:
 
-- **Before a commit:** the prose in the staged changes. That's every changed line in Markdown (docs, ADRs,
-  AGENTS.md, READMEs, skills, the PR template), in `.feature` files, and in comments in code:
-  `git diff --cached -- '*.md' '*.feature'`, and the added comment lines of `git diff --cached`. Then the commit
-  message itself.
+- **Before a commit:** all text written for people that the commit adds or changes, whatever the file:
+  Markdown, `.feature` files, code comments (doc comments included), messages shown to users, and the commit
+  message itself. `git diff --cached` shows it.
 - **Before opening a PR:** its title and description.
 - **Inside another skill:** the text that skill is about to write or post (a plan, a reply, a PR description).
 
@@ -58,6 +57,10 @@ message), and text nobody changed.
       paragraph, one line each. Still make the first use in the text understandable on its own, for readers who
       skip the list;
     - used across several documents: one shared glossary, linked from each, never copied (copies drift apart).
+14. **A comment on a function or type says what it does in each case**, including when it does nothing, returns
+    nothing or fails. Clear wording isn't enough if a case is missing: the reader guesses, and may guess wrong.
+    "Empty when no commit since the last release changes a version (e.g. only chore commits)" leaves the reader
+    asking whether an empty release still happens; "returns no packages, so no release PR is opened" doesn't.
 
 ## 3. Fix it
 
