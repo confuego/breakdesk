@@ -167,19 +167,26 @@ const text = await readFile(path, 'utf8').catch(() => undefined);
 If the file doesn't exist, that's fine. But a disk that can't be read is treated the same as "no file", and nothing
 is logged.
 
-Before opening a PR, list every new or changed `catch`, `.catch(...)`, `except`, and every helper that turns a
-thrown error into a value (such as `Result.try`), in the diff (`git diff main...HEAD`). Each must do one of these:
+Before opening a PR, run the `silent-failure-hunter` agent (a separate Claude run with its own review
+instructions) over the diff (`git diff main...HEAD`). It comes from
+Anthropic's pr-review-toolkit plugin, which this repo turns on in `.claude/settings.json`. It finds empty or
+too-broad catches, fallbacks that hide a problem, optional chaining (`?.`) that skips a failing step, and retries
+that give up without saying so. Tell it these rules for what counts as handled. Each error caught must do one of
+these:
 
 1. **Log the error** at `warn` or above, as the error object.
 2. **Return it** for the caller to handle (in TypeScript here, as a `Result`: see
-   [ADR 0004](../../../docs/adr/0004-expected-failures-are-returned-as-results.md)).
+   [ADR 0004](../../../docs/adr/0004-expected-failures-are-returned-as-results.md)). Returning an expected failure
+   is handling it, not hiding it.
 3. **Carry a comment saying why ignoring it is safe**, e.g. "a missing or unreadable cache starts afresh (it only
    means some work is done again)".
 
-Fix any that does none of these before opening the PR. Also check the lines the diff adds against sections 2 to 6:
-the level, the fields, errors as error objects, and nothing from section 5.
+Also tell it to skip its checks that assume another project's tools: a `logError` function, error IDs in
+`constants/errorIds.ts`, and Sentry. Fix each finding that breaks these rules before opening the PR. Then check the
+lines the diff adds against sections 2 to 6: the level, the fields, errors as error objects, and nothing from
+section 5.
 
 ## 8. Report
 
-One line in the PR description: "Logging: checked N catches and M new log lines" with what was fixed ("logged a
-dropped error when reading the cache"), or "Logging: no catches or log lines changed".
+One line in the PR description: "Logging: N silent failures found and fixed, M new log lines checked", with what was
+fixed ("logged a dropped error when reading the cache"), or "Logging: no catches or log lines changed".
