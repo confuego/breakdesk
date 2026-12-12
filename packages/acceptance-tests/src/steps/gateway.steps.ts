@@ -14,8 +14,8 @@ Given('the budget file sets the monthly limit to {dollars}', (world, monthly) =>
   world.budgetFile.limits.monthly_usd = monthly / 1_000_000;
 });
 
-// The values are written as a person would type them in the file, so YAML reads "fifty" as text, "-1.00" as a
-// number and an empty value as "not set".
+// Each value is read as YAML, the way it would be if typed into the file: "fifty" is text, "-1.00" a number, and an
+// empty value means "not set".
 Given('the budget file sets the monthly limit to {string} and the daily limit to {string}', (world, monthly, daily) => {
   world.budgetFile.limits = { monthly_usd: parse(monthly), daily_usd: parse(daily) };
 });
@@ -46,6 +46,17 @@ Then('the monthly limit is {dollars}', async (world, monthly) => {
   const response = await fetch(`${world.requireGateway().url}/budget`);
   const budget = BudgetAnswer.assert(await response.json());
   expect(budget.monthly_limit_usd_micros).toBe(monthly);
+});
+
+Then('the daily limit is {dollars}', async (world, daily) => {
+  const response = await fetch(`${world.requireGateway().url}/budget`);
+  const budget = BudgetAnswer.assert(await response.json());
+  expect(budget.daily_limit_usd_micros).toBe(daily);
+});
+
+Then("it says it's ready for calls", async (world) => {
+  const response = await fetch(`${world.requireGateway().url}/ready`);
+  expect(response.status).toBe(200);
 });
 
 Then('it refuses to start, saying: {text}', (world, problem) => {

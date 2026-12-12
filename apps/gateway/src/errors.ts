@@ -9,7 +9,8 @@ export class BudgetFileUnreadable extends TaggedError('BudgetFileUnreadable')<{
 }> {}
 
 /**
- * The budget file, or a limit set in the environment, makes no sense; `problem` says why, e.g. "the monthly limit
- * can't be negative". The gateway doesn't start, so a typo can't let calls through unchecked.
+ * The budget file isn't valid YAML or isn't in the expected shape, or a limit in it or in the environment makes no
+ * sense. `problem` says which, e.g. "the monthly limit can't be negative". The gateway doesn't start, so a typo
+ * can't let calls through unchecked.
  */
 export class BudgetInvalid extends TaggedError('BudgetInvalid')<{ path: string; problem: string; message: string }> {}

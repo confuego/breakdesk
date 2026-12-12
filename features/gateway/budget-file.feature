@@ -6,11 +6,23 @@ Feature: The gateway starts only with a budget that makes sense
   The budget file sets a monthly and a daily limit, in dollars. A limit set in the environment replaces the one in
   the file, so a deployment can change a limit without changing the file.
 
+  Scenario: The gateway starts with the limits in the budget file
+    Given the budget file sets the monthly limit to "50.00" and the daily limit to "5.00"
+    When the gateway starts
+    Then the monthly limit is $50.00
+    And the daily limit is $5.00
+    And it says it's ready for calls
+
   Scenario: A limit set in the environment replaces the one in the budget file
     Given the budget file sets the monthly limit to $50.00
     And the environment sets BUDGET_MONTHLY_USD to 25
     When the gateway starts
     Then the monthly limit is $25.00
+
+  Scenario: The gateway refuses to start with a limit in the environment that isn't a number
+    Given the environment sets BUDGET_DAILY_USD to lots
+    When the gateway starts
+    Then it refuses to start, saying: BUDGET_DAILY_USD must be a number of dollars, not "lots"
 
   Scenario: The gateway refuses to start without a budget file
     Given there is no budget file
@@ -23,9 +35,14 @@ Feature: The gateway starts only with a budget that makes sense
     Then it refuses to start, saying: it isn't valid YAML
 
   Scenario: The gateway refuses to start with a budget file that has no limits
-    Given the budget file is "prices: {}"
+    Given the budget file is "limits: {}"
     When the gateway starts
     Then it refuses to start, saying: the budget file must set a monthly limit
+
+  Scenario: The gateway refuses to start with a setting it doesn't know, so a misspelt one isn't ignored
+    Given the budget file is "limits: {monthly_usd: 50, daily_usd: 5, weekly_usd: 1}"
+    When the gateway starts
+    Then it refuses to start, saying: limits.weekly_usd must be removed
 
   # A Scenario Outline is a scenario run once for each row of its Examples table, with <monthly>, <daily> and
   # <problem> replaced by that row's values.
@@ -41,4 +58,4 @@ Feature: The gateway starts only with a budget that makes sense
       | 50.00   |       | the budget file must set a daily limit                     |
       | fifty   | 5.00  | the monthly limit must be a number of dollars, not "fifty" |
       | 50.00   | $5    | the daily limit must be a number of dollars, not "$5"      |
-      | lots    | 5.00  | the monthly limit must be a number of dollars, not "lots"  |
+      | 1e20    | 5.00  | the monthly limit is too large                             |

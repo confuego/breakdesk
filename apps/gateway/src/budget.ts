@@ -10,12 +10,19 @@ import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { BudgetFileUnreadable, BudgetInvalid } from './errors.ts';
 
-export type Budget = { monthlyLimitMicros: number; dailyLimitMicros: number };
+/** The limits in force. Each is a whole number of micros, and the daily limit is never more than the monthly. */
+export type Budget = Readonly<{ monthlyLimitMicros: number; dailyLimitMicros: number }>;
 
 const microsPerDollar = 1_000_000;
 
-/** The budget file's shape. The limits' values are checked one by one below, to say exactly what's wrong. */
-const BudgetFile = type({ 'limits?': { 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' } });
+/**
+ * The budget file's shape. Unknown keys are refused, so a misspelt setting (e.g. `weekly_usd`) isn't silently
+ * ignored. The limits' values are checked one by one below, to say exactly what's wrong.
+ */
+const BudgetFile = type({
+  '+': 'reject',
+  'limits?': { '+': 'reject', 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' },
+});
 
 /** Text that's a number, such as "25" or "5.00"; not "fifty" or "$5". */
 const NumericText = type('string.numeric.parse');
@@ -26,7 +33,11 @@ export async function readBudget(
   env: NodeJS.ProcessEnv,
 ): Promise<Result<Budget, BudgetFileUnreadable | BudgetInvalid>> {
   const invalid = (problem: string) =>
-    new BudgetInvalid({ path, problem, message: `The budget in ${path} can't be used: ${problem}` });
+    new BudgetInvalid({
+      path,
+      problem,
+      message: `The gateway's budget can't be used: ${problem} (budget file: ${path})`,
+    });
   return Result.gen(async function* () {
     const text = yield* Result.await(
       Result.tryPromise({
@@ -61,5 +72,8 @@ function dollars(what: string, value: unknown): Result<number, string> {
     return Result.err(`${what} must be a number of dollars, not ${JSON.stringify(value)}`);
   }
   if (amount < 0) return Result.err(`${what} can't be negative`);
-  return Result.ok(Math.round(amount * microsPerDollar));
+  const micros = Math.round(amount * microsPerDollar);
+  // Above this, whole numbers stop being exact, and sums of costs could be wrong.
+  if (!Number.isSafeInteger(micros)) return Result.err(`${what} is too large`);
+  return Result.ok(micros);
 }

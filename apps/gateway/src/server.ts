@@ -1,5 +1,5 @@
 // The gateway's HTTP server. Routes so far:
-// - GET /ready: 200 once the gateway takes calls (Kubernetes' readiness check).
+// - GET /ready: 200 once the gateway takes calls. Once it's deployed, Kubernetes asks this before sending it calls.
 // - GET /budget: the limits in force, in micros (millionths of a dollar).
 import { Result } from 'better-result';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -8,13 +8,13 @@ import { readBudget, type Budget } from './budget.ts';
 import type { BudgetFileUnreadable, BudgetInvalid } from './errors.ts';
 import type { Logger } from './log.ts';
 
-export type Gateway = {
+export type Gateway = Readonly<{
   /** Where it listens, e.g. http://localhost:8080. */
   url: string;
   budget: Budget;
   /** Stops taking calls, and resolves once the server has closed. */
   close: () => Promise<void>;
-};
+}>;
 
 export type StartOptions = {
   budgetFile: string;

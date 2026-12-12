@@ -36,10 +36,10 @@ export default defineConfig({
         'packages/pr-feedback/**',
         // Migrations run once in global setup, outside the measured test workers. If one breaks, every scenario fails.
         'packages/*/src/migrate.ts',
-        // A program's entry point starts a server and stops the process, which can't happen inside a test. It only
-        // wires settings into code the scenarios do run (e.g. apps/gateway's startGateway).
-        'apps/*/src/main.ts',
         'packages/*/src/migrations/**',
+        // A program's entry point starts a server that keeps running, and exits the process if it can't start. It
+        // only wires settings into code the scenarios run in the test process (e.g. apps/gateway's startGateway).
+        'apps/*/src/main.ts',
       ],
       reportsDirectory: 'coverage',
       reporter: ['text', 'json-summary'],

@@ -8,16 +8,16 @@ QuickPickle with `pnpm nx run @breakdesk/acceptance-tests:test`. Step definition
 
 A feature or scenario declares what it needs with tags. A tag on `Feature:` applies to every scenario in it.
 
-| Tag                 | What it does                                                                                                                                                              | Example                            |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `@postgres`         | Gives each scenario its own empty, migrated database, connected as the owner (`breakdesk`). Without it, steps that need a database fail with "No database".               | `@postgres` on the `Feature:` line |
-| `@db-seed:<name>`   | Loads a shared seed, `packages/acceptance-tests/src/seeds/<name>.seed.ts`, before the steps run. Repeat the tag to load several, in order.                                | `@db-seed:reference-accounts`      |
-| `@db-seed:./<name>` | Loads a seed that belongs to this feature: `<name>.seed.ts` in the feature file's folder.                                                                                 | `@db-seed:./rejected-allocation`   |
-| `@db-role:<name>`   | After seeding, connects as this role instead of the owner. Roles are defined once in `infra/charts/breakdesk/values.yaml` (`postgres.roles`) for the cluster and tests.   | `@db-role:oms_mcp`                 |
-| `@gateway`          | Lets the scenarios start the gateway in the test process ("When the gateway starts"). After each one, stops it and deletes the scenario's files, such as its budget file. | `@gateway` on the `Feature:` line  |
-| `@concurrent`       | Runs the scenarios in parallel with each other (QuickPickle built-in).                                                                                                    |                                    |
-| `@sequential`       | Runs the scenarios one at a time (QuickPickle built-in).                                                                                                                  |                                    |
-| `@skip`, `@todo`    | Skips the scenario, or marks it as not written yet (QuickPickle built-in).                                                                                                |                                    |
+| Tag                 | What it does                                                                                                                                                                         | Example                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `@postgres`         | Gives each scenario its own empty, migrated database, connected as the owner (`breakdesk`). Without it, steps that need a database fail with "No database".                          | `@postgres` on the `Feature:` line |
+| `@db-seed:<name>`   | Loads a shared seed, `packages/acceptance-tests/src/seeds/<name>.seed.ts`, before the steps run. Repeat the tag to load several, in order.                                           | `@db-seed:reference-accounts`      |
+| `@db-seed:./<name>` | Loads a seed that belongs to this feature: `<name>.seed.ts` in the feature file's folder.                                                                                            | `@db-seed:./rejected-allocation`   |
+| `@db-role:<name>`   | After seeding, connects as this role instead of the owner. Roles are defined once in `infra/charts/breakdesk/values.yaml` (`postgres.roles`) for the cluster and tests.              | `@db-role:oms_mcp`                 |
+| `@gateway`          | Stops the gateway after each scenario that started it ("When the gateway starts"), and deletes the scenario's files, such as its budget file. Without it, the gateway keeps running. | `@gateway` on the `Feature:` line  |
+| `@concurrent`       | Runs the scenarios in parallel with each other (QuickPickle built-in).                                                                                                               |                                    |
+| `@sequential`       | Runs the scenarios one at a time (QuickPickle built-in).                                                                                                                             |                                    |
+| `@skip`, `@todo`    | Skips the scenario, or marks it as not written yet (QuickPickle built-in).                                                                                                           |                                    |
 
 The `@db-*` tags need `@postgres` too; a tag on the `Feature:` line counts. Without it, the first step that needs the
 database fails with "No database: tag the feature or scenario with @postgres".
