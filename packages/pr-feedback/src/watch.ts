@@ -107,24 +107,50 @@ async function check(session: BotSession, watchFile: WatchFile): Promise<Result<
     watchFile[repo] = now;
     let found: NewFeedback | undefined;
     for (const pull of mine) {
+      // A pull request opened since the last check starts with nothing seen.
       const seen = before[String(pull.number)] ?? { updatedAt: '', reportedCommentIds: [] };
-      now[String(pull.number)] = seen;
-      if (found !== undefined || seen.updatedAt === pull.updated_at) continue;
-      log.debug(`#${pull.number} changed on GitHub at ${pull.updated_at}`);
-      const feedback = yield* Result.await(readFeedback(session, pull.number));
-      const reported = new Set(seen.reportedCommentIds);
-      const fresh = commentIds(feedback).filter((id) => !reported.has(id));
-      now[String(pull.number)] = {
-        updatedAt: pull.updated_at,
-        reportedCommentIds: [...seen.reportedCommentIds, ...fresh],
-      };
-      if (fresh.length > 0) {
-        log.info(`New feedback on ${repo}#${pull.number}: ${count(fresh.length, 'new comment')}`);
-        found = { pullRequest: { number: pull.number, title: pull.title, url: pull.html_url }, comments: fresh };
+      // Another pull request already has new feedback this round: keep this one's record as it is, and look at it
+      // next round. The watcher prints one pull request at a time.
+      if (found !== undefined) {
+        now[String(pull.number)] = seen;
+        continue;
       }
+      const checked = yield* Result.await(checkPullRequest(session, pull, seen));
+      now[String(pull.number)] = checked.seen;
+      found = checked.found;
     }
     if (found === undefined) log.debug(`Nothing new on ${count(mine.length, 'open pull request')}`);
     return Result.ok(found);
+  });
+}
+
+/**
+ * Looks at one of the bot's open pull requests, given what the watcher saw of it last time. Returns what to record
+ * for it now, and its new feedback, if it has any.
+ */
+async function checkPullRequest(
+  session: BotSession,
+  pull: (typeof OpenPullRequest.infer)[number],
+  seen: SeenPullRequest,
+): Promise<Result<{ seen: SeenPullRequest; found?: NewFeedback }, FeedbackError>> {
+  // Unchanged on GitHub since the last look, so it has no new comments: skip it without reading its feedback.
+  if (seen.updatedAt === pull.updated_at) return Result.ok({ seen });
+  return Result.gen(async function* () {
+    const { log, repo } = session;
+    log.debug(`#${pull.number} changed on GitHub at ${pull.updated_at}`);
+    // Changed: read its feedback. New comments are the ones not in `reportedCommentIds` yet. They're recorded as
+    // reported now, because the watcher prints them as soon as this check ends.
+    const feedback = yield* Result.await(readFeedback(session, pull.number));
+    const reported = new Set(seen.reportedCommentIds);
+    const fresh = commentIds(feedback).filter((id) => !reported.has(id));
+    const now = { updatedAt: pull.updated_at, reportedCommentIds: [...seen.reportedCommentIds, ...fresh] };
+    // A change with no new comment from a person, such as a new commit or the bot's own reply.
+    if (fresh.length === 0) return Result.ok({ seen: now });
+    log.info(`New feedback on ${repo}#${pull.number}: ${count(fresh.length, 'new comment')}`);
+    return Result.ok({
+      seen: now,
+      found: { pullRequest: { number: pull.number, title: pull.title, url: pull.html_url }, comments: fresh },
+    });
   });
 }
 
