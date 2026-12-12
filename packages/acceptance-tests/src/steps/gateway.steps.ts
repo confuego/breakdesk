@@ -37,6 +37,8 @@ When('the gateway starts', async (world) => {
   const budgetFile = join(world.tempDir, 'budget.yaml');
   if (world.budgetFileText !== null) await writeFile(budgetFile, world.budgetFileText ?? stringify(world.budgetFile));
   const log = createLogger({}, { write: (line) => world.gatewayLog.push(line) });
+  // Port 0 asks the operating system for any free port, so scenarios running at the same time never clash. The
+  // gateway's `url` says which port it got.
   const started = await startGateway({ budgetFile, port: 0, env: world.gatewayEnv, log });
   if (started.isOk()) world.gateway = started.value;
   else world.gatewayRefusal = started.error;
