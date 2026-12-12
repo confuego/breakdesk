@@ -17,7 +17,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { GitHubRequestFailed, StateUnwritable, UnexpectedGitHubResponse } from './errors.ts';
 import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
 import type { BotSession } from './github-app.ts';
-import { stateDir } from './log.ts';
+import { filesDir } from './log.ts';
 
 /** A pull request with feedback that hasn't been reported before. */
 export type NewFeedback = {
@@ -38,7 +38,7 @@ type State = typeof State.infer;
 
 /** Where the watcher keeps what it has reported. */
 export function statePath(env: NodeJS.ProcessEnv = process.env): string {
-  return join(stateDir(env), 'watch.json');
+  return join(filesDir(env), 'watch.json');
 }
 
 /** Waits for new feedback on one of the bot's open pull requests, checking every `intervalSeconds`. */
