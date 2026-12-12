@@ -1,0 +1,54 @@
+// Steps about the gateway every Claude call goes through: its budget, and starting it.
+import { type } from 'arktype';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect } from 'vitest';
+import { parse, stringify } from 'yaml';
+import { createLogger, startGateway } from '@breakdesk/gateway';
+import { Given, Then, When } from '../steps.ts';
+
+const BudgetAnswer = type({ monthly_limit_usd_micros: 'number', daily_limit_usd_micros: 'number' });
+
+Given('the budget file sets the monthly limit to {dollars}', (world, monthly) => {
+  world.budgetFile.limits.monthly_usd = monthly / 1_000_000;
+});
+
+// The values are written as a person would type them in the file, so YAML reads "fifty" as text, "-1.00" as a
+// number and an empty value as "not set".
+Given('the budget file sets the monthly limit to {string} and the daily limit to {string}', (world, monthly, daily) => {
+  world.budgetFile.limits = { monthly_usd: parse(monthly), daily_usd: parse(daily) };
+});
+
+Given('there is no budget file', (world) => {
+  world.budgetFileText = null;
+});
+
+Given('the budget file is {string}', (world, text) => {
+  world.budgetFileText = text;
+});
+
+Given('the environment sets {word} to {word}', (world, name, value) => {
+  world.gatewayEnv[name] = value;
+});
+
+When('the gateway starts', async (world) => {
+  world.tempDir ??= await mkdtemp(join(tmpdir(), 'breakdesk-gateway-'));
+  const budgetFile = join(world.tempDir, 'budget.yaml');
+  if (world.budgetFileText !== null) await writeFile(budgetFile, world.budgetFileText ?? stringify(world.budgetFile));
+  const log = createLogger({}, { write: (line) => world.gatewayLog.push(line) });
+  const started = await startGateway({ budgetFile, port: 0, env: world.gatewayEnv, log });
+  if (started.isOk()) world.gateway = started.value;
+  else world.gatewayRefusal = started.error;
+});
+
+Then('the monthly limit is {dollars}', async (world, monthly) => {
+  const response = await fetch(`${world.requireGateway().url}/budget`);
+  const budget = BudgetAnswer.assert(await response.json());
+  expect(budget.monthly_limit_usd_micros).toBe(monthly);
+});
+
+Then('it refuses to start, saying: {text}', (world, problem) => {
+  expect(world.gateway).toBeUndefined();
+  expect(world.gatewayRefusal?.message).toContain(problem);
+});

@@ -21,6 +21,7 @@ export default defineConfig({
       `${here}/steps.ts`,
       `${here}/parameter-types.ts`,
       `${here}/postgres.hooks.ts`,
+      `${here}/gateway.hooks.ts`,
       // Every step file, grouped by domain. Adding a file is enough to use its steps.
       ...globSync(`${here}/steps/*.steps.ts`, { cwd: workspaceRoot }).toSorted(),
     ],
@@ -35,6 +36,9 @@ export default defineConfig({
         'packages/pr-feedback/**',
         // Migrations run once in global setup, outside the measured test workers. If one breaks, every scenario fails.
         'packages/*/src/migrate.ts',
+        // A program's entry point starts a server and stops the process, which can't happen inside a test. It only
+        // wires settings into code the scenarios do run (e.g. apps/gateway's startGateway).
+        'apps/*/src/main.ts',
         'packages/*/src/migrations/**',
       ],
       reportsDirectory: 'coverage',

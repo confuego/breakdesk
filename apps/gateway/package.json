@@ -1,0 +1,25 @@
+{
+  "name": "@breakdesk/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "lint": "oxlint --type-aware --config ../../.oxlintrc.json .",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "arktype": "3.0.5",
+    "better-result": "3.0.1",
+    "pino": "10.4.0",
+    "yaml": "2.9.1"
+  },
+  "nx": {
+    "tags": [
+      "type:service"
+    ]
+  }
+}

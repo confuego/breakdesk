@@ -1,0 +1,6 @@
+# The gateway's limits on spending with Claude, in US dollars. A limit set in the environment (BUDGET_MONTHLY_USD
+# or BUDGET_DAILY_USD) replaces the one here. The spend limit set on Anthropic's website stays above both
+# (ADR 0007).
+limits:
+  monthly_usd: 50.00
+  daily_usd: 5.00

@@ -241,6 +241,21 @@ importers:
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
 
+  apps/gateway:
+    dependencies:
+      arktype:
+        specifier: 3.0.5
+        version: 3.0.5
+      better-result:
+        specifier: 3.0.1
+        version: 3.0.1
+      pino:
+        specifier: 10.4.0
+        version: 10.4.0
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
   packages/acceptance-tests:
     dependencies:
       arktype:
@@ -250,6 +265,9 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
     devDependencies:
+      '@breakdesk/gateway':
+        specifier: workspace:*
+        version: link:../../apps/gateway
       '@breakdesk/oms-data':
         specifier: workspace:*
         version: link:../oms-data
