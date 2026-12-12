@@ -1,6 +1,6 @@
 # 8. Hono for TypeScript web services, FastAPI for Python
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-12
 
 ## Context
@@ -70,7 +70,7 @@ for the first Python service that needs one.
 - **Litestar:** well designed, but far less used, so fewer answers when something goes wrong.
 - **Starlette:** what FastAPI is built on; using it directly means writing request checking ourselves.
 
-## Decision (proposed)
+## Decision
 
 - **TypeScript services use Hono**, run on Node with `@hono/node-server`, and check requests with ArkType through
   Hono's Standard Schema validator. The gateway moves to it first.
