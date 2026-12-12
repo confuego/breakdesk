@@ -86,7 +86,8 @@ jobs:
           title="chore(release): publish $(sed -n 's/^Released: //p' result.txt)"
           # The PR title check allows 100 characters; with many packages, say how many instead of listing them.
           if [ "${#title}" -gt 100 ]; then
-            title="chore(release): publish $(grep -o '@[^,]*@' result.txt | wc -l) packages"
+            # Count the packages on the "Released:" line only: the rest of result.txt is Nx's log, which names packages too.
+            title="chore(release): publish $(sed -n 's/^Released: //p' result.txt | tr ',' '\n' | wc -l) packages"
           fi
           { echo "When you merge this pull request, these packages are released:"; echo; cat notes.md; echo; echo "The release workflow rebuilds this pull request after every merge to main. Merge it when you want a release: each package is tagged when it lands."; } > body.md
           git push --force origin release/next
