@@ -36,6 +36,12 @@ async function versionAt(commit, path) {
   return readPackage(await git.show([`${commit}:${path}`]), `${path} at ${commit}`).version;
 }
 
+// HEAD is the merged release PR's commit, and HEAD^ is main just before it.
+// 1. List the package.json files the release commit changed. The release changes a package.json only to bump
+//    its version, so these are the released packages.
+// 2. For each one, read its name and new version, and skip it when the version is the same as before (some other
+//    field changed) or its tag already exists (this script already ran for this commit).
+// 3. Tag the rest `<name>@<version>`. The workflow then pushes the tags.
 const changed = (await git.raw(['diff', '--name-only', 'HEAD^', 'HEAD', '--', '**/package.json', 'package.json']))
   .split('\n')
   .filter((path) => path !== '');
