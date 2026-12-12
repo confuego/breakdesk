@@ -10,16 +10,14 @@
 // `/pr-watch stop` stops it, and so does the session ending.
 import type { EngineInterface, Register } from 'claude-code';
 
-/** Where `/pr-feedback` sends its plan: the Plannotator Inbox, this chat, or a comment on the pull request. */
-const PLACES = ['inbox', 'chat', 'pr'];
-
 /** One run of the watcher, until it's stopped. */
 type Watching = { where: string; stopped: boolean; stopChild: () => void };
 
-export const register: Register = (on) => {
-  // Starts again empty when the plugin reloads; a reload also ends the watcher it started.
-  let watching: Watching | undefined;
+// The watcher this session runs, if any. Starts again empty when the plugin reloads; a reload also ends the watcher
+// it started.
+let watching: Watching | undefined;
 
+export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'pr-watch',
@@ -29,33 +27,51 @@ export const register: Register = (on) => {
     return next(e);
   });
 
+  // `/pr-watch` takes one word: where `/pr-feedback` sends its plans (the Plannotator Inbox by default, this chat,
+  // or a comment on the pull request), or `stop`.
   on('command.run', { command: 'pr-watch' }, ($, e) => {
-    const arg = e.args.trim();
-    if (arg === 'stop') {
-      if (watching === undefined) return { text: "The watcher isn't running." };
-      watching.stopped = true;
-      watching.stopChild();
-      watching = undefined;
-      $.ui.status(undefined);
-      return { text: 'Stopped watching for review feedback.' };
+    const word = e.args.trim();
+    switch (word) {
+      case 'stop':
+        return stop($);
+      case '':
+        return start($, 'inbox');
+      case 'inbox':
+      case 'chat':
+      case 'pr':
+        return start($, word);
+      default:
+        return { text: 'Use /pr-watch [inbox|chat|pr], or /pr-watch stop.' };
     }
-    const where = arg === '' ? 'inbox' : arg;
-    if (!PLACES.includes(where)) return { text: 'Use /pr-watch [inbox|chat|pr], or /pr-watch stop.' };
-    if (watching !== undefined) {
-      return { text: `Already watching; plans go to ${watching.where}. /pr-watch stop stops it.` };
-    }
-    const run: Watching = { where, stopped: false, stopChild: () => undefined };
-    watching = run;
-    void watch($, run).finally(() => {
-      if (watching === run) watching = undefined;
-    });
-    return {
-      text:
-        `Watching the bot's open pull requests for review feedback, every 2 minutes. Plans go to ${where}. ` +
-        'It stops when this session ends, or with /pr-watch stop.',
-    };
   });
 };
+
+/** `/pr-watch stop`: stops the watcher, if one is running. */
+function stop($: EngineInterface) {
+  if (watching === undefined) return { text: "The watcher isn't running." };
+  watching.stopped = true;
+  watching.stopChild();
+  watching = undefined;
+  $.ui.status(undefined);
+  return { text: 'Stopped watching for review feedback.' };
+}
+
+/** `/pr-watch <where>`: starts the watcher, sending plans to `where`, unless one is already running. */
+function start($: EngineInterface, where: string) {
+  if (watching !== undefined) {
+    return { text: `Already watching; plans go to ${watching.where}. /pr-watch stop stops it.` };
+  }
+  const run: Watching = { where, stopped: false, stopChild: () => undefined };
+  watching = run;
+  void watch($, run).finally(() => {
+    if (watching === run) watching = undefined;
+  });
+  return {
+    text:
+      `Watching the bot's open pull requests for review feedback, every 2 minutes. Plans go to ${where}. ` +
+      'It stops when this session ends, or with /pr-watch stop.',
+  };
+}
 
 /** Runs the watcher again and again until it's stopped or fails twice in a row. */
 async function watch($: EngineInterface, run: Watching): Promise<void> {
