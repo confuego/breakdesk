@@ -37,8 +37,8 @@ export default defineConfig({
         // Migrations run once in global setup, outside the measured test workers. If one breaks, every scenario fails.
         'packages/*/src/migrate.ts',
         'packages/*/src/migrations/**',
-        // A program's entry point starts a server that keeps running, and exits the process if it can't start. It
-        // only wires settings into code the scenarios run in the test process (e.g. apps/gateway's startGateway).
+        // A program's main.ts only reads settings from the environment and calls the code that starts it (for
+        // apps/gateway, startGateway). The scenarios call that code themselves, so main.ts has nothing more to test.
         'apps/*/src/main.ts',
       ],
       reportsDirectory: 'coverage',
