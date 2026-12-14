@@ -29,7 +29,7 @@ export class AllocationRepository {
     await this.#db.insertInto('allocations').values(allocation).execute();
   }
 
-  /** What Maya sees first: how many filled shares reached client accounts, and what bounced. */
+  /** What the analyst sees first: how many filled shares reached client accounts, and what bounced. */
   async summaryFor(orderId: string): Promise<AllocationSummary | null> {
     const order = await this.#db
       .selectFrom('orders')

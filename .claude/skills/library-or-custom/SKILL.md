@@ -12,8 +12,8 @@ must trust, update and audit. This skill picks the cheaper of the two, and makes
 ## 1. Name the problem
 
 One sentence, in general terms: "build a markdown table", "parse CLI flags", "retry a call with backoff",
-"compare two versions". Then ask: is this **BreakDesk's own logic** (allocations, budgets, approvals, what Maya
-sees) or a **general problem** many programs share?
+"compare two versions". Then ask: is this **BreakDesk's own logic** (allocations, budgets, approvals, what the
+analyst sees) or a **general problem** many programs share?
 
 - **Our own logic:** write it, in the package it belongs to. Stop here.
 - **A general problem:** continue.

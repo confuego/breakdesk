@@ -31,7 +31,7 @@ export class BreakdeskWorld extends QuickPickleWorld {
   orderId: string | undefined;
   /** Accounts the scenario mentioned, by role ("a client account", "an unknown account") → generated ID. */
   readonly accounts = new Map<string, string>();
-  /** What Maya saw when she looked up allocations. `null` means the order wasn't found. */
+  /** What the analyst saw when they looked up allocations. `null` means the order wasn't found. */
   summary: AllocationSummary | null | undefined;
 
   /** Everything about the gateway in this scenario: how it starts, and what happened when it did. */
@@ -86,7 +86,7 @@ export class BreakdeskWorld extends QuickPickleWorld {
   }
 
   requireSummary(): AllocationSummary {
-    if (this.summary === undefined) throw new Error('Maya has not looked up allocations yet');
+    if (this.summary === undefined) throw new Error('The analyst has not looked up allocations yet');
     if (this.summary === null) throw new Error('Order was not found');
     return this.summary;
   }

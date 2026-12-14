@@ -87,7 +87,8 @@ Rules for anyone changing this repo, people and AI agents alike.
   Every tag is listed in [`features/README.md`](features/README.md); add a new tag there when you add its hook.
 - Each scenario gets its own database, cloned from a migrated template, so scenarios never see each other's data.
 - Feature files describe things by role ("an order", "an unknown account"), not by ID. Steps generate IDs
-  and keep them on the World.
+  and keep them on the World. People are named by their job ("the analyst", "the platform owner"), never by a
+  made-up name, in feature files, skills, docs and code comments.
 - The scenarios must exercise at least 80% of product code (lines, branches, functions); CI fails below that.
   Cover a gap with a scenario for the behaviour, not a test of the internals.
 - Developer tooling (packages tagged `type:tooling`, such as `packages/pr-feedback`) isn't product code: it has

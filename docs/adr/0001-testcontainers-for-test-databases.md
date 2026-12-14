@@ -85,7 +85,7 @@ test run starts
        └─ breakdesk_template: extension created, migrations applied        (once)
 scenario "An allocation rejected…"
   └─ CREATE DATABASE scenario_3f9a… TEMPLATE breakdesk_template            (≈20-50 ms: a file copy)
-  └─ steps insert an order and allocations, Maya looks them up
+  └─ steps insert an order and allocations, the analyst looks them up
   └─ DROP DATABASE scenario_3f9a…
 scenario "A fully allocated order…"     (in parallel, in its own scenario_8c1d… database)
 ```

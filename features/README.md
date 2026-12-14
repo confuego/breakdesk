@@ -66,4 +66,6 @@ scenario depends on but isn't about, or when the scenario connects as a role tha
 ## Writing scenarios
 
 - Describe things by role ("an order", "an unknown account"), never by ID. Steps generate IDs.
-- One behaviour per scenario, written in the user's words (Maya's), not the database's.
+- One behaviour per scenario, written in the user's words (the analyst's), not the database's.
+- People are named by their job ("the analyst", "the platform owner"), never by a made-up name: a role says what
+  the person can do and why they care, and a name only has to be learned.
