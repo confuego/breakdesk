@@ -29,8 +29,18 @@ type CallVariables = {
 /** A case ID: letters, digits, dots, dashes and underscores, so it's safe to write in a log line. */
 const CASE = /^[A-Za-z0-9._-]{1,100}$/u;
 
-/** The SDK sends the API key as `Authorization: Bearer <key>` (versions 1.x) or `x-api-key` (older versions). */
-const BEARER = /^Bearer (.+)$/iu;
+/**
+ * The SDK sends the API key as `Authorization: Bearer <key>` (versions 1.x) or `x-api-key` (older versions). HTTP
+ * lets the word "Bearer" be written in any case; the token itself is case-sensitive.
+ */
+const BEARER = 'bearer ';
+
+/** The token in an `Authorization: Bearer <token>` header, or undefined if there's no such header. */
+function bearerToken(authorization: string | undefined): string | undefined {
+  if (authorization === undefined || !authorization.toLowerCase().startsWith(BEARER)) return undefined;
+  const token = authorization.slice(BEARER.length);
+  return token === '' ? undefined : token;
+}
 
 /**
  * The request headers passed on to Anthropic. Every other header is dropped, so the agent's token, its case and
@@ -53,7 +63,7 @@ const ClaudeErrorSchema = type({ error: { type: 'string', message: 'string' } })
 /** The route agents call Claude through. */
 export function claudeRoutes(agents: Agents, anthropic: Anthropic, log: Logger) {
   const checkToken = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
-    const bearer = BEARER.exec(c.req.header('authorization') ?? '')?.[1];
+    const bearer = bearerToken(c.req.header('authorization'));
     const agent = agents.named(bearer ?? c.req.header('x-api-key'));
     if (agent === undefined) {
       return refuse(c, 401, 'authentication_error', 'The gateway needs a valid agent token as the API key');

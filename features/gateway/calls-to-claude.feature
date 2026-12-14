@@ -33,6 +33,12 @@ Feature: Agents call Claude through the gateway, and only with their own token a
     Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
     And Claude was not called
 
+  # The token is checked before the case, so someone without a token learns nothing about cases.
+  Scenario: A call with neither a token nor a case is refused for its token first
+    When someone asks Claude a question with neither a token nor a case
+    Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
+    And Claude was not called
+
   Scenario: A call with a token the gateway doesn't know is refused, and Claude is never called
     When someone asks Claude a question with a token the gateway doesn't know
     Then the agent is refused with status 401: The gateway needs a valid agent token as the API key

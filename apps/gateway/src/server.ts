@@ -59,8 +59,8 @@ export async function startGateway(options: StartOptions): Promise<Result<Gatewa
     server.listen(port);
     // Rejects if the port can't be used (e.g. it's taken): broken infrastructure, so it's thrown (ADR 0004), after
     // the watch is stopped.
-    await once(server, 'listening').catch((err: unknown) => {
-      agents.close();
+    await once(server, 'listening').catch(async (err: unknown) => {
+      await agents.close();
       throw err;
     });
     const address = server.address();
@@ -77,7 +77,7 @@ export async function startGateway(options: StartOptions): Promise<Result<Gatewa
       url: `http://localhost:${address.port}`,
       budget,
       close: async () => {
-        agents.close();
+        await agents.close();
         await server[Symbol.asyncDispose]();
       },
     });

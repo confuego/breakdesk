@@ -23,6 +23,11 @@ type ScenarioGateway = {
   /** Where the gateway's agents file is, once it has started. */
   agentsFile: string | undefined;
   /**
+   * How the agents file is laid out: a plain file, or the way Kubernetes mounts a Secret (the file is a link
+   * through `..data`, a link to a folder holding this version of the Secret).
+   */
+  agentsFileMount: 'file' | 'secret';
+  /**
    * Its environment: a made-up ANTHROPIC_API_KEY, and what the scenario sets. Never this machine's own variables,
    * so a scenario can't use a real key.
    */
@@ -64,6 +69,7 @@ export class BreakdeskWorld extends QuickPickleWorld {
     oldAgentToken: undefined,
     agentTokenExpires: Temporal.Now.plainDateISO('UTC').add({ years: 1 }),
     agentsFile: undefined,
+    agentsFileMount: 'file',
     env: { ANTHROPIC_API_KEY: `the-gateways-own-key-${randomBytes(8).toString('hex')}` },
     claude: undefined,
     running: undefined,

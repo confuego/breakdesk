@@ -14,9 +14,10 @@
 import { type } from 'arktype';
 import { Result } from 'better-result';
 import { createHash } from 'node:crypto';
-import { readFile, watch } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { once } from 'node:events';
+import { watch } from 'chokidar';
+import { readFile } from 'node:fs/promises';
+import { basename, dirname, relative, sep } from 'node:path';
 import { parse } from 'yaml';
 import { AgentsFileUnreadable, AgentsInvalid } from './errors.ts';
 import type { Logger } from './log.ts';
@@ -29,7 +30,7 @@ export type Agents = Readonly<{
   /** The agent whose token this is, or undefined for a missing or unknown token. */
   named: (token: string | undefined) => Agent | undefined;
   /** Stops watching the agents file for changes. */
-  close: () => void;
+  close: () => Promise<void>;
 }>;
 
 /** A SHA-256 hash in hex, as `sha256sum` prints it. */
@@ -38,7 +39,7 @@ const HashSchema = type(/^[0-9a-f]{64}$/u).describe('a SHA-256 hash in hex: 64 c
 /** A day, written like 2027-03-01. The token stops working at the start of that day, in UTC. */
 const ExpiresSchema = type(/^\d{4}-\d{2}-\d{2}$/u)
   .describe('a day written like 2027-03-01')
-  .narrow((day, ctx) => isRealDay(day) || ctx.mustBe('a day that exists, such as 2027-03-01'))
+  .and(type('string.date.iso').describe('a day that exists, such as 2027-03-01'))
   .pipe((day) => Temporal.PlainDate.from(day).toZonedDateTime('UTC').toInstant());
 
 /** The agents file's shape. Any other key is refused, so a misspelt setting isn't silently ignored. */
@@ -49,12 +50,16 @@ const AgentsFileSchema = type({
 /** An agent's name: lowercase letters, digits and dashes, so it's safe to write in a log line. */
 const NAME = /^[a-z0-9-]{1,64}$/u;
 
-/** Waits this long after the file changes before reading it, so a file still being written is read once, whole. */
+/**
+ * How long the file must stay the same before it's read, so a file still being written is read once, whole
+ * (chokidar's `awaitWriteFinish`).
+ */
 const SETTLE_MS = 100;
 
 /**
- * Reads the agents from the file at `path`, then keeps watching its folder. When the file changes, the gateway reads
- * it again. A changed file that can't be used is logged and ignored: the gateway keeps the agents it had.
+ * Reads the agents from the file at `path`, then keeps watching its folder with chokidar. When anything in the
+ * folder changes, the gateway reads the file again. A changed file that can't be used is logged and ignored: the
+ * gateway keeps the agents it had.
  */
 export async function watchAgents(
   path: string,
@@ -63,34 +68,51 @@ export async function watchAgents(
   const first = await readAgents(path);
   if (first.isErr()) return first;
   let byHash = first.value;
-  const stop = new AbortController();
-  // A Kubernetes Secret is updated by swapping a link in its folder, not by writing the file, so the folder is
-  // watched rather than the file.
-  const changes = watch(dirname(path), { signal: stop.signal });
-  void (async () => {
-    try {
-      for await (const change of changes) {
-        log.debug({ 'file.name': change.filename }, "The agents file's folder changed");
-        // Every change in the next SETTLE_MS is covered by the one read below.
-        await sleep(SETTLE_MS, undefined, { signal: stop.signal });
-        const read = await readAgents(path);
+  // Each read gets a number, and only the latest one started is used, so a slow read can't undo a newer one.
+  let latest = 0;
+  const reread = (): void => {
+    latest += 1;
+    const thisRead = latest;
+    readAgents(path).then(
+      (read) => {
+        if (thisRead !== latest) return;
         if (read.isOk()) {
           byHash = read.value;
           log.info({ 'breakdesk.agents.count': byHash.size }, 'Read the changed agents file');
         } else {
           log.error({ err: read.error }, `${read.error.message}. The gateway keeps the agents it had`);
         }
-      }
-    } catch (err) {
-      // Stopping the watch ends the loop with an AbortError: that's `close`, not a failure.
-      if (!stop.signal.aborted) log.error({ err }, 'Stopped watching the agents file: changes to it are ignored');
-    }
-  })();
+      },
+      // readAgents returns its failures, so this is a bug: log it, and keep the agents the gateway had.
+      (err: unknown) => {
+        log.error({ err }, 'Reading the changed agents file failed. The gateway keeps the agents it had');
+      },
+    );
+  };
+  // A Kubernetes Secret is updated by swapping a link in its folder, not by writing the file, so the folder is
+  // watched rather than the file. Only the file itself and that link (`..data`) matter: Kubernetes first writes the
+  // new version into a folder of its own, which would otherwise be read too early.
+  const folder = dirname(path);
+  const matters = (changed: string) => {
+    const [top] = relative(folder, changed).split(sep);
+    return top === basename(path) || top === '..data';
+  };
+  const watcher = watch(folder, {
+    ignoreInitial: true,
+    awaitWriteFinish: { stabilityThreshold: SETTLE_MS, pollInterval: SETTLE_MS / 4 },
+  })
+    .on('all', (event, changed) => {
+      log.debug({ 'file.path': changed, 'file.event': event }, "The agents file's folder changed");
+      if (matters(changed)) reread();
+    })
+    .on('error', (err) => {
+      log.error({ err }, "Couldn't watch the agents file: changes to it may be missed until the gateway restarts");
+    });
+  // Chokidar reports changes only once it has scanned the folder; until then, a change would be missed.
+  await once(watcher, 'ready');
   return Result.ok({
     named: (token) => (token === undefined ? undefined : byHash.get(sha256(token))),
-    close: () => {
-      stop.abort();
-    },
+    close: () => watcher.close(),
   });
 }
 
@@ -125,17 +147,6 @@ async function readAgents(path: string): Promise<Result<Map<string, Agent>, Agen
     }
     return Result.ok(byHash);
   });
-}
-
-/** Whether a day written like 2027-03-01 exists: 2027-02-31 doesn't. */
-function isRealDay(day: string): boolean {
-  try {
-    Temporal.PlainDate.from(day, { overflow: 'reject' });
-    return true;
-  } catch {
-    // Temporal throws a RangeError for a day that doesn't exist; that's the answer, not a failure to log.
-    return false;
-  }
 }
 
 function sha256(text: string): string {

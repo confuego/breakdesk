@@ -36,3 +36,13 @@ Feature: Agent tokens stop working on a set day, and can be swapped while the ga
     Then the gateway logs an error: The agents file can't be used: it must name at least one agent
     When an agent asks Claude a question for a case
     Then the agent gets Claude's answer
+
+  # Kubernetes doesn't rewrite a Secret's file: it writes the new version to a new folder and swaps a link to it.
+  Scenario: A token swapped the way Kubernetes updates a Secret works at once, and the old one stops working
+    Given the agents file is mounted the way Kubernetes mounts a Secret
+    And the gateway is running
+    When the Secret is updated to give the agent a new token
+    And an agent asks Claude a question for a case
+    Then the agent gets Claude's answer
+    When someone asks Claude a question with the agent's old token
+    Then the agent is refused with status 401: The gateway needs a valid agent token as the API key

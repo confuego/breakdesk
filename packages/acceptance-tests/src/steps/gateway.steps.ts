@@ -4,7 +4,7 @@ import Anthropic, { APIError } from '@anthropic-ai/sdk';
 import { type } from 'arktype';
 import { createHash } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
@@ -116,8 +116,11 @@ async function startGateway(world: BreakdeskWorld) {
   if (gateway.budgetFileText !== null) {
     await writeFile(budgetFile, gateway.budgetFileText ?? stringify(gateway.budgetFile));
   }
-  const agentsFile = join(gateway.tempDir, 'agents.yaml');
-  if (gateway.agentsFileText !== null) {
+  const agentsFile =
+    gateway.agentsFileMount === 'secret'
+      ? await mountSecret(join(gateway.tempDir, 'secret'), agentsFileText(world))
+      : join(gateway.tempDir, 'agents.yaml');
+  if (gateway.agentsFileMount === 'file' && gateway.agentsFileText !== null) {
     await writeFile(agentsFile, gateway.agentsFileText ?? agentsFileText(world));
   }
   gateway.agentsFile = agentsFile;
@@ -250,6 +253,46 @@ function callWithToken(world: BreakdeskWorld, token: string) {
 }
 
 // The SDK won't send a call without a key, so this one is sent as a plain HTTP request, as anyone could.
+// Kubernetes mounts a Secret as a folder where each file is a link through `..data`, itself a link to a folder holding
+// the current version. An update writes a new version's folder, then swaps the `..data` link in one step.
+async function mountSecret(folder: string, text: string): Promise<string> {
+  await mkdir(join(folder, '..version-1'), { recursive: true });
+  await writeFile(join(folder, '..version-1', 'agents.yaml'), text);
+  await symlink('..version-1', join(folder, '..data'));
+  await symlink(join('..data', 'agents.yaml'), join(folder, 'agents.yaml'));
+  return join(folder, 'agents.yaml');
+}
+
+Given('the agents file is mounted the way Kubernetes mounts a Secret', (world) => {
+  world.gateway.agentsFileMount = 'secret';
+});
+
+When('the Secret is updated to give the agent a new token', async (world) => {
+  const { agentsFile, log } = world.gateway;
+  if (agentsFile === undefined) throw new Error('No agents file: start the gateway first');
+  world.gateway.oldAgentToken = world.gateway.agentToken;
+  world.gateway.agentToken = randomBytes(32).toString('base64url');
+  const folder = join(agentsFile, '..');
+  await mkdir(join(folder, '..version-2'));
+  await writeFile(join(folder, '..version-2', 'agents.yaml'), agentsFileText(world));
+  const before = log.length;
+  await symlink('..version-2', join(folder, '..data_tmp'));
+  await rename(join(folder, '..data_tmp'), join(folder, '..data'));
+  await expect
+    .poll(() => log.slice(before).some((line) => line.includes('Read the changed agents file')), { timeout: 5000 })
+    .toBe(true);
+});
+
+When('someone asks Claude a question with neither a token nor a case', async (world) => {
+  const response = await fetch(`${world.requireGateway().url}/v1/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify(QUESTION),
+  });
+  const body = ErrorAnswerSchema.assert(await response.json());
+  world.gateway.agentsReply = APIError.generate(response.status, body, undefined, response.headers);
+});
+
 When('someone asks Claude a question without a token', async (world) => {
   const response = await fetch(`${world.requireGateway().url}/v1/messages`, {
     method: 'POST',
