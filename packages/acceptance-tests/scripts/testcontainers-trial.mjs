@@ -47,7 +47,7 @@ const startMs = readFileSync(timingsFile, 'utf8')
 const seconds = (ms) => (ms === undefined ? '–' : `${(ms / 1000).toFixed(1)} s`);
 const percentile = (p) => startMs[Math.min(startMs.length - 1, Math.floor((p / 100) * startMs.length))];
 const result = {
-  date: new Date().toISOString(),
+  date: Temporal.Now.instant().toString(),
   where: process.env.CI ? 'github-actions' : 'local',
   runs,
   failedRuns: failures.length,
