@@ -14,9 +14,7 @@
     "max-lines-per-function": "off",
     "max-lines": "off",
     "import/max-dependencies": "off",
-    // base JavaScript rules typescript-eslint says to turn off in TypeScript: TypeScript itself catches a real
-    // redeclaration (and allows ArkType's value-and-type pair of one name), and typescript/require-await replaces the base rule;
-    "no-redeclare": "off",
+    // typescript-eslint says to turn this base JavaScript rule off in TypeScript: typescript/require-await replaces it;
     "require-await": "off",
     // typed code passes undefined on purpose (unwrapOr(undefined), vi.stubEnv(name, undefined)), so only flag it
     // where it's truly useless: `return undefined` and the like;
