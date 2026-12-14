@@ -27,7 +27,7 @@ export const github = setupServer(
     HttpResponse.json(
       {
         token: botToken,
-        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        expires_at: Temporal.Now.instant().add({ hours: 1 }).toString(),
         permissions: { contents: 'write', pull_requests: 'write' },
         repository_selection: 'selected',
       },

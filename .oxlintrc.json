@@ -38,6 +38,23 @@
         "additionalTestBlockFunctions": ["Given", "When", "Then"]
       }
     ],
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "Date",
+        "message": "Use Temporal instead of Date: Temporal.Now.instant() for now, Temporal.Instant.from() and Temporal.PlainDate.from() to read text. Date silently turns a wrong day such as 2027-02-31 into another one. See AGENTS.md."
+      }
+    ],
+    "typescript/no-restricted-types": [
+      "error",
+      {
+        "types": {
+          "Date": {
+            "message": "Use Temporal instead of Date: Temporal.Now.instant() for now, Temporal.Instant.from() and Temporal.PlainDate.from() to read text. Date silently turns a wrong day such as 2027-02-31 into another one. See AGENTS.md."
+          }
+        }
+      }
+    ],
     "no-restricted-imports": [
       "error",
       {

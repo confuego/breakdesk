@@ -60,6 +60,8 @@ Rules for anyone changing this repo, people and AI agents alike.
   every line carries, and no secrets. AI agents run it over the diff before every PR that changes code: every
   `catch` or `except` must log the error, return it, or say why ignoring it is safe.
 - Validate data from outside the program (requests, tool inputs, files) at the boundary with ArkType.
+- Use `Temporal` for dates and times, never `Date`: `Date` turns a wrong day such as 2027-02-31 into 3 March
+  without an error, and mixes up time zones. oxlint blocks `Date` (`no-restricted-globals`, `no-restricted-types`).
 - Expected failures (not found, over budget, a migration failing) are returned as a `Result`, not thrown
   ([ADR 0004](docs/adr/0004-expected-failures-are-returned-as-results.md)). Throw only for bugs and broken infrastructure.
 - Database access goes through a data package (e.g. `packages/oms-data`): schema types, Kysely migrations and
