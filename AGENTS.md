@@ -110,7 +110,7 @@ Rules for anyone changing this repo, people and AI agents alike.
   `PATH`). It's still versioned and gets a changelog (its new commands are `feat`), but a release of it never
   triggers a deployment.
 - Shared steps live in `packages/acceptance-tests/src/steps/`, one file per domain.
-- A scenario sets the time with "Given the time is 2027-02-20 09:00 UTC" and moves it with "When 15 days pass".
+- A scenario sets the time with "Given the time is 2027-02-20T09:00Z" and moves it with "When 15 days pass".
   Everything in the test process sees it (`Temporal.Now`, `Date.now()`, the gateway), so code reads the time as usual.
   Postgres keeps its own clock, which scenarios can't set (see Code).
 

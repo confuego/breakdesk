@@ -68,12 +68,13 @@ scenario depends on but isn't about, or when the scenario connects as a role tha
 A scenario can set the time, and move it forward:
 
 ```gherkin
-Given the time is 2027-02-20 09:00 UTC
+Given the time is 2027-02-20T09:00Z
 When 15 days pass
 ```
 
-Times are always UTC. Without "Given the time is", a scenario runs at the real time, and "When 15 days pass" counts
-from now.
+The time is any ISO 8601 day or time: `2027-02-20` (the start of that day, UTC), `2027-02-20T09:00Z`, or
+`2027-02-20T09:00+05:00`. A time without `Z` or an offset is read as UTC. Without "Given the time is", a scenario runs
+at the real time, and "When 15 days pass" counts from now.
 
 - **What sees it:** everything in the test process: `Temporal.Now`, `Date.now()`, and the gateway, which runs there.
   It uses Vitest's `vi.setSystemTime`, plus `Temporal.Now` pointed at the same time.
