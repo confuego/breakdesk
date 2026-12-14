@@ -14,24 +14,24 @@ import { NoBotForRepo, SettingsInvalid, SettingsMissing, SettingsUnwritable } fr
 /** The rule for each field of a bot, so the setup screen checks answers the same way. */
 export const BotField = {
   /** The app's slug, as in its URL (github.com/apps/<name>); commits show as `<name>[bot]`. */
-  name: type(/^[a-z0-9-]+$/),
-  appId: type(/^\d+$/),
+  name: type(/^[a-z0-9-]+$/u),
+  appId: type(/^\d+$/u),
   privateKeyPath: type('string > 0'),
   /** A repo, as `owner/repo`. */
-  repo: type(/^[\w.-]+\/[\w.-]+$/),
+  repo: type(/^[\w.-]+\/[\w.-]+$/u),
 };
 
-const Bot = type({
+const BotSchema = type({
   name: BotField.name,
   appId: BotField.appId,
   privateKeyPath: BotField.privateKeyPath,
   /** Repos this bot works on. */
   repos: BotField.repo.array().atLeastLength(1),
 });
-export type Bot = typeof Bot.infer;
+export type Bot = typeof BotSchema.infer;
 
-const Settings = type({ bots: Bot.array() });
-export type Settings = typeof Settings.infer;
+const SettingsSchema = type({ bots: BotSchema.array() });
+export type Settings = typeof SettingsSchema.infer;
 
 /**
  * Where the settings file is, checking in this order:
@@ -73,7 +73,7 @@ export async function readSettings(
       try: (): unknown => JSON.parse(text),
       catch: (cause) => new SettingsInvalid({ path, message: `${path} is not valid JSON: ${String(cause)}` }),
     });
-    const settings = Settings(json);
+    const settings = SettingsSchema(json);
     return settings instanceof type.errors
       ? Result.err(new SettingsInvalid({ path, message: `${path}: ${settings.summary}` }))
       : Result.ok(settings);

@@ -3,9 +3,22 @@
   "plugins": ["typescript", "unicorn", "import", "node", "vitest"],
   "categories": {
     "correctness": "error",
-    "suspicious": "error"
+    "suspicious": "error",
+    "pedantic": "error"
   },
   "rules": {
+    // off until each gets its own PR, which fixes what it flags and turns it on: readonly parameters (120 places), and
+    // the size limits (16 error classes, 17 long functions, 1 long file, 3 files with many imports);
+    "typescript/prefer-readonly-parameter-types": "off",
+    "max-classes-per-file": "off",
+    "max-lines-per-function": "off",
+    "max-lines": "off",
+    "import/max-dependencies": "off",
+    // typescript-eslint says to turn this base JavaScript rule off in TypeScript: typescript/require-await replaces it;
+    "require-await": "off",
+    // typed code passes undefined on purpose (unwrapOr(undefined), vi.stubEnv(name, undefined)), so only flag it
+    // where it's truly useless: `return undefined` and the like;
+    "unicorn/no-useless-undefined": ["error", { "checkArguments": false, "checkArrowFunctionBody": false }],
     "typescript/no-non-null-assertion": "error",
     "typescript/consistent-type-assertions": [
       "error",
@@ -47,6 +60,17 @@
       "files": ["packages/*-data/**"],
       "rules": {
         "no-restricted-imports": "off"
+      }
+    },
+    {
+      // Plain JavaScript files aren't in any tsconfig, so the rules that need types see every value as unknown.
+      "files": ["**/*.mjs", "**/*.js"],
+      "rules": {
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/strict-boolean-expressions": "off"
       }
     }
   ]

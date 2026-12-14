@@ -71,7 +71,12 @@ let answers: [question: string, keys: string][] = [];
 export function willAnswer(...pairs: [question: string, keys: string][]): void {
   answers = pairs;
 }
-export const key = { enter: '\r', ctrlC: '\u0003', backspace: '\u007f' };
+/** This test's own state folder (XDG_STATE_HOME), set before each test. */
+let stateHome = '';
+/** A file in pr-feedback's state folder for this test, e.g. `stateFile('watch.json')`. */
+export const stateFile = (...parts: string[]): string => join(stateHome, 'pr-feedback', ...parts);
+
+export const key = { enter: '\r', ctrlC: '\u0003', backspace: '\u007F' };
 
 export let dir = '';
 export let settingsPath = '';
@@ -92,7 +97,9 @@ beforeAll(async () => {
   });
   await writeFile(keyPath, privateKey);
 });
-afterAll(() => github.close());
+afterAll(() => {
+  github.close();
+});
 
 beforeEach(async () => {
   answers = [];
@@ -104,7 +111,8 @@ beforeEach(async () => {
   vi.stubEnv('FAKE_CALLS', join(dir, `calls-${crypto.randomUUID()}.jsonl`));
   vi.stubEnv('FAKE_ORIGIN', '');
   // The log file goes in this test's own folder, never the real ~/.local/state.
-  vi.stubEnv('XDG_STATE_HOME', join(dir, `state-${crypto.randomUUID()}`));
+  stateHome = join(dir, `state-${crypto.randomUUID()}`);
+  vi.stubEnv('XDG_STATE_HOME', stateHome);
   vi.stubEnv('PR_FEEDBACK_LOG', undefined);
 });
 afterEach(() => {
@@ -129,7 +137,9 @@ export async function pr(...argv: string[]) {
     const next = answers[0];
     if (next !== undefined && String(chunk).includes(next[0])) {
       answers.shift();
-      setImmediate(() => input.write(next[1]));
+      setImmediate(() => {
+        input.write(next[1]);
+      });
     }
     return true;
   });
@@ -147,11 +157,15 @@ export async function pr(...argv: string[]) {
   Object.assign(stderrStream, { isTTY: process.env['FAKE_TERMINAL'] === '1' });
   const program = createProgram(input, stderrStream);
   // Commander copies these settings only to commands created after them, so set them on every command.
-  for (const command of [program, ...program.commands]) {
-    command
-      .exitOverride()
-      .configureOutput({ writeErr: (message) => (stderr += message), writeOut: (message) => (stdout += message) });
-  }
+  const output = {
+    writeErr: (message: string) => {
+      stderr += message;
+    },
+    writeOut: (message: string) => {
+      stdout += message;
+    },
+  };
+  for (const command of [program, ...program.commands]) command.exitOverride().configureOutput(output);
   let exitCode = 0;
   try {
     await program.parseAsync(argv, { from: 'user' });
