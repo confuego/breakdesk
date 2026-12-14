@@ -81,6 +81,10 @@ One plan item per request, in the order they appear. Each item says:
 - **Checks it needs:** the library-or-custom skill if the fix adds a helper or dependency; the pr-scope skill
   if it's an unrelated change that belongs in its own PR (say so, and plan that PR separately).
 
+When a plan or reply says what a file, doc or PR contains ("the README says…", "a scenario already covers…", "#12
+brings this in"), quote it, from a read done for that answer: `grep` the file, or `git diff --stat` the PR. Writing
+it from memory gives the person a wrong fact they'll rely on.
+
 ## 4. Get the plan approved
 
 Nothing is changed until the person approves. Silence isn't approval: wait for an explicit yes, per item or for
