@@ -29,7 +29,7 @@ Sources: [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.
 | 2   | Does it add a capability a user of a released package can use (a new repository method, a new tool, new behaviour in a feature file)?                    | `feat`     | minor bump of each package it touches |
 | 3   | Does it correct wrong behaviour of product code that already shipped (a released package, a chart, a service)?                                           | `fix`      | patch bump of each package it touches |
 | 4   | Does it make product code faster or lighter without changing behaviour?                                                                                  | `perf`     | patch bump                            |
-| 5   | Does it restructure product code without changing behaviour?                                                                                             | `refactor` | none                                  |
+| 5   | Does it restructure product code without changing behaviour?                                                                                             | `refactor` | patch bump of each package it touches |
 | 6   | Is it only tests or test tooling: `features/`, step code, seeds, `packages/acceptance-tests` (including its scripts, like the Testcontainers trial)?     | `test`     | none                                  |
 | 7   | Is it only dependencies or build and tool configuration: `package.json` versions, the lockfile, `mise.toml`, `nx.json`, `tsconfig`, oxlint, oxfmt, knip? | `build`    | none                                  |
 | 8   | Is it only CI: `.github/workflows/`, `.github/scripts/`?                                                                                                 | `ci`       | none                                  |
@@ -40,6 +40,9 @@ Sources: [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.
 A **breaking change** to a released package adds `!` after the type or scope (`feat(oms-data)!: ...`) and a
 `BREAKING CHANGE: <what breaks and how to migrate>` footer, whatever the type. It's a major bump, even before 1.0: a
 breaking change to a 0.x package releases 1.0.0 (`adjustSemverBumpsForZeroMajorVersion` is off in `nx.json`). A migration that the previous release can't run on is breaking; see ADR 0002 before writing one.
+
+A `refactor` releases a patch even though behaviour doesn't change: the code that ships is different, so the
+running version should say so, and a refactor that breaks something can be traced to its own release.
 
 Traps:
 
