@@ -72,6 +72,10 @@ Rules for anyone changing this repo, people and AI agents alike.
   `timestamptz NOT NULL` with no default, and code passes the value in (`Temporal.Now.instant()`). Don't use `now()`,
   `CURRENT_TIMESTAMP` or plain `timestamp`. That way a scenario's time reaches what's stored, and every time is kept
   in UTC: Postgres stores a `timestamptz` as UTC.
+- `timestamptz` keeps the moment but drops the zone it was written in. Where local time matters (a trade's market
+  day, a person's working hours), keep the zone's name in a column beside it, `<column>_zone text`, holding a name
+  such as `America/New_York` (not an offset like `-05:00`, which doesn't say which daylight-saving rules apply).
+  Read the pair back as a `Temporal.ZonedDateTime`. Machine events (a token expired, a call was made) store UTC only.
 - Expected failures (not found, over budget, a migration failing) are returned as a `Result`, not thrown
   ([ADR 0004](docs/adr/0004-expected-failures-are-returned-as-results.md)). Throw only for bugs and broken infrastructure.
 - Database access goes through a data package (e.g. `packages/oms-data`): schema types, Kysely migrations and
