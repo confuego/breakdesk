@@ -18,7 +18,7 @@ export interface ParameterTypes {
 // "10,000" reads naturally to Maya; {shares} turns it into 10000.
 defineParameterType({
   name: 'shares',
-  regexp: /\d{1,3}(?:,\d{3})+|\d+/,
+  regexp: /\d{1,3}(?:,\d{3})+|\d+/u,
   transformer: (s: string) => Number(s.replaceAll(',', '')),
 });
 
@@ -26,10 +26,10 @@ defineParameterType({
 // so amounts compare exactly.
 defineParameterType({
   name: 'dollars',
-  regexp: /\$\d+(?:\.\d+)?/,
+  regexp: /\$\d+(?:\.\d+)?/u,
   transformer: (s: string) => Math.round(Number(s.slice(1)) * 1_000_000),
 });
 
 // The rest of the line, as written: for text that has its own quotes and apostrophes, such as an error message.
 // It must come last in a step's text.
-defineParameterType({ name: 'text', regexp: /.+/, transformer: (s: string) => s });
+defineParameterType({ name: 'text', regexp: /.+/u, transformer: (s: string) => s });

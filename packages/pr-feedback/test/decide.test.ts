@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { BranchName, decide, Sha, type Facts, type GoneBranch, type PullRequest } from '../src/cleanup.ts';
 
 function checked<T>(value: T | type.errors): T {
-  if (value instanceof type.errors) throw new Error(value.summary);
+  if (value instanceof type.errors) throw new TypeError(value.summary);
   return value;
 }
 const tip = checked(Sha('a'.repeat(40)));

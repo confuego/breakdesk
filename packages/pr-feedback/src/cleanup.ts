@@ -19,7 +19,7 @@ import type { BotSession } from './github-app.ts';
 import type { Logger } from './log.ts';
 
 /** A commit ID: 40 hex characters. */
-export const Sha = type(/^[0-9a-f]{40}$/).brand('Sha');
+export const Sha = type(/^[0-9a-f]{40}$/u).brand('Sha');
 export type Sha = typeof Sha.infer;
 
 /** A local branch name, as git prints it (`feat/x`, not `refs/heads/feat/x`). */
@@ -252,9 +252,9 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
 
 /** A worktree as `git worktree list` describes it: an absolute folder, its commit, and its branch if it's on one. */
 const ListedWorktree = type({
-  path: /^\//,
+  path: /^\//u,
   head: Sha,
-  'branch?': type(/^refs\/heads\/.+$/)
+  'branch?': type(/^refs\/heads\/.+$/u)
     .pipe((ref) => ref.slice('refs/heads/'.length))
     .to(BranchName),
 });

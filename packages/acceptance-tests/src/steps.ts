@@ -34,7 +34,7 @@ function isParameterName(name: string): name is keyof ParameterTypes {
 
 /** Runtime half of StepArgs: do the values QuickPickle passed have the types the step's text promises? */
 function argsMatch<Text extends string>(text: Text, args: unknown[]): args is StepArgs<Text> {
-  const names = [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? '');
+  const names = [...text.matchAll(/\{(\w+)\}/gu)].map((m) => m[1] ?? '');
   return (
     names.length === args.length &&
     names.every((name, i) => isParameterName(name) && typeof args[i] === runtimeType[name])
@@ -45,10 +45,10 @@ function typed(register: typeof qpGiven) {
   return <Text extends string>(text: Text, step: Step<Text>): void => {
     register(text, (world: unknown, ...args: unknown[]) => {
       if (!(world instanceof BreakdeskWorld))
-        throw new Error('Step received an unexpected world; is steps.ts in setupFiles?');
+        throw new TypeError('Step received an unexpected world; is steps.ts in setupFiles?');
       // QuickPickle appends the step's data table or doc string (undefined when there is none).
       // Typed steps don't take those yet; when one needs to, add it to StepArgs.
-      const placeholderCount = text.match(/\{\w+\}/g)?.length ?? 0;
+      const placeholderCount = text.match(/\{\w+\}/gu)?.length ?? 0;
       const values = args.slice(0, placeholderCount);
       if (args.slice(placeholderCount).some((extra) => extra !== undefined)) {
         throw new Error(`Step "${text}" got a data table or doc string, which typed steps don't support yet`);

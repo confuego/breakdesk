@@ -178,7 +178,7 @@ describe('pr-feedback watch', () => {
     const path = join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', 'watch.json');
     await writeFile(path, '{"not": "this"}');
     const { stdout, stderr } = await pr('watch', '--every', '0.01');
-    expect(stderr).toMatch(/^pr-feedback: warning: Starting afresh: .*watch\.json isn't what the watcher writes/m);
+    expect(stderr).toMatch(/^pr-feedback: warning: Starting afresh: .*watch\.json isn't what the watcher writes/mu);
     expect(JSON.parse(stdout)).toMatchObject({ comments: [1] });
   });
 

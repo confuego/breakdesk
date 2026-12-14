@@ -14,11 +14,11 @@ import { NoBotForRepo, SettingsInvalid, SettingsMissing, SettingsUnwritable } fr
 /** The rule for each field of a bot, so the setup screen checks answers the same way. */
 export const BotField = {
   /** The app's slug, as in its URL (github.com/apps/<name>); commits show as `<name>[bot]`. */
-  name: type(/^[a-z0-9-]+$/),
-  appId: type(/^\d+$/),
+  name: type(/^[a-z0-9-]+$/u),
+  appId: type(/^\d+$/u),
   privateKeyPath: type('string > 0'),
   /** A repo, as `owner/repo`. */
-  repo: type(/^[\w.-]+\/[\w.-]+$/),
+  repo: type(/^[\w.-]+\/[\w.-]+$/u),
 };
 
 const Bot = type({

@@ -95,7 +95,8 @@ export default async function setup(project: TestProject) {
   const roles = values.postgres.roles.map((r) => r.name);
   project.provide('postgres', { image, adminUrl, ...server, roles, templateDb: TEMPLATE_DB, startMs });
   // The Testcontainers trial (packages/acceptance-tests/scripts/testcontainers-trial.mjs) collects start times here.
-  if (process.env.TRIAL_TIMINGS_FILE) await appendFile(process.env.TRIAL_TIMINGS_FILE, `${startMs}\n`);
+  const timingsFile = process.env.TRIAL_TIMINGS_FILE;
+  if (timingsFile !== undefined && timingsFile !== '') await appendFile(timingsFile, `${startMs}\n`);
 
   return async () => {
     await container?.stop();
@@ -103,7 +104,7 @@ export default async function setup(project: TestProject) {
 }
 
 /** A Postgres identifier we can safely put into SQL: role names come from a file. */
-const identifier = type(/^[a-z_][a-z0-9_]*$/);
+const identifier = type(/^[a-z_][a-z0-9_]*$/u);
 
 /** The part of the chart's values the tests rely on. Validated, so a renamed key fails with a clear message. */
 const ChartValues = type({
@@ -115,14 +116,14 @@ const ChartValues = type({
 
 async function chartValues(): Promise<typeof ChartValues.infer> {
   const values = ChartValues(parse(await readFile(`${workspaceRoot}infra/charts/breakdesk/values.yaml`, 'utf8')));
-  if (values instanceof type.errors) throw new Error(`infra/charts/breakdesk/values.yaml: ${values.summary}`);
+  if (values instanceof type.errors) throw new TypeError(`infra/charts/breakdesk/values.yaml: ${values.summary}`);
   return values;
 }
 
 async function anyFeatureTagged(tag: string): Promise<boolean> {
   for await (const file of glob('features/**/*.feature', { cwd: workspaceRoot })) {
     const text = await readFile(`${workspaceRoot}${file}`, 'utf8');
-    if (new RegExp(`(^|\\s)${tag}(\\s|$)`, 'm').test(text)) return true;
+    if (new RegExp(`(^|\\s)${tag}(\\s|$)`, 'mu').test(text)) return true;
   }
   return false;
 }

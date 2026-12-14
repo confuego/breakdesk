@@ -23,7 +23,7 @@ describe('running gh and git as the bot', () => {
       '-c',
       'credential.helper=',
       '-c',
-      expect.stringMatching(/^credential\.https:\/\/github\.com\.helper=!.*\$PR_FEEDBACK_TOKEN/),
+      expect.stringMatching(/^credential\.https:\/\/github\.com\.helper=!.*\$PR_FEEDBACK_TOKEN/u),
     ]);
     expect(call?.args.slice(4)).toEqual(['push', '--force-with-lease', '-u', 'origin', 'a-branch']);
     expect(call?.env.PR_FEEDBACK_TOKEN).toBe(botToken);
@@ -66,39 +66,44 @@ describe('running gh and git as the bot', () => {
 });
 
 describe('failures', () => {
-  test.each([
+  // Each case: the situation, what sets it up, and the message pr-feedback should print.
+  test.each<[string, () => unknown, RegExp]>([
     [
       'no settings file',
-      async () => vi.stubEnv('PR_FEEDBACK_CONFIG', join(dir, 'missing.json')),
-      /No settings file at .*\nRun `pnpm pr-feedback setup` to connect a bot to this repo\./,
+      () => vi.stubEnv('PR_FEEDBACK_CONFIG', join(dir, 'missing.json')),
+      /No settings file at .*\nRun `pnpm pr-feedback setup` to connect a bot to this repo\./u,
     ],
     [
       'settings that are not JSON',
       async () => writeSettings('{'),
-      /is not valid JSON.*\nFix .*, or delete it and run `pnpm pr-feedback setup`\./,
+      /is not valid JSON.*\nFix .*, or delete it and run `pnpm pr-feedback setup`\./u,
     ],
-    ['settings that fail validation', async () => writeSettings({ bots: [{ name: 'Not A Slug' }] }), /bots\[0\]\.name/],
+    [
+      'settings that fail validation',
+      async () => writeSettings({ bots: [{ name: 'Not A Slug' }] }),
+      /bots\[0\]\.name/u,
+    ],
     [
       'no bot for the repo',
-      async () => vi.stubEnv('PR_FEEDBACK_REPO', 'someone-else/other-repo'),
-      /No bot in the settings file works on someone-else\/other-repo\nRun `pnpm pr-feedback setup`/,
+      () => vi.stubEnv('PR_FEEDBACK_REPO', 'someone-else/other-repo'),
+      /No bot in the settings file works on someone-else\/other-repo\nRun `pnpm pr-feedback setup`/u,
     ],
     [
       'an origin that is not on GitHub',
-      async () => {
+      () => {
         vi.stubEnv('PR_FEEDBACK_REPO', '');
         vi.stubEnv('FAKE_ORIGIN', 'https://gitlab.com/a/b.git');
       },
-      /origin isn't a GitHub repo/,
+      /origin isn't a GitHub repo/u,
     ],
-    ['no origin remote at all', async () => vi.stubEnv('PR_FEEDBACK_REPO', ''), /origin isn't a GitHub repo/],
+    ['no origin remote at all', () => vi.stubEnv('PR_FEEDBACK_REPO', ''), /origin isn't a GitHub repo/u],
     [
       'a private key that cannot be read',
       async () =>
         writeSettings({
           bots: [{ name: 'example-bot', appId: '123', privateKeyPath: join(dir, 'missing.pem'), repos: [repo] }],
         }),
-      /Can't read example-bot's private key.*\nRun `pnpm pr-feedback setup` to connect a bot to this repo\. It asks for the key's path\./,
+      /Can't read example-bot's private key.*\nRun `pnpm pr-feedback setup` to connect a bot to this repo\. It asks for the key's path\./u,
     ],
     [
       'an app not installed on the repo',
@@ -108,7 +113,7 @@ describe('failures', () => {
             { name: 'example-bot', appId: '123', privateKeyPath: keyPath, repos: ['example-owner/not-installed'] },
           ],
         }).then(() => vi.stubEnv('PR_FEEDBACK_REPO', 'example-owner/not-installed')),
-      /example-bot isn't installed on example-owner\/not-installed\nInstall it at https:\/\/github\.com\/apps\/example-bot\/installations\/new, choosing example-owner\/not-installed\./,
+      /example-bot isn't installed on example-owner\/not-installed\nInstall it at https:\/\/github\.com\/apps\/example-bot\/installations\/new, choosing example-owner\/not-installed\./u,
     ],
   ])('%s: says why, exits 1, and runs nothing', async (_situation, arrange, message) => {
     await arrange();
@@ -125,13 +130,13 @@ describe('failures', () => {
       ),
     );
     const { stderr, exitCode } = await pr('token');
-    expect(stderr).toMatch(/Couldn't get a token for example-bot on example-owner\/example-repo/);
+    expect(stderr).toMatch(/Couldn't get a token for example-bot on example-owner\/example-repo/u);
     expect(exitCode).toBe(1);
   });
 
   test('an unknown command is an error', async () => {
     const { stderr, exitCode } = await pr('nope');
-    expect(stderr).toMatch(/unknown command 'nope'/);
+    expect(stderr).toMatch(/unknown command 'nope'/u);
     expect(exitCode).toBe(1);
   });
 });

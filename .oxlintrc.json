@@ -3,9 +3,28 @@
   "plugins": ["typescript", "unicorn", "import", "node", "vitest"],
   "categories": {
     "correctness": "error",
-    "suspicious": "error"
+    "suspicious": "error",
+    "pedantic": "error"
   },
   "rules": {
+    // pedantic rules turned off, each with why:
+    // marking every parameter readonly adds noise to nearly every function, for little safety in this codebase;
+    "typescript/prefer-readonly-parameter-types": "off",
+    // sizes and comment placement are judged in review, not by a fixed number;
+    "max-lines": "off",
+    "max-lines-per-function": "off",
+    "import/max-dependencies": "off",
+    "max-classes-per-file": "off",
+    "no-inline-comments": "off",
+    // base JavaScript rules typescript-eslint says to turn off in TypeScript: TypeScript itself catches a real
+    // redeclaration (and allows ArkType's value-and-type pair of one name), and typescript/require-await replaces the base rule;
+    "no-redeclare": "off",
+    "require-await": "off",
+    // typed code passes undefined on purpose (unwrapOr(undefined), vi.stubEnv(name, undefined)), so only flag it
+    // where it's truly useless: `return undefined` and the like;
+    "unicorn/no-useless-undefined": ["error", { "checkArguments": false, "checkArrowFunctionBody": false }],
+    // the conditionals it flags are in fakes that change GitHub's answer at a given check, not in a test's own steps;
+    "vitest/no-conditional-in-test": "off",
     "typescript/no-non-null-assertion": "error",
     "typescript/consistent-type-assertions": [
       "error",
@@ -47,6 +66,17 @@
       "files": ["packages/*-data/**"],
       "rules": {
         "no-restricted-imports": "off"
+      }
+    },
+    {
+      // Plain JavaScript files aren't in any tsconfig, so the rules that need types see every value as unknown.
+      "files": ["**/*.mjs", "**/*.js"],
+      "rules": {
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/strict-boolean-expressions": "off"
       }
     }
   ]

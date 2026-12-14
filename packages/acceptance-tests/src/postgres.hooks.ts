@@ -17,7 +17,7 @@ import { Seed } from './seed.ts';
 const sharedSeeds = fileURLToPath(new URL('./seeds/', import.meta.url));
 
 Before('@postgres', async (world: unknown) => {
-  if (!(world instanceof BreakdeskWorld)) throw new Error('Unexpected world');
+  if (!(world instanceof BreakdeskWorld)) throw new TypeError('Unexpected world');
   const postgres = inject('postgres');
   if (!postgres) throw new Error('Postgres was not started: no feature file is tagged @postgres');
 
@@ -50,7 +50,7 @@ After('@postgres', async (world: unknown) => {
   await world.oms?.close();
   const postgres = inject('postgres');
   const name = world.dbName;
-  if (!postgres || !name) return;
+  if (postgres === null || postgres === undefined || name === undefined || name === '') return;
   await withAdmin(postgres.adminUrl, (admin) => admin.query(`DROP DATABASE IF EXISTS ${name}`));
 });
 

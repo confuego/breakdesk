@@ -60,5 +60,5 @@ Then('recording another allocation for the order is refused', async (world) => {
       quantity: 1,
       status: 'ACCEPTED',
     }),
-  ).rejects.toThrow(/permission denied/);
+  ).rejects.toThrow(/permission denied/u);
 });

@@ -67,7 +67,7 @@ export async function migrate(db: Kysely<Database>): Promise<Result<string[], Mi
       },
     ]),
   );
-  const migrator = new Migrator({ db, provider: { getMigrations: async () => withTimeouts } });
+  const migrator = new Migrator({ db, provider: { getMigrations: () => Promise.resolve(withTimeouts) } });
   const { error, results = [] } = await migrator.migrateToLatest();
   if (error !== undefined) {
     const failed = results.find((r) => r.status === 'Error')?.migrationName;
