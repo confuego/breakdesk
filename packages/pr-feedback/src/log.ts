@@ -18,7 +18,7 @@ import { pino, type Logger } from 'pino';
 
 export type { Logger } from 'pino';
 
-const Level = type("'debug' | 'info' | 'warn' | 'error'");
+const LevelSchema = type("'debug' | 'info' | 'warn' | 'error'");
 
 /**
  * pr-feedback's folder for its log files and the watcher's record (`watch.json`): `$XDG_STATE_HOME/pr-feedback`,
@@ -51,7 +51,7 @@ export function createLogger(
   logFor?: LogFor,
   env: NodeJS.ProcessEnv = process.env,
 ): Logger {
-  const wanted = Level(env['PR_FEEDBACK_LOG'] ?? 'info');
+  const wanted = LevelSchema(env['PR_FEEDBACK_LOG'] ?? 'info');
   const stderrLevel = wanted instanceof type.errors ? 'info' : wanted;
   const path = logPath(logFor, env);
   mkdirSync(dirname(path), { recursive: true });
@@ -76,7 +76,7 @@ export function createLogger(
   return log;
 }
 
-const PinoLine = type({ level: 'number', msg: 'string', '[string]': 'unknown' });
+const PinoLineSchema = type({ level: 'number', msg: 'string', '[string]': 'unknown' });
 /** pino's number for warnings and errors. */
 const warnLevel = 40;
 const errorLevel = 50;
@@ -104,7 +104,7 @@ function forPeople(stderr: Writable, withFields: boolean): { write: (line: strin
   return {
     write(line) {
       const parsed: unknown = JSON.parse(line);
-      const entry = PinoLine(parsed);
+      const entry = PinoLineSchema(parsed);
       if (entry instanceof type.errors) return;
       const { level, msg, time: _time, ...fields } = entry;
       const marker = level >= warnLevel && level < errorLevel ? 'warning: ' : '';
