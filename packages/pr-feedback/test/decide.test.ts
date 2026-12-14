@@ -8,7 +8,7 @@ import {
   type Facts,
   type GoneBranch,
   type PullRequest,
-} from '../src/cleanup-read.ts';
+} from '../src/cleanup-types.ts';
 import { decide } from '../src/cleanup.ts';
 
 function checked<T>(value: T | type.errors): T {

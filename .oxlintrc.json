@@ -15,7 +15,7 @@
     // an import makes it harder to read;
     "import/max-dependencies": "off",
     // at most 300 lines of code in a file, not counting comments and blank lines, so explaining code never counts
-    // against it;
+    // against it. Over the limit, first move the file's types and schemas into <name>-types.ts (AGENTS.md, Code);
     "max-lines": ["error", { "skipComments": true, "skipBlankLines": true }],
     // typescript-eslint says to turn this base JavaScript rule off in TypeScript: typescript/require-await replaces it;
     "require-await": "off",
