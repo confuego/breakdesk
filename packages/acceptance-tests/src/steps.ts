@@ -25,9 +25,13 @@ const runtimeType = {
   float: 'number',
   shares: 'number',
   dollars: 'number',
-  time: 'string',
+  time: 'instant',
   text: 'string',
-} satisfies Record<keyof ParameterTypes, 'string' | 'number'>;
+} satisfies Record<keyof ParameterTypes, 'string' | 'number' | 'instant'>;
+
+function hasType(value: unknown, expected: 'string' | 'number' | 'instant'): boolean {
+  return expected === 'instant' ? value instanceof Temporal.Instant : typeof value === expected;
+}
 
 function isParameterName(name: string): name is keyof ParameterTypes {
   return Object.hasOwn(runtimeType, name);
@@ -38,7 +42,7 @@ function argsMatch<Text extends string>(text: Text, args: unknown[]): args is St
   const names = [...text.matchAll(/\{(\w+)\}/gu)].map((m) => m[1] ?? '');
   return (
     names.length === args.length &&
-    names.every((name, i) => isParameterName(name) && typeof args[i] === runtimeType[name])
+    names.every((name, i) => isParameterName(name) && hasType(args[i], runtimeType[name]))
   );
 }
 

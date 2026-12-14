@@ -68,6 +68,10 @@ Rules for anyone changing this repo, people and AI agents alike.
   check with a `Schema` ending, apart from the type it produces: `SettingsSchema` checks a `Settings`.
 - Use `Temporal` for dates and times, never `Date`: `Date` turns a wrong day such as 2027-02-31 into 3 March
   without an error, and mixes up time zones. oxlint blocks `Date` (`no-restricted-globals`, `no-restricted-types`).
+- Times in the database come from the program, never from Postgres's own clock: a time column is
+  `timestamptz NOT NULL` with no default, and code passes the value in (`Temporal.Now.instant()`). Don't use `now()`,
+  `CURRENT_TIMESTAMP` or plain `timestamp`. That way a scenario's time reaches what's stored, and every time is kept
+  in UTC: Postgres stores a `timestamptz` as UTC.
 - Expected failures (not found, over budget, a migration failing) are returned as a `Result`, not thrown
   ([ADR 0004](docs/adr/0004-expected-failures-are-returned-as-results.md)). Throw only for bugs and broken infrastructure.
 - Database access goes through a data package (e.g. `packages/oms-data`): schema types, Kysely migrations and
@@ -106,9 +110,9 @@ Rules for anyone changing this repo, people and AI agents alike.
   `PATH`). It's still versioned and gets a changelog (its new commands are `feat`), but a release of it never
   triggers a deployment.
 - Shared steps live in `packages/acceptance-tests/src/steps/`, one file per domain.
-- Code that reads the time takes a `now` function (`() => Temporal.Instant`, the real clock by default), so a
-  scenario can set the time with "Given the time is 2027-02-20 09:00 UTC" and move it with "When 15 days pass".
-  Steps pass `() => world.now()`. Vitest's fake clock can't do this: it moves `Date`, not `Temporal.Now`.
+- A scenario sets the time with "Given the time is 2027-02-20 09:00 UTC" and moves it with "When 15 days pass".
+  Everything in the test process sees it (`Temporal.Now`, `Date.now()`, the gateway), so code reads the time as usual.
+  Postgres keeps its own clock, which scenarios can't set (see Code).
 
 ## Data
 

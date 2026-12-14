@@ -73,8 +73,14 @@ When 15 days pass
 ```
 
 Times are always UTC. Without "Given the time is", a scenario runs at the real time, and "When 15 days pass" counts
-from now. Code under test sees the scenario's time only if it reads it from a `now` function that the steps pass in
-(AGENTS.md, Tests).
+from now.
+
+- **What sees it:** everything in the test process: `Temporal.Now`, `Date.now()`, and the gateway, which runs there.
+  It uses Vitest's `vi.setSystemTime`, plus `Temporal.Now` pointed at the same time.
+- **What doesn't:** Postgres's own clock. Code passes times to the database instead (AGENTS.md, Code).
+- **The clock stands still** at the set time until the next time step. Timers such as `setTimeout` stay real.
+- **Not in `@concurrent` scenarios:** the clock is shared by the whole test process, so the step refuses to run there.
+- Each scenario starts on the real clock again.
 
 ## Writing scenarios
 

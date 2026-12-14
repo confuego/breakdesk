@@ -20,8 +20,8 @@ export interface ParameterTypes {
   text: string;
   /** Below: "$4.99" → 4990000 (millionths of a dollar). */
   dollars: number;
-  /** Below: "2027-02-20 09:00 UTC" → "2027-02-20T09:00Z", ready for Temporal.Instant.from. */
-  time: string;
+  /** Below: "2027-02-20 09:00 UTC" → that moment, as a Temporal.Instant. */
+  time: Temporal.Instant;
 }
 
 // "10,000" reads naturally to the analyst; {shares} turns it into 10000.
@@ -39,12 +39,13 @@ defineParameterType({
   transformer: (s: string) => Math.round(Number(s.slice(1)) * 1_000_000),
 });
 
-// "2027-02-20 09:00 UTC" reads naturally; {time} turns it into an exact time Temporal can read. Always UTC, so a
-// scenario means the same moment on every machine.
+// "2027-02-20 09:00 UTC" reads naturally; {time} has Temporal parse it into that moment. Temporal writes the zone in
+// brackets ("2027-02-20 09:00[UTC]"), so " UTC" becomes "[UTC]" first. Always UTC, so a scenario means the same
+// moment on every machine. A day that doesn't exist, such as 2027-02-31, fails here with Temporal's own error.
 defineParameterType({
   name: 'time',
   regexp: /\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/u,
-  transformer: (s: string) => `${s.slice(0, 10)}T${s.slice(11, 16)}Z`,
+  transformer: (s: string) => Temporal.ZonedDateTime.from(s.replace(/ UTC$/u, '[UTC]')).toInstant(),
 });
 
 // The rest of the line, as written: for text that has its own quotes and apostrophes, such as an error message.
