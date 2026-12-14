@@ -10,6 +10,20 @@ Keeps this session watching all of the bot's open pull requests in this repo. Wh
 plans the feedback with [the `pr-feedback` skill](../pr-feedback/SKILL.md), so nobody has to ask. The plan still
 waits for the person's approval (that skill's step 4): watching never changes code by itself.
 
+## With the plugin
+
+The repo has a Claude Code plugin, `pr-feedback-watch` (in `.claude/plugins/`), that does steps 1 and 3 by itself:
+it runs the cleanup and the watcher, shows the watcher's latest step line in Claude Code's status line, and
+starts the watcher again after each find. Install it once, at the prompt of a terminal session:
+
+```
+/plugin install pr-feedback-watch --marketplace confuego/breakdesk
+```
+
+With it installed, start watching with `/pr-watch [inbox|chat|pr]` instead of step 1, and stop with
+`/pr-watch stop`. When the watcher finds feedback, the plugin asks the session to run `/pr-feedback <pr> <where>`:
+do step 2's items 1 and 3, but don't start the watcher again, because the plugin already has.
+
 Argument: where plans are reviewed, `chat`, `pr` or `inbox`, with the same default as `/pr-feedback`.
 
 ## 1. Start the watcher
