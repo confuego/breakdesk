@@ -21,15 +21,15 @@ Given('{shares} shares were rejected for an unknown account', async (world, quan
   });
 });
 
-When('Maya looks up the allocations for the order', async (world) => {
+When('the analyst looks up the allocations for the order', async (world) => {
   world.summary = await world.requireOms().allocations.summaryFor(world.requireOrderId());
 });
 
-When("Maya looks up the allocations for an order that doesn't exist", async (world) => {
+When("the analyst looks up the allocations for an order that doesn't exist", async (world) => {
   world.summary = await world.requireOms().allocations.summaryFor('ORD-does-not-exist');
 });
 
-Then('Maya is told the order was not found', (world) => {
+Then('the analyst is told the order was not found', (world) => {
   expect(world.summary).toBeNull();
 });
 

@@ -35,10 +35,10 @@ export type FeedbackError = PullRequestNotFound | GitHubRequestFailed | Unexpect
 
 // GitHub's GraphQL `author`: null for a deleted account ("ghost"). The queries alias `__typename` as `kind`,
 // which is `Bot` for apps.
-const Author = type({ login: 'string', kind: 'string' }).or('null');
-const PageInfo = type({ hasNextPage: 'boolean', endCursor: 'string | null' });
+const AuthorSchema = type({ login: 'string', kind: 'string' }).or('null');
+const PageInfoSchema = type({ hasNextPage: 'boolean', endCursor: 'string | null' });
 
-const ThreadsResponse = type({
+const ThreadsResponseSchema = type({
   repository: {
     pullRequest: {
       title: 'string',
@@ -47,7 +47,7 @@ const ThreadsResponse = type({
       headRefOid: 'string',
       commits: { nodes: type({ commit: { committedDate: 'string' } }).array() },
       reviewThreads: {
-        pageInfo: PageInfo,
+        pageInfo: PageInfoSchema,
         nodes: type({
           id: 'string',
           isResolved: 'boolean',
@@ -57,7 +57,7 @@ const ThreadsResponse = type({
           comments: {
             nodes: type({
               databaseId: 'number',
-              author: Author,
+              author: AuthorSchema,
               body: 'string',
               createdAt: 'string',
               url: 'string',
@@ -70,14 +70,14 @@ const ThreadsResponse = type({
   },
 });
 
-const ReviewsResponse = type({
+const ReviewsResponseSchema = type({
   repository: {
     pullRequest: {
       reviews: {
-        pageInfo: PageInfo,
+        pageInfo: PageInfoSchema,
         nodes: type({
           databaseId: 'number',
-          author: Author,
+          author: AuthorSchema,
           state: 'string',
           body: 'string',
           submittedAt: 'string | null',
@@ -88,14 +88,14 @@ const ReviewsResponse = type({
   },
 });
 
-const CommentsResponse = type({
+const CommentsResponseSchema = type({
   repository: {
     pullRequest: {
       comments: {
-        pageInfo: PageInfo,
+        pageInfo: PageInfoSchema,
         nodes: type({
           databaseId: 'number',
-          author: Author,
+          author: AuthorSchema,
           body: 'string',
           createdAt: 'string',
           url: 'string',
@@ -207,12 +207,12 @@ export async function readFeedback(session: BotSession, number: number): Promise
     const { repo, owner, name, github, log } = session;
     const variables = { owner, name, number };
     log.info(`Reading the review threads, reviews and comments on ${repo}#${number}`);
-    const pr = (yield* Result.await(query(github, ThreadsResponse, threadsQuery, variables, repo))).repository
+    const pr = (yield* Result.await(query(github, ThreadsResponseSchema, threadsQuery, variables, repo))).repository
       .pullRequest;
-    const reviews = (yield* Result.await(query(github, ReviewsResponse, reviewsQuery, variables, repo))).repository
-      .pullRequest.reviews.nodes;
-    const comments = (yield* Result.await(query(github, CommentsResponse, commentsQuery, variables, repo))).repository
-      .pullRequest.comments.nodes;
+    const reviews = (yield* Result.await(query(github, ReviewsResponseSchema, reviewsQuery, variables, repo)))
+      .repository.pullRequest.reviews.nodes;
+    const comments = (yield* Result.await(query(github, CommentsResponseSchema, commentsQuery, variables, repo)))
+      .repository.pullRequest.comments.nodes;
 
     const lastCommitAt = pr.commits.nodes[0]?.commit.committedDate ?? '';
     const isNew = (at: string | null) => at !== null && Date.parse(at) > Date.parse(lastCommitAt);

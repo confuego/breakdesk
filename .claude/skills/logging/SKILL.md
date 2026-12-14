@@ -190,3 +190,7 @@ section 5.
 
 One line in the PR description: "Logging: N silent failures found and fixed, M new log lines checked", with what was
 fixed ("logged a dropped error when reading the cache"), or "Logging: no catches or log lines changed".
+
+**Check the other answer** (AGENTS.md) for each judgement call, such as a level or a `catch` left without a log:
+if a rule here points one way but the case points the other (an error that's expected and happens every minute
+may be `debug`, not `error`), say which you chose and why.

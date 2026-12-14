@@ -20,8 +20,8 @@ function stop(err: Error): never {
   process.exit(1);
 }
 
-const Port = type('string.integer.parse').to('1 <= number.integer <= 65535');
-const port = Port(env['PORT'] ?? '8080');
+const PortSchema = type('string.integer.parse').to('1 <= number.integer <= 65535');
+const port = PortSchema(env['PORT'] ?? '8080');
 if (port instanceof type.errors) stop(new Error(`PORT must be a port number from 1 to 65535: ${port.summary}`));
 
 const agentsFile = env['AGENTS_FILE'];

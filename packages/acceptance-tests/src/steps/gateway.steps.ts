@@ -14,7 +14,7 @@ import { startFakeClaude } from '../fake-claude.ts';
 import { Given, Then, When } from '../steps.ts';
 import type { BreakdeskWorld } from '../world.ts';
 
-const BudgetAnswer = type({ monthly_limit_usd_micros: 'number', daily_limit_usd_micros: 'number' });
+const BudgetAnswerSchema = type({ monthly_limit_usd_micros: 'number', daily_limit_usd_micros: 'number' });
 /** The parts of Claude's answer the steps check. */
 const MessageSchema = type({ content: type({ type: "'text'", text: 'string' }).array() });
 /** An error answer, as Anthropic's SDK reads it. */
@@ -142,13 +142,13 @@ async function startGateway(world: BreakdeskWorld) {
 
 Then('the monthly limit is {dollars}', async (world, monthly) => {
   const response = await fetch(`${world.requireGateway().url}/budget`);
-  const budget = BudgetAnswer.assert(await response.json());
+  const budget = BudgetAnswerSchema.assert(await response.json());
   expect(budget.monthly_limit_usd_micros).toBe(monthly);
 });
 
 Then('the daily limit is {dollars}', async (world, daily) => {
   const response = await fetch(`${world.requireGateway().url}/budget`);
-  const budget = BudgetAnswer.assert(await response.json());
+  const budget = BudgetAnswerSchema.assert(await response.json());
   expect(budget.daily_limit_usd_micros).toBe(daily);
 });
 

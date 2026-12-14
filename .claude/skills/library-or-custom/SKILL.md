@@ -12,8 +12,8 @@ must trust, update and audit. This skill picks the cheaper of the two, and makes
 ## 1. Name the problem
 
 One sentence, in general terms: "build a markdown table", "parse CLI flags", "retry a call with backoff",
-"compare two versions". Then ask: is this **BreakDesk's own logic** (allocations, budgets, approvals, what Maya
-sees) or a **general problem** many programs share?
+"compare two versions". Then ask: is this **BreakDesk's own logic** (allocations, budgets, approvals, what the
+analyst sees) or a **general problem** many programs share?
 
 - **Our own logic:** write it, in the package it belongs to. Stop here.
 - **A general problem:** continue.
@@ -81,11 +81,20 @@ yourself (step 5) and say which libraries you rejected and why.
 
 - the standard library does almost all of it, and ours is a few obvious lines;
 - no library passes step 3, or the best one is far bigger than the problem;
-- it's in one place, and reads clearly without a comment explaining how it works.
+- it's in one place, and reads clearly without a comment explaining how it works;
+- writing, testing and keeping it is clearly less work than adding and updating the library. Being in one place
+  isn't enough: our own code still has to be read, tested and fixed for as long as it lives.
 
 Example: building one line of markdown with a template string is fine. Building tables, escaping cell text, or
 assembling whole documents from arrays of strings is a solved problem: use a library (for example
 `markdown-table`, or `mdast-util-to-markdown` for whole documents) once it appears in more than one place.
+
+**Check the other answer** (AGENTS.md) before reporting the verdict. The rules above fit most cases, not every
+one: a library that fails one check in step 3 can still be far better than 200 hard lines of our own, and a
+library that passes every check can still be too much for a job that one standard-library call does. If the
+other answer is close, say so: "Write it yourself (the best library has 12 dependencies). Against that, it
+handles time zones we'd likely get wrong, and our version would need its own tests and fixes for as long as it
+lives. Your call."
 
 ## 5. If you write it yourself
 
