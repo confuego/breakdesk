@@ -7,11 +7,12 @@
     "pedantic": "error"
   },
   "rules": {
-    // off until each gets its own PR, which fixes what it flags and turns it on: readonly parameters (232 places), and
-    // the size limits (16 error classes, 17 long functions, 3 files with many imports);
+    // off until each gets its own PR, which fixes what it flags and turns it on: readonly parameters (232 places)
+    // and long functions (6 outside tests);
     "typescript/prefer-readonly-parameter-types": "off",
-    "max-classes-per-file": "off",
     "max-lines-per-function": "off",
+    // counting a file's imports says little that its length (max-lines) doesn't, and splitting a file only to drop
+    // an import makes it harder to read;
     "import/max-dependencies": "off",
     // at most 300 lines of code in a file, not counting comments and blank lines, so explaining code never counts
     // against it;
@@ -79,6 +80,14 @@
       "files": ["packages/*-data/**"],
       "rules": {
         "no-restricted-imports": "off"
+      }
+    },
+    {
+      // An errors.ts file lists a package's expected failures (ADR 0004), each a one-line class: they read best
+      // together. Everywhere else, one class per file (the pedantic group's max-classes-per-file).
+      "files": ["**/errors.ts"],
+      "rules": {
+        "max-classes-per-file": "off"
       }
     },
     {
