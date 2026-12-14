@@ -21,8 +21,8 @@ export interface ParameterTypes {
   text: string;
   /** Below: "$4.99" → 4990000 (millionths of a dollar). */
   dollars: number;
-  /** Below: an ISO 8601 time such as "2027-02-20T09:00Z" → that moment, as a Temporal.Instant. */
-  time: Temporal.Instant;
+  /** Below: an ISO 8601 day or time such as "2027-02-20T09:00Z", checked and passed on as written. */
+  time: string;
 }
 
 // "10,000" reads naturally to the analyst; {shares} turns it into 10000.
@@ -40,28 +40,10 @@ defineParameterType({
   transformer: (s: string) => Math.round(Number(s.slice(1)) * 1_000_000),
 });
 
-// {time}: any ISO 8601 day or time, one word, read the same way as the gateway's token expiry (apps/gateway/src/agents.ts,
-// expiryOf; copied, to be shared once a third place needs it). A day is the start of that day, UTC. A time with Z or an
-// offset is that moment; without either, it's UTC, so a scenario means the same moment on every machine. A day that
-// doesn't exist, or a bare month or year, fails here.
+// {time}: any ISO 8601 day or time, one word, checked by ArkType and handed to the step as written. Each step reads it
+// into what it needs (time.steps.ts reads it into a moment).
 const IsoSchema = type('string.date.iso');
-const TIME = 'an ISO 8601 day or time, such as 2027-02-20 or 2027-02-20T09:00Z';
-
-function isoInstant(text: string): Temporal.Instant {
-  IsoSchema.assert(text);
-  try {
-    return Temporal.Instant.from(text);
-  } catch {
-    // Not an exact moment: it has no offset or Z. Read it as a day or a time in UTC, below.
-  }
-  try {
-    return Temporal.PlainDateTime.from(text, { overflow: 'reject' }).toZonedDateTime('UTC').toInstant();
-  } catch (error) {
-    throw new TypeError(`"${text}" must be ${TIME}`, { cause: error });
-  }
-}
-
-defineParameterType({ name: 'time', regexp: /\S+/u, transformer: isoInstant });
+defineParameterType({ name: 'time', regexp: /\S+/u, transformer: (text: string) => IsoSchema.assert(text) });
 
 // The rest of the line, as written: for text that has its own quotes and apostrophes, such as an error message.
 // It must come last in a step's text.

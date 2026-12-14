@@ -9,6 +9,27 @@ import { afterEach, vi } from 'vitest';
 import type { BreakdeskWorld } from '../world.ts';
 import { Given, When } from '../steps.ts';
 
+const TIME = 'an ISO 8601 day or time, such as 2027-02-20 or 2027-02-20T09:00Z';
+
+/**
+ * The moment an ISO 8601 day or time stands for, read the same way as the gateway's token expiry
+ * (apps/gateway/src/agents.ts, expiryOf; copied, to be shared once a third place needs it). A day is the start of that
+ * day, UTC. A time with Z or an offset is that moment; without either, it's UTC, so a scenario means the same moment
+ * on every machine. A bare month or year fails.
+ */
+function instantOf(text: string): Temporal.Instant {
+  try {
+    return Temporal.Instant.from(text);
+  } catch {
+    // Not an exact moment: it has no offset or Z. Read it as a day or a time in UTC, below.
+  }
+  try {
+    return Temporal.PlainDateTime.from(text, { overflow: 'reject' }).toZonedDateTime('UTC').toInstant();
+  } catch (error) {
+    throw new TypeError(`"${text}" must be ${TIME}`, { cause: error });
+  }
+}
+
 function setClock(world: BreakdeskWorld, at: Temporal.Instant): void {
   if (world.info.tags.includes('@concurrent')) {
     throw new Error("A @concurrent scenario can't set the time: the clock is shared by every scenario in its file");
@@ -18,7 +39,7 @@ function setClock(world: BreakdeskWorld, at: Temporal.Instant): void {
 }
 
 Given('the time is {time}', (world, time) => {
-  setClock(world, time);
+  setClock(world, instantOf(time));
 });
 
 // From the time the scenario set, or from the real time if it set none.
