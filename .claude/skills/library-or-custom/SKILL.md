@@ -87,6 +87,12 @@ Example: building one line of markdown with a template string is fine. Building 
 assembling whole documents from arrays of strings is a solved problem: use a library (for example
 `markdown-table`, or `mdast-util-to-markdown` for whole documents) once it appears in more than one place.
 
+**Check the other answer** (AGENTS.md) before reporting the verdict. The rules above fit most cases, not every
+one: a library that fails one check in step 3 can still be far better than 200 hard lines of our own, and a
+library that passes every check can still be too much for a job that one standard-library call does. If the
+other answer is close, say so: "Write it yourself (the best library has 12 dependencies). Against that, it
+handles time zones we'd likely get wrong. Your call."
+
 ## 5. If you write it yourself
 
 - One named function, in the package that uses it (or a shared package once two need it), never copied.
