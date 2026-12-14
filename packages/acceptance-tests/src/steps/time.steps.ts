@@ -5,8 +5,7 @@
 // Vitest's vi.setSystemTime moves Date only, so Temporal.Now's methods are pointed at the faked Date too. Only Date is
 // faked: setTimeout and other timers stay real, so waits and timeouts still work. The clock stands still at the set
 // time until the next time step. It belongs to the whole test process, so a @concurrent scenario can't use it.
-import { After } from 'quickpickle';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import type { BreakdeskWorld } from '../world.ts';
 import { Given, When } from '../steps.ts';
 
@@ -40,10 +39,9 @@ When('{int} day(s) pass(es)', (world, days) => {
   setClock(world, Temporal.Now.instant().add({ hours: days * 24 }));
 });
 
-// Every scenario starts on the real clock, whatever the one before it set.
-// QuickPickle's hooks return a promise, so this returns one with nothing to wait for.
-After(() => {
+// Every scenario starts on the real clock, whatever the one before it set. Vitest's afterEach, not QuickPickle's
+// After: QuickPickle stops at the first After hook that throws, so a failing database hook would leave the clock set.
+afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  return Promise.resolve();
 });
