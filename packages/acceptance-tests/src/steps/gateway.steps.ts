@@ -8,7 +8,7 @@ import { parse, stringify } from 'yaml';
 import { createLogger, startGateway } from '@breakdesk/gateway';
 import { Given, Then, When } from '../steps.ts';
 
-const BudgetAnswer = type({ monthly_limit_usd_micros: 'number', daily_limit_usd_micros: 'number' });
+const BudgetAnswerSchema = type({ monthly_limit_usd_micros: 'number', daily_limit_usd_micros: 'number' });
 
 Given('the budget file sets the monthly limit to {dollars}', (world, monthly) => {
   world.gateway.budgetFile.limits.monthly_usd = monthly / 1_000_000;
@@ -58,13 +58,13 @@ When('the gateway starts', async (world) => {
 
 Then('the monthly limit is {dollars}', async (world, monthly) => {
   const response = await fetch(`${world.requireGateway().url}/budget`);
-  const budget = BudgetAnswer.assert(await response.json());
+  const budget = BudgetAnswerSchema.assert(await response.json());
   expect(budget.monthly_limit_usd_micros).toBe(monthly);
 });
 
 Then('the daily limit is {dollars}', async (world, daily) => {
   const response = await fetch(`${world.requireGateway().url}/budget`);
-  const budget = BudgetAnswer.assert(await response.json());
+  const budget = BudgetAnswerSchema.assert(await response.json());
   expect(budget.daily_limit_usd_micros).toBe(daily);
 });
 

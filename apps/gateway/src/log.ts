@@ -6,7 +6,7 @@ import packageJson from '../package.json' with { type: 'json' };
 
 export type { Logger } from 'pino';
 
-const Level = type("'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'");
+const LevelSchema = type("'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'");
 
 /**
  * A logger writing to `destination` (stdout by default, where the cluster collects it). LOG_LEVEL sets the level
@@ -14,7 +14,7 @@ const Level = type("'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'");
  * DEPLOYMENT_ENVIRONMENT says where it runs (local by default).
  */
 export function createLogger(env: NodeJS.ProcessEnv, destination?: DestinationStream): Logger {
-  const level = Level(env['LOG_LEVEL'] ?? 'info');
+  const level = LevelSchema(env['LOG_LEVEL'] ?? 'info');
   const log = pino(
     {
       level: level instanceof type.errors ? 'info' : level,
