@@ -15,8 +15,8 @@ import { expandHome, type Bot } from './settings.ts';
 /** Octokit with named methods for GitHub's REST API (`github.rest.repos.get(...)`). */
 const App = Octokit.plugin(restEndpointMethods);
 /** The same, plus `graphql.paginate`, for reading lists longer than one page. */
-const GitHub = Octokit.plugin(restEndpointMethods, paginateGraphQL);
-export type GitHub = InstanceType<typeof GitHub>;
+const GitHubClient = Octokit.plugin(restEndpointMethods, paginateGraphQL);
+export type GitHub = InstanceType<typeof GitHubClient>;
 
 const InstallationToken = type({ token: 'string' });
 
@@ -82,7 +82,7 @@ export async function startSession(
     const installationToken = InstallationToken(answer);
     if (installationToken instanceof type.errors) return Result.err(tokenFailed(installationToken.summary));
     const { token } = installationToken;
-    const github = new GitHub({ auth: token });
+    const github = new GitHubClient({ auth: token });
     log.info(`Working on ${repo} as ${bot.name}[bot]`);
     const login = `${bot.name}[bot]`;
     const user = yield* Result.await(

@@ -5,7 +5,7 @@
 import { OmsData } from '../src/index.ts';
 
 const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
+if (connectionString === undefined || connectionString === '') {
   console.error('Set DATABASE_URL to the database to migrate.');
   process.exit(2);
 }

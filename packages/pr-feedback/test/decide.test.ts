@@ -1,15 +1,23 @@
 // The cleanup rules on their own: `decide` takes facts and returns actions, so these tests need no git or GitHub.
 import { type } from 'arktype';
 import { describe, expect, test } from 'vitest';
-import { BranchName, decide, Sha, type Facts, type GoneBranch, type PullRequest } from '../src/cleanup.ts';
+import {
+  BranchNameSchema,
+  decide,
+  ShaSchema,
+  type BranchName,
+  type Facts,
+  type GoneBranch,
+  type PullRequest,
+} from '../src/cleanup.ts';
 
 function checked<T>(value: T | type.errors): T {
-  if (value instanceof type.errors) throw new Error(value.summary);
+  if (value instanceof type.errors) throw new TypeError(value.summary);
   return value;
 }
-const tip = checked(Sha('a'.repeat(40)));
-const older = checked(Sha('b'.repeat(40)));
-const branch = checked(BranchName('feat/x'));
+const tip = checked(ShaSchema('a'.repeat(40)));
+const older = checked(ShaSchema('b'.repeat(40)));
+const branch = checked(BranchNameSchema('feat/x'));
 type BranchPull = GoneBranch['pullRequests'][number];
 /** A closed pull request; `hasTip: false` means the branch has commits it never got. */
 const merged = (number: number, { head = tip, hasTip = true } = {}): BranchPull => ({

@@ -12,13 +12,14 @@ const question = {
 };
 
 /** Answers every question, accepting the suggested repo. */
-const answerAll = ({ name = 'example-bot', appId = '123', key: path = keyPath } = {}) =>
+const answerAll = ({ name = 'example-bot', appId = '123', key: path = keyPath } = {}) => {
   willAnswer(
     [question.repo, key.enter],
     [question.name, `${name}${key.enter}`],
     [question.appId, `${appId}${key.enter}`],
     [question.key, `${path}${key.enter}`],
   );
+};
 
 const savedSettings = async (): Promise<unknown> => JSON.parse(await readFile(settingsPath, 'utf8'));
 

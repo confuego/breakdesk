@@ -52,6 +52,8 @@ type TypeId = Parameters<typeof types.getTypeParser>[0];
 type TypeFormat = Parameters<typeof types.getTypeParser>[1];
 const bigintAsNumber: CustomTypesConfig = {
   getTypeParser: (oid: TypeId, format?: TypeFormat) =>
+    // pg types its own getTypeParser as returning `any`; this passes pg's parser on unchanged.
+    // oxlint-disable-next-line typescript/no-unsafe-return
     oid === types.builtins.INT8 ? parseBigint : types.getTypeParser(oid, format),
 };
 

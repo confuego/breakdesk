@@ -194,7 +194,10 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       const session = await botSession(stderr, number);
       if (session === undefined) return;
       const feedback = await readFeedback(session, number);
-      if (feedback.isErr()) return fail(session.log, feedback.error.message);
+      if (feedback.isErr()) {
+        fail(session.log, feedback.error.message);
+        return;
+      }
       process.stdout.write(`${JSON.stringify(feedback.value, null, 2)}\n`);
     });
   program
@@ -209,7 +212,10 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       if (session === undefined) return;
       const dryRun = options.dryRun === true;
       const cleanup = await cleanUp(session, { dryRun });
-      if (cleanup.isErr()) return fail(session.log, cleanup.error.message);
+      if (cleanup.isErr()) {
+        fail(session.log, cleanup.error.message);
+        return;
+      }
       const lines = cleanup.value.map((action) => describe(action, { dryRun }));
       process.stdout.write(lines.length === 0 ? 'Nothing to clean up.\n' : `${lines.join('\n')}\n`);
     });
@@ -224,7 +230,10 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       const session = await botSession(stderr, undefined);
       if (session === undefined) return;
       const found = await watch(session, { intervalSeconds: options.every });
-      if (found.isErr()) return fail(session.log, found.error.message);
+      if (found.isErr()) {
+        fail(session.log, found.error.message);
+        return;
+      }
       process.stdout.write(`${JSON.stringify(found.value, null, 2)}\n`);
     });
   program
