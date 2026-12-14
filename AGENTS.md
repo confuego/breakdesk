@@ -38,6 +38,11 @@ Rules for anyone changing this repo, people and AI agents alike.
   replies on GitHub) is in plain words a newcomer can follow. AI agents and bots run
   [the `plain-language` skill](.claude/skills/plain-language/SKILL.md) over it before every commit and before
   posting it; the `commit-message` skill does this as one of its steps.
+- A skill's verdict (use a library or not, how to split a PR, which commit type) is advice with its reasons, not
+  a final answer. Before reporting one, AI agents **check the other answer**: does each rule's own reason fit
+  this case? If it doesn't, or the other answer is close, they give the verdict, the case for the other answer
+  and what each costs, and the person decides. Checks that measure something (tests, linters, `/security-review`)
+  don't get this: a failing test isn't a matter of opinion.
 
 ## CI
 
@@ -59,7 +64,8 @@ Rules for anyone changing this repo, people and AI agents alike.
 - Log following [the `logging` skill](.claude/skills/logging/SKILL.md), in every language: the level, the fields
   every line carries, and no secrets. AI agents run it over the diff before every PR that changes code: every
   `catch` or `except` must log the error, return it, or say why ignoring it is safe.
-- Validate data from outside the program (requests, tool inputs, files) at the boundary with ArkType.
+- Validate data from outside the program (requests, tool inputs, files) at the boundary with ArkType. Name each
+  check with a `Schema` ending, apart from the type it produces: `SettingsSchema` checks a `Settings`.
 - Use `Temporal` for dates and times, never `Date`: `Date` turns a wrong day such as 2027-02-31 into 3 March
   without an error, and mixes up time zones. oxlint blocks `Date` (`no-restricted-globals`, `no-restricted-types`).
 - Expected failures (not found, over budget, a migration failing) are returned as a `Result`, not thrown
@@ -89,7 +95,8 @@ Rules for anyone changing this repo, people and AI agents alike.
   Every tag is listed in [`features/README.md`](features/README.md); add a new tag there when you add its hook.
 - Each scenario gets its own database, cloned from a migrated template, so scenarios never see each other's data.
 - Feature files describe things by role ("an order", "an unknown account"), not by ID. Steps generate IDs
-  and keep them on the World.
+  and keep them on the World. People are named by their job ("the analyst", "the platform owner"), never by a
+  made-up name, in feature files, skills, docs and code comments.
 - The scenarios must exercise at least 80% of product code (lines, branches, functions); CI fails below that.
   Cover a gap with a scenario for the behaviour, not a test of the internals.
 - Developer tooling (packages tagged `type:tooling`, such as `packages/pr-feedback`) isn't product code: it has

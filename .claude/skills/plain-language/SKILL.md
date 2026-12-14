@@ -62,6 +62,20 @@ message), and text nobody changed.
     "Empty when no commit since the last release changes a version (e.g. only chore commits)" leaves the reader
     asking whether an empty release still happens; "returns no packages, so no release PR is opened" doesn't.
 
+### For a recommendation, a plan or a report
+
+Wording can be plain and the advice still mislead, when it sounds more certain than it is. For text that
+recommends something or reports what was found, also check:
+
+15. **Say what was measured and what was assumed.** "Ruff flags 0 problems" was measured. "A network drop
+    usually passes in a minute" was assumed. If the advice would change were an assumption wrong, say the
+    assumption, or check it before sending.
+16. **Say where the advice stops being true.** One line for the case where the other choice wins: "linters
+    first, unless the code is too small for the rules to find much".
+17. **Say what would change your mind:** one fact the reader could give that would flip the recommendation.
+18. **Keep a caveat only if it could change the reader's decision.** Cut the rest: hedging on every line hides
+    the caveat that matters, and the reader's attention is limited.
+
 ## 3. Fix it
 
 - **Text you wrote** (an agent's own changes, commit message, PR description or reply): rewrite it in place

@@ -54,8 +54,8 @@ schema (ADR 0002).
 ## 4. Ways to split
 
 - **Refactor first:** reshape the code so the feature becomes a small change, and merge that alone.
-- **Vertical slices:** one behaviour per PR, each with its own scenario: "Maya sees rejected allocations",
-  then "Maya sees which accounts received shares".
+- **Vertical slices:** one behaviour per PR, each with its own scenario: "The analyst sees rejected allocations",
+  then "The analyst sees which accounts received shares".
 - **Layers, each with a use:** the migration and repository method with a scenario that exercises it, then the
   service tool that calls it, then the UI.
 - **Stacked PRs:** branch the second PR off the first and set its base to the first's branch, so each diff shows
@@ -85,5 +85,7 @@ shows it, so a later change can't quietly undo it.
 ## 6. Report the plan before splitting
 
 Show the user the PRs in merge order, one line each: title (type chosen with the `commit-message` skill), what it
-does, rough size, and what it depends on. Add the misuse list from step 5 under each PR it applies to. Then make one branch per PR. If a branch picks up an unrelated change
+does, rough size, and what it depends on. Add the misuse list from step 5 under each PR it applies to.
+**Check the other answer** (AGENTS.md) first: a split the size guide asks for can cost more than it saves, for
+example two PRs that would each break `main` without the other. Then say which way you chose and why. Then make one branch per PR. If a branch picks up an unrelated change
 while in review, move it to its own branch instead of growing the PR.

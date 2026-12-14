@@ -247,27 +247,27 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
   return program;
 }
 
-const Seconds = type('string.numeric.parse').to('number > 0');
+const SecondsSchema = type('string.numeric.parse').to('number > 0');
 
 /** Commander's parser for a number of seconds. */
 function seconds(value: string): number {
-  const parsed = Seconds(value);
+  const parsed = SecondsSchema(value);
   if (parsed instanceof type.errors) throw new InvalidArgumentError(`${value} isn't a number of seconds`);
   return parsed;
 }
 
-const PullRequestNumber = type('string.integer.parse').to('number > 0');
-const GlobalOptions = type({ 'pr?': 'number' });
+const PullRequestNumberSchema = type('string.integer.parse').to('number > 0');
+const GlobalOptionsSchema = type({ 'pr?': 'number' });
 
 /** The `--pr` given before the command, if any. */
 function forPullRequest(command: Command): number | undefined {
-  const options = GlobalOptions(command.optsWithGlobals());
+  const options = GlobalOptionsSchema(command.optsWithGlobals());
   return options instanceof type.errors ? undefined : options.pr;
 }
 
 /** Commander's parser for a pull request number argument. */
 function pullRequestNumber(value: string): number {
-  const number = PullRequestNumber(value);
+  const number = PullRequestNumberSchema(value);
   if (number instanceof type.errors) throw new InvalidArgumentError(`${value} isn't a pull request number`);
   return number;
 }

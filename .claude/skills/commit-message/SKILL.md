@@ -85,6 +85,8 @@ Leave it out when the change spans the repo (`docs: fix typos across adrs` is fi
    the PR before merging.
 4. A PR whose scope changed while it was open gets its title updated to match: the title, not the first commit,
    becomes the commit on `main`.
+5. **Check the other answer** (AGENTS.md) when two types were close: say which other type fits and what it would
+   release instead, for example "`test(acceptance-tests)` (no release), though `fix` would also fit and bump `oms-data`".
 
 A wrong type on `main` can't be edited (commits on `main` are never rewritten). If it released a version it
 shouldn't have, explain it in the next release's notes; don't try to undo the version.

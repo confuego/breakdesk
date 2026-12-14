@@ -18,7 +18,7 @@ const App = Octokit.plugin(restEndpointMethods);
 const GitHubClient = Octokit.plugin(restEndpointMethods, paginateGraphQL);
 export type GitHub = InstanceType<typeof GitHubClient>;
 
-const InstallationToken = type({ token: 'string' });
+const InstallationTokenSchema = type({ token: 'string' });
 
 export type BotSession = {
   /** The repo the session works on, `owner/repo`, and its two halves for GitHub's API. */
@@ -79,7 +79,7 @@ export async function startSession(
       }),
     );
     // Octokit types `auth()`'s answer as unknown, so check it has the token.
-    const installationToken = InstallationToken(answer);
+    const installationToken = InstallationTokenSchema(answer);
     if (installationToken instanceof type.errors) return Result.err(tokenFailed(installationToken.summary));
     const { token } = installationToken;
     const github = new GitHubClient({ auth: token });

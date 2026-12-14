@@ -109,15 +109,15 @@ export default async function setup(project: TestProject) {
 const identifier = type(/^[a-z_][a-z0-9_]*$/u);
 
 /** The part of the chart's values the tests rely on. Validated, so a renamed key fails with a clear message. */
-const ChartValues = type({
+const ChartValuesSchema = type({
   postgres: {
     image: 'string > 0',
     'roles?': type({ name: identifier, 'inRoles?': identifier.array() }).array(),
   },
 }).pipe((v) => ({ postgres: { image: v.postgres.image, roles: v.postgres.roles ?? [] } }));
 
-async function chartValues(): Promise<typeof ChartValues.infer> {
-  const values = ChartValues(parse(await readFile(`${workspaceRoot}infra/charts/breakdesk/values.yaml`, 'utf8')));
+async function chartValues(): Promise<typeof ChartValuesSchema.infer> {
+  const values = ChartValuesSchema(parse(await readFile(`${workspaceRoot}infra/charts/breakdesk/values.yaml`, 'utf8')));
   if (values instanceof type.errors) throw new TypeError(`infra/charts/breakdesk/values.yaml: ${values.summary}`);
   return values;
 }

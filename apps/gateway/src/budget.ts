@@ -19,7 +19,7 @@ export type Budget = Readonly<{ monthlyLimitMicros: number; dailyLimitMicros: nu
  * A key the shape doesn't list is refused, at every level, so a misspelt setting isn't silently ignored. For
  * example, `limits: { monthly_usd: 50, weekly_usd: 1 }` is refused with "limits.weekly_usd must be removed".
  */
-const BudgetFile = type({
+const BudgetFileSchema = type({
   'limits?': { 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' },
 }).onDeepUndeclaredKey('reject');
 
@@ -30,7 +30,7 @@ const BudgetFile = type({
  * - a negative amount;
  * - an amount too large to count exactly in micros (over about $9 billion), where sums of costs could be wrong.
  */
-const Dollars = type('number | string.numeric.parse')
+const DollarsSchema = type('number | string.numeric.parse')
   .describe('a number of dollars')
   .to(type('number >= 0').describe("a number of dollars that isn't negative"))
   .pipe((amount) => Math.round(amount * 1_000_000))
@@ -58,7 +58,7 @@ export async function readBudget(
       try: (): unknown => parse(text),
       catch: (cause) => invalid(`it isn't valid YAML: ${cause instanceof Error ? cause.message : String(cause)}`),
     });
-    const file = BudgetFile(yaml);
+    const file = BudgetFileSchema(yaml);
     if (file instanceof type.errors) return Result.err(invalid(`it isn't in the expected shape: ${file.summary}`));
     const monthly = yield* limit('monthly', env['BUDGET_MONTHLY_USD'], file.limits?.monthly_usd).mapError(invalid);
     const daily = yield* limit('daily', env['BUDGET_DAILY_USD'], file.limits?.daily_usd).mapError(invalid);
@@ -75,11 +75,11 @@ function limit(name: 'monthly' | 'daily', fromEnv: string | undefined, fromFile:
 }
 
 /**
- * `value` as micros (see Dollars), or why it can't be used, naming it as `what`. For example,
+ * `value` as micros (see DollarsSchema), or why it can't be used, naming it as `what`. For example,
  * dollars('the monthly limit', -1) is the error 'the monthly limit must be a number of dollars that isn't negative, not -1'.
  */
 function dollars(what: string, value: unknown): Result<number, string> {
-  const micros = Dollars(value);
+  const micros = DollarsSchema(value);
   if (micros instanceof type.errors) {
     return Result.err(
       `${what} ${micros.summary}, not ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`,

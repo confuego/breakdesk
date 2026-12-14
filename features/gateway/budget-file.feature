@@ -1,6 +1,6 @@
 @gateway
 Feature: The gateway starts only with a budget that makes sense
-  As Leo, the platform owner, I want the gateway to refuse to start when its budget makes no sense, so that a typo
+  As the platform owner, I want the gateway to refuse to start when its budget makes no sense, so that a typo
   in a limit can't let Claude calls through unchecked.
 
   The budget file sets a monthly and a daily limit, in dollars. A limit set in the environment replaces the one in
