@@ -1,0 +1,94 @@
+# The gateway
+
+Every call an agent makes to Claude goes through the gateway. It checks who the agent is and which case the call is
+for, then passes the call to Anthropic with the gateway's own API key. Agents never hold that key. Why there's a
+gateway at all: [ADR 0007](../../docs/adr/0007-our-own-gateway-to-claude.md).
+
+## Run it on your computer
+
+```sh
+export ANTHROPIC_API_KEY=...          # the gateway's own key; never commit it
+export AGENTS_FILE=/path/to/agents.yaml
+pnpm --filter @breakdesk/gateway start
+```
+
+It listens on port 8080. `curl localhost:8080/ready` answers `{"ready":true}` once it takes calls. Its log lines are
+JSON, one per line.
+
+To call it as an agent does, use Anthropic's SDK with the gateway as its base URL, the agent's token as the API key,
+and the case in the `breakdesk-case` header:
+
+```ts
+const claude = new Anthropic({
+  baseURL: 'http://localhost:8080',
+  apiKey: agentToken,
+  defaultHeaders: { 'breakdesk-case': 'CASE-1' },
+});
+```
+
+## Settings
+
+All come from the environment.
+
+| Setting                                  | Required | What it is                                                                   |
+| ---------------------------------------- | -------- | ---------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                      | yes      | The key the gateway calls Anthropic with.                                    |
+| `AGENTS_FILE`                            | yes      | The agents file: who may call, and when each token expires (see below).      |
+| `ANTHROPIC_API_URL`                      | no       | Where Anthropic's API is. `https://api.anthropic.com` by default.            |
+| `BUDGET_FILE`                            | no       | The spending limits. [`budget.yaml`](budget.yaml) in this folder by default. |
+| `BUDGET_MONTHLY_USD`, `BUDGET_DAILY_USD` | no       | Limits that replace the budget file's, such as `25.00`.                      |
+| `PORT`                                   | no       | Where to listen. 8080 by default.                                            |
+| `LOG_LEVEL`                              | no       | `trace`, `debug`, `info` (the default), `warn`, `error` or `fatal`.          |
+| `DEPLOYMENT_ENVIRONMENT`                 | no       | Where it runs, written on every log line. `local` by default.                |
+
+If a required setting is missing, or a file makes no sense, the gateway logs why and doesn't start. A typo is found
+when it starts, not by the first agent's call.
+
+## The agents file
+
+```yaml
+agents:
+  allocation-agent:
+    hash: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+    expires: 2027-03-01
+```
+
+- **One token per agent.** The file holds a SHA-256 hash of each token, never the token itself, so anyone reading the
+  file can't call Claude with it.
+- **`expires`:** the token stops working at the start of that day (UTC). For the 14 days before, the gateway logs a
+  warning on each of the agent's calls, so someone renews it in time.
+- **Names** are lowercase letters, digits and dashes.
+
+The gateway re-reads the file when it changes. If the changed file can't be used, the gateway logs an error and keeps
+the agents it had.
+
+### Give an agent a token
+
+1. Make the token and its hash:
+
+   ```sh
+   token=$(openssl rand -base64 32)
+   printf '%s' "$token" | sha256sum
+   ```
+
+2. Add the agent to the agents file with the hash and an `expires` day.
+3. Give the agent the token, in its own Secret. Don't write it anywhere else, and don't keep it once the agent has it.
+
+### Swap a token before it expires
+
+An agent has one token at a time, so swapping it means a short gap:
+
+1. Make a new token and hash, as above.
+2. Put the new hash, and a new `expires` day, in place of the old ones.
+3. Give the agent its new token and restart it.
+
+Between steps 2 and 3, about a minute, the agent's calls are refused with status 401. Swap at a quiet time.
+
+## Where the secrets are kept
+
+- **Agent tokens:** only their hashes are in the agents file. Each agent holds its own token.
+- **The Anthropic key:** in the cluster, a Kubernetes Secret given to the gateway as `ANTHROPIC_API_KEY`. On your
+  computer, export it in your shell or keep it in a file only you can read (`chmod 600`). Never commit it.
+- **Encryption:** Kubernetes keeps Secrets unencrypted in its database (etcd) unless the cluster turns on
+  [encryption at rest](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/). That's a setting of the
+  cluster, not of the gateway. Turn it on in any cluster that holds the real key.
