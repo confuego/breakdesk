@@ -6,13 +6,20 @@ import { defineParameterType } from 'quickpickle';
  * so adding a parameter type means adding it here too, or steps using it won't compile.
  */
 export interface ParameterTypes {
-  string: string; // built in: "quoted text"
-  word: string; // built in: one word, no quotes
-  int: number; // built in
-  float: number; // built in
-  shares: number; // below: "10,000" → 10000
-  text: string; // below: the rest of the line, quotes and all
-  dollars: number; // below: "$4.99" → 4990000 (millionths of a dollar)
+  /** Built in: "quoted text". */
+  string: string;
+  /** Built in: one word, no quotes. */
+  word: string;
+  /** Built in. */
+  int: number;
+  /** Built in. */
+  float: number;
+  /** Below: "10,000" → 10000. */
+  shares: number;
+  /** Below: the rest of the line, quotes and all. */
+  text: string;
+  /** Below: "$4.99" → 4990000 (millionths of a dollar). */
+  dollars: number;
 }
 
 // "10,000" reads naturally to Maya; {shares} turns it into 10000.

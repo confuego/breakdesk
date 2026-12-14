@@ -48,7 +48,8 @@ let container: StartedPostgreSqlContainer | undefined;
 export default async function setup(project: TestProject) {
   if (!(await anyFeatureTagged('@postgres'))) {
     project.provide('postgres', null);
-    return async () => {}; // nothing started, nothing to stop
+    // nothing started, nothing to stop
+    return async () => {};
   }
 
   const values = await chartValues();
@@ -69,7 +70,8 @@ export default async function setup(project: TestProject) {
   const startMs = Math.round(performance.now() - started);
   const server = { host: container.getHost(), port: container.getPort() };
 
-  const adminUrl = container.getConnectionUri(); // superuser: only for setup and cloning
+  // superuser: only for setup and cloning
+  const adminUrl = container.getConnectionUri();
   await withClient({ connectionString: adminUrl }, async (admin) => {
     await admin.query(`CREATE ROLE ${OWNER} LOGIN PASSWORD '${PASSWORD}' NOSUPERUSER NOCREATEDB NOCREATEROLE`);
     for (const role of values.postgres.roles) {

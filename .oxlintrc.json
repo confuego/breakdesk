@@ -7,15 +7,13 @@
     "pedantic": "error"
   },
   "rules": {
-    // pedantic rules turned off, each with why:
-    // marking every parameter readonly adds noise to nearly every function, for little safety in this codebase;
+    // off until each gets its own PR, which fixes what it flags and turns it on: readonly parameters (120 places), and
+    // the size limits (16 error classes, 17 long functions, 1 long file, 3 files with many imports);
     "typescript/prefer-readonly-parameter-types": "off",
-    // sizes and comment placement are judged in review, not by a fixed number;
-    "max-lines": "off",
-    "max-lines-per-function": "off",
-    "import/max-dependencies": "off",
     "max-classes-per-file": "off",
-    "no-inline-comments": "off",
+    "max-lines-per-function": "off",
+    "max-lines": "off",
+    "import/max-dependencies": "off",
     // base JavaScript rules typescript-eslint says to turn off in TypeScript: TypeScript itself catches a real
     // redeclaration (and allows ArkType's value-and-type pair of one name), and typescript/require-await replaces the base rule;
     "no-redeclare": "off",
