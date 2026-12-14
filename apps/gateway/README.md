@@ -44,6 +44,9 @@ All come from the environment.
 If a required setting is missing, or a file makes no sense, the gateway logs why and doesn't start. A typo is found
 when it starts, not by the first agent's call.
 
+The gateway reads these settings once, when it starts: to change one, change it and restart the gateway. Only the
+agents file is re-read while it runs (see below).
+
 ## The agents file
 
 ```yaml
