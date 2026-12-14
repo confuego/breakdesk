@@ -63,6 +63,19 @@ export default defineSeed(async (world) => {
 Prefer Given steps for data the reader needs to see to understand the scenario. Use a seed for background the
 scenario depends on but isn't about, or when the scenario connects as a role that can't insert.
 
+## Time
+
+A scenario can set the time, and move it forward:
+
+```gherkin
+Given the time is 2027-02-20 09:00 UTC
+When 15 days pass
+```
+
+Times are always UTC. Without "Given the time is", a scenario runs at the real time, and "When 15 days pass" counts
+from now. Code under test sees the scenario's time only if it reads it from a `now` function that the steps pass in
+(AGENTS.md, Tests).
+
 ## Writing scenarios
 
 - Describe things by role ("an order", "an unknown account"), never by ID. Steps generate IDs.

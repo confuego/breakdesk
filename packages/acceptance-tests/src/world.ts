@@ -33,6 +33,8 @@ export class BreakdeskWorld extends QuickPickleWorld {
   readonly accounts = new Map<string, string>();
   /** What the analyst saw when they looked up allocations. `null` means the order wasn't found. */
   summary: AllocationSummary | null | undefined;
+  /** The time the scenario set with "Given the time is …", or undefined for the real time. */
+  clock: Temporal.Instant | undefined;
 
   /** Everything about the gateway in this scenario: how it starts, and what happened when it did. */
   readonly gateway: ScenarioGateway = {
@@ -83,6 +85,14 @@ export class BreakdeskWorld extends QuickPickleWorld {
       throw new Error(`The gateway isn't running: ${refusal?.message ?? 'start it with "When the gateway starts"'}`);
     }
     return running;
+  }
+
+  /**
+   * The time now, as the scenario set it, or the real time if it didn't. Code under test that reads the time takes
+   * a `now` function; steps give it `() => world.now()`.
+   */
+  now(): Temporal.Instant {
+    return this.clock ?? Temporal.Now.instant();
   }
 
   requireSummary(): AllocationSummary {

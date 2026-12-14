@@ -106,6 +106,9 @@ Rules for anyone changing this repo, people and AI agents alike.
   `PATH`). It's still versioned and gets a changelog (its new commands are `feat`), but a release of it never
   triggers a deployment.
 - Shared steps live in `packages/acceptance-tests/src/steps/`, one file per domain.
+- Code that reads the time takes a `now` function (`() => Temporal.Instant`, the real clock by default), so a
+  scenario can set the time with "Given the time is 2027-02-20 09:00 UTC" and move it with "When 15 days pass".
+  Steps pass `() => world.now()`. Vitest's fake clock can't do this: it moves `Date`, not `Temporal.Now`.
 
 ## Data
 

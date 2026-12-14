@@ -20,6 +20,8 @@ export interface ParameterTypes {
   text: string;
   /** Below: "$4.99" → 4990000 (millionths of a dollar). */
   dollars: number;
+  /** Below: "2027-02-20 09:00 UTC" → "2027-02-20T09:00Z", ready for Temporal.Instant.from. */
+  time: string;
 }
 
 // "10,000" reads naturally to the analyst; {shares} turns it into 10000.
@@ -35,6 +37,14 @@ defineParameterType({
   name: 'dollars',
   regexp: /\$\d+(?:\.\d+)?/u,
   transformer: (s: string) => Math.round(Number(s.slice(1)) * 1_000_000),
+});
+
+// "2027-02-20 09:00 UTC" reads naturally; {time} turns it into an exact time Temporal can read. Always UTC, so a
+// scenario means the same moment on every machine.
+defineParameterType({
+  name: 'time',
+  regexp: /\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/u,
+  transformer: (s: string) => `${s.slice(0, 10)}T${s.slice(11, 16)}Z`,
 });
 
 // The rest of the line, as written: for text that has its own quotes and apostrophes, such as an error message.
