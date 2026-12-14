@@ -40,7 +40,7 @@ export const github = setupServer(
 );
 
 /** What a fake `gh` or `git` was called with. */
-export const Call = type({
+export const CallSchema = type({
   program: "'gh' | 'git'",
   args: 'string[]',
   env: {
@@ -178,6 +178,6 @@ export async function pr(...argv: string[]) {
   const calls = log
     .split('\n')
     .filter((line) => line !== '')
-    .map((line) => Call.assert(JSON.parse(line)));
+    .map((line) => CallSchema.assert(JSON.parse(line)));
   return { stdout, stderr, exitCode, calls };
 }

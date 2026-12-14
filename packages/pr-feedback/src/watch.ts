@@ -28,7 +28,7 @@ export type NewFeedback = {
 
 type WatchError = FeedbackError | GitHubRequestFailed | WatchFileNotSaved;
 
-const OpenPullRequest = type({ number: 'number', title: 'string', html_url: 'string', updated_at: 'string' })
+const OpenPullRequestSchema = type({ number: 'number', title: 'string', html_url: 'string', updated_at: 'string' })
   .and({ user: type({ login: 'string' }).or('null') })
   .array();
 
@@ -94,7 +94,7 @@ async function check(session: BotSession, watchFile: WatchFile): Promise<Result<
           new GitHubRequestFailed({ cause, message: `Couldn't read the open pull requests on ${repo} from GitHub` }),
       }),
     );
-    const pulls = OpenPullRequest(data);
+    const pulls = OpenPullRequestSchema(data);
     if (pulls instanceof type.errors) {
       return Result.err(
         new UnexpectedGitHubResponse({ message: `GitHub's open pull requests weren't as expected: ${pulls.summary}` }),
@@ -130,7 +130,7 @@ async function check(session: BotSession, watchFile: WatchFile): Promise<Result<
  */
 async function checkPullRequest(
   session: BotSession,
-  pull: (typeof OpenPullRequest.infer)[number],
+  pull: (typeof OpenPullRequestSchema.infer)[number],
   seen: SeenPullRequest,
 ): Promise<Result<{ seen: SeenPullRequest; found?: NewFeedback }, FeedbackError>> {
   // Unchanged on GitHub since the last look, so it has no new comments: skip it without reading its feedback.

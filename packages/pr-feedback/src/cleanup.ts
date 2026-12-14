@@ -304,17 +304,17 @@ async function listWorktrees(): Promise<Result<ListedWorktree[], GitCommandFaile
   );
 }
 
-const LocalBranch = type({ name: BranchNameSchema, tip: ShaSchema });
+const LocalBranchSchema = type({ name: BranchNameSchema, tip: ShaSchema });
 
 /** Local branches and the commit each points at. Only real branches, so never a detached HEAD. */
-async function localBranches(): Promise<Result<(typeof LocalBranch.infer)[], GitCommandFailed>> {
+async function localBranches(): Promise<Result<(typeof LocalBranchSchema.infer)[], GitCommandFailed>> {
   const args = ['for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads'];
   return (await git('.', args)).andThen((text) =>
     Result.all(
       lines(text).map((line) => {
         // Branch names can't contain spaces, so the first space ends the commit ID.
         const space = line.indexOf(' ');
-        const branch = LocalBranch({ tip: line.slice(0, space), name: line.slice(space + 1) });
+        const branch = LocalBranchSchema({ tip: line.slice(0, space), name: line.slice(space + 1) });
         return branch instanceof type.errors
           ? Result.err(
               new GitCommandFailed({
