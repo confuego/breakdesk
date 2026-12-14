@@ -12,10 +12,10 @@ const workingAs = `pr-feedback: Working on ${repo} as example-bot[bot]\n`;
 const logAt = stateFile;
 const sharedLog = () => logAt('pr-feedback.log');
 
-/** A log file's entries, as pino wrote them. */
 /** One line of a log file, as pino writes it. */
 const LogLineSchema = type('string.json.parse').to({ level: 'number', msg: 'string', time: 'string' });
 
+/** A log file's entries, as pino wrote them. */
 async function logFile(path = sharedLog()): Promise<(typeof LogLineSchema.infer)[]> {
   const text = await readFile(path, 'utf8');
   return text

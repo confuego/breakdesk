@@ -21,6 +21,9 @@ Rules for anyone changing this repo, people and AI agents alike.
 - AI agents run Claude Code's built-in `/security-review` before every push to a PR branch, the first push and
   every later one. It checks the branch's changes for security problems, such as a secret written to a log or a
   route anyone can call. Fix what it finds before pushing, or say in the PR why a finding doesn't apply.
+- AI agents run [the `introspect` skill](.claude/skills/introspect/SKILL.md) at the end of every PR and whenever
+  the person corrects them. It finds why each mistake happened, and turns a cause seen twice into a lasting fix
+  (a lint rule, a line in a skill, or a memory note) that the person approves.
 - PRs are squash-merged, and the PR title becomes the commit on `main`.
 - PR descriptions follow [the PR template](.github/pull_request_template.md): why, what changed, how it was
   checked, and what's left for later. GitHub fills it in on the web; with `gh pr create`, start from it
