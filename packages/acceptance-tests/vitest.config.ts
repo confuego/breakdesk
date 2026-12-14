@@ -25,7 +25,8 @@ export default defineConfig({
       // Every step file, grouped by domain. Adding a file is enough to use its steps.
       ...globSync(`${here}/steps/*.steps.ts`, { cwd: workspaceRoot }).toSorted(),
     ],
-    hookTimeout: 60_000, // first image pull can be slow; the trial measures warm starts
+    // first image pull can be slow; the trial measures warm starts
+    hookTimeout: 60_000,
     coverage: {
       provider: 'v8',
       // Product code only: every package and app except this one. Uncovered files count as 0%.

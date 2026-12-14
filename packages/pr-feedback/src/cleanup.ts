@@ -19,18 +19,18 @@ import type { BotSession } from './github-app.ts';
 import type { Logger } from './log.ts';
 
 /** A commit ID: 40 hex characters. */
-export const Sha = type(/^[0-9a-f]{40}$/).brand('Sha');
-export type Sha = typeof Sha.infer;
+export const ShaSchema = type(/^[0-9a-f]{40}$/u).brand('Sha');
+export type Sha = typeof ShaSchema.infer;
 
 /** A local branch name, as git prints it (`feat/x`, not `refs/heads/feat/x`). */
-export const BranchName = type('string > 0').brand('BranchName');
-export type BranchName = typeof BranchName.infer;
+export const BranchNameSchema = type('string > 0').brand('BranchName');
+export type BranchName = typeof BranchNameSchema.infer;
 
 /** A pull request, as far as cleanup needs it. */
-const PullRequest = type({ number: 'number', state: "'open' | 'closed'", head: { sha: Sha } }).pipe(
+const PullRequestSchema = type({ number: 'number', state: "'open' | 'closed'", head: { sha: ShaSchema } }).pipe(
   ({ number, state, head }) => ({ number, state, head: head.sha }),
 );
-export type PullRequest = typeof PullRequest.infer;
+export type PullRequest = typeof PullRequestSchema.infer;
 
 /** A worktree that cleanup might remove: its folder, and whether it has changes nobody committed. */
 export type Worktree = { path: string; clean: boolean };
@@ -251,14 +251,14 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
 }
 
 /** A worktree as `git worktree list` describes it: an absolute folder, its commit, and its branch if it's on one. */
-const ListedWorktree = type({
-  path: /^\//,
-  head: Sha,
-  'branch?': type(/^refs\/heads\/.+$/)
+const ListedWorktreeSchema = type({
+  path: /^\//u,
+  head: ShaSchema,
+  'branch?': type(/^refs\/heads\/.+$/u)
     .pipe((ref) => ref.slice('refs/heads/'.length))
-    .to(BranchName),
+    .to(BranchNameSchema),
 });
-type ListedWorktree = typeof ListedWorktree.infer;
+type ListedWorktree = typeof ListedWorktreeSchema.infer;
 
 /**
  * Lists this repo's worktrees, the main one first, with `git worktree list --porcelain -z`.
@@ -285,7 +285,7 @@ async function listWorktrees(): Promise<Result<ListedWorktree[], GitCommandFaile
           const fields = new Map(
             block.split('\0').map((field) => [field.split(' ', 1)[0], field.slice(field.indexOf(' ') + 1)]),
           );
-          const worktree = ListedWorktree({
+          const worktree = ListedWorktreeSchema({
             path: fields.get('worktree'),
             head: fields.get('HEAD'),
             ...(fields.has('branch') ? { branch: fields.get('branch') } : {}),
@@ -304,7 +304,7 @@ async function listWorktrees(): Promise<Result<ListedWorktree[], GitCommandFaile
   );
 }
 
-const LocalBranch = type({ name: BranchName, tip: Sha });
+const LocalBranch = type({ name: BranchNameSchema, tip: ShaSchema });
 
 /** Local branches and the commit each points at. Only real branches, so never a detached HEAD. */
 async function localBranches(): Promise<Result<(typeof LocalBranch.infer)[], GitCommandFailed>> {
@@ -426,7 +426,7 @@ async function pullRequestsForCommit(
 }
 
 function checkedPullRequests(data: unknown, about: string): Result<PullRequest[], UnexpectedGitHubResponse> {
-  const pulls = PullRequest.array()(data);
+  const pulls = PullRequestSchema.array()(data);
   return pulls instanceof type.errors
     ? Result.err(
         new UnexpectedGitHubResponse({

@@ -41,7 +41,14 @@ When('the gateway starts', async (world) => {
   if (gateway.budgetFileText !== null) {
     await writeFile(budgetFile, gateway.budgetFileText ?? stringify(gateway.budgetFile));
   }
-  const log = createLogger({}, { write: (line) => gateway.log.push(line) });
+  const log = createLogger(
+    {},
+    {
+      write: (line) => {
+        gateway.log.push(line);
+      },
+    },
+  );
   // Port 0 asks the operating system for any free port, so scenarios running at the same time never clash. The
   // gateway's `url` says which port it got.
   const started = await startGateway({ budgetFile, port: 0, env: gateway.env, log });
