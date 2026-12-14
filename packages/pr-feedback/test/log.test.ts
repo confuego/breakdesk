@@ -4,12 +4,12 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type } from 'arktype';
 import { describe, expect, test, vi } from 'vitest';
-import { botToken, dir, pr, repo } from './harness.ts';
+import { botToken, dir, pr, repo, stateFile } from './harness.ts';
 
 const workingAs = `pr-feedback: Working on ${repo} as example-bot[bot]\n`;
 
 /** A log file's path: the shared one, or one pull request's, e.g. `example-owner/example-repo/pr-27.log`. */
-const logAt = (...file: string[]) => join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', ...file);
+const logAt = stateFile;
 const sharedLog = () => logAt('pr-feedback.log');
 
 /** A log file's entries, as pino wrote them. */
@@ -95,7 +95,7 @@ describe('the log file', () => {
     vi.stubEnv('PR_FEEDBACK_CONFIG', join(dir, 'missing.json'));
     await pr('token');
     const entries = await logFile();
-    const firstLines = entries.map(({ level, msg }) => ({ level, msg: msg.split('\n')[0] ?? '' }));
+    const firstLines = entries.map(({ level, msg }) => ({ level, msg: msg.replace(/\n.*/su, '') }));
     expect(firstLines.slice(0, 2)).toEqual([
       { level: 30, msg: `Working on ${repo} as example-bot[bot]` },
       { level: 30, msg: 'Running git status as example-bot[bot]' },

@@ -23,8 +23,6 @@
     // typed code passes undefined on purpose (unwrapOr(undefined), vi.stubEnv(name, undefined)), so only flag it
     // where it's truly useless: `return undefined` and the like;
     "unicorn/no-useless-undefined": ["error", { "checkArguments": false, "checkArrowFunctionBody": false }],
-    // the conditionals it flags are in fakes that change GitHub's answer at a given check, not in a test's own steps;
-    "vitest/no-conditional-in-test": "off",
     "typescript/no-non-null-assertion": "error",
     "typescript/consistent-type-assertions": [
       "error",

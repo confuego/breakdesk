@@ -71,6 +71,11 @@ let answers: [question: string, keys: string][] = [];
 export function willAnswer(...pairs: [question: string, keys: string][]): void {
   answers = pairs;
 }
+/** This test's own state folder (XDG_STATE_HOME), set before each test. */
+let stateHome = '';
+/** A file in pr-feedback's state folder for this test, e.g. `stateFile('watch.json')`. */
+export const stateFile = (...parts: string[]): string => join(stateHome, 'pr-feedback', ...parts);
+
 export const key = { enter: '\r', ctrlC: '\u0003', backspace: '\u007F' };
 
 export let dir = '';
@@ -106,7 +111,8 @@ beforeEach(async () => {
   vi.stubEnv('FAKE_CALLS', join(dir, `calls-${crypto.randomUUID()}.jsonl`));
   vi.stubEnv('FAKE_ORIGIN', '');
   // The log file goes in this test's own folder, never the real ~/.local/state.
-  vi.stubEnv('XDG_STATE_HOME', join(dir, `state-${crypto.randomUUID()}`));
+  stateHome = join(dir, `state-${crypto.randomUUID()}`);
+  vi.stubEnv('XDG_STATE_HOME', stateHome);
   vi.stubEnv('PR_FEEDBACK_LOG', undefined);
 });
 afterEach(() => {
