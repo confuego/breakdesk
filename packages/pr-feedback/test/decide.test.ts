@@ -3,13 +3,13 @@ import { type } from 'arktype';
 import { describe, expect, test } from 'vitest';
 import {
   BranchNameSchema,
-  decide,
   ShaSchema,
   type BranchName,
   type Facts,
   type GoneBranch,
   type PullRequest,
-} from '../src/cleanup.ts';
+} from '../src/cleanup-read.ts';
+import { decide } from '../src/cleanup.ts';
 
 function checked<T>(value: T | type.errors): T {
   if (value instanceof type.errors) throw new TypeError(value.summary);

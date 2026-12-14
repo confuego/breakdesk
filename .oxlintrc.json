@@ -7,13 +7,15 @@
     "pedantic": "error"
   },
   "rules": {
-    // off until each gets its own PR, which fixes what it flags and turns it on: readonly parameters (120 places), and
-    // the size limits (16 error classes, 17 long functions, 1 long file, 3 files with many imports);
+    // off until each gets its own PR, which fixes what it flags and turns it on: readonly parameters (232 places), and
+    // the size limits (16 error classes, 17 long functions, 3 files with many imports);
     "typescript/prefer-readonly-parameter-types": "off",
     "max-classes-per-file": "off",
     "max-lines-per-function": "off",
-    "max-lines": "off",
     "import/max-dependencies": "off",
+    // at most 300 lines of code in a file, not counting comments and blank lines, so explaining code never counts
+    // against it;
+    "max-lines": ["error", { "skipComments": true, "skipBlankLines": true }],
     // typescript-eslint says to turn this base JavaScript rule off in TypeScript: typescript/require-await replaces it;
     "require-await": "off",
     // typed code passes undefined on purpose (unwrapOr(undefined), vi.stubEnv(name, undefined)), so only flag it
