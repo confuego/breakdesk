@@ -77,7 +77,7 @@ The time is any ISO 8601 day or time: `2027-02-20` (the start of that day, UTC),
 at the real time, and "When 15 days pass" counts from now.
 
 - **What sees it:** everything in the test process: `Temporal.Now`, `Date.now()`, and the gateway, which runs there.
-  It uses Vitest's `vi.setSystemTime`, plus `Temporal.Now` pointed at the same time.
+  Vitest fakes `Date` and `Temporal` (`vi.useFakeTimers`), and `vi.setSystemTime` sets the time.
 - **What doesn't:** Postgres's own clock. Code passes times to the database instead (AGENTS.md, Code).
 - **The clock stands still** at the set time until the next time step. Timers such as `setTimeout` stay real.
 - **Not in `@concurrent` scenarios:** the clock is shared by the whole test process, so the step refuses to run there.
