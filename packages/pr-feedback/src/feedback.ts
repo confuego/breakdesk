@@ -215,7 +215,9 @@ export async function readFeedback(session: BotSession, number: number): Promise
       .repository.pullRequest.comments.nodes;
 
     const lastCommitAt = pr.commits.nodes[0]?.commit.committedDate ?? '';
-    const isNew = (at: string | null) => at !== null && Date.parse(at) > Date.parse(lastCommitAt);
+    // With no commit to compare with, nothing counts as new.
+    const isNew = (at: string | null) =>
+      at !== null && lastCommitAt !== '' && Temporal.Instant.compare(at, lastCommitAt) > 0;
     const botLogin = session.author.name.replace(/\[bot\]$/u, '');
     const threads = pr.reviewThreads.nodes.filter((thread) => !thread.isResolved);
     const newReviews = reviews.filter((review) => isNew(review.submittedAt) && review.body.trim() !== '');
