@@ -12,7 +12,11 @@ line-length = 110
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "S"]
+# Rule groups (https://docs.astral.sh/ruff/rules/): pycodestyle errors (E), Pyflakes (F), import order (I),
+# bugbear (B), pyupgrade (UP), security (S), simpler code (SIM), return statements (RET), pathlib over os.path (PTH),
+# Pylint (PL), comprehensions (C4), needless code (PIE), pytest style (PT), naming (N), performance (PERF) and
+# Ruff's own rules (RUF).
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RET", "PTH", "PL", "C4", "PIE", "PT", "N", "PERF", "RUF"]
 
 [tool.pytest.ini_options]
 addopts = "-q"
