@@ -3,10 +3,9 @@
 // collaborator: GitHub answers 404).
 import { http, HttpResponse } from 'msw';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { graphql } from 'msw/graphql';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { github, pr } from './harness.ts';
+import { github, pr, stateFile } from './harness.ts';
 
 /** GitHub's GraphQL API. */
 const githubGraphql = graphql.link('https://api.github.com/graphql');
@@ -190,7 +189,7 @@ describe('the log', () => {
   test("goes to the pull request's own file", async () => {
     pullRequest({});
     await feedback();
-    const path = join(process.env['XDG_STATE_HOME'] ?? '', 'pr-feedback', 'example-owner', 'example-repo', 'pr-7.log');
+    const path = stateFile('example-owner', 'example-repo', 'pr-7.log');
     expect(await readFile(path, 'utf8')).toContain('"msg":"Working on example-owner/example-repo as example-bot[bot]"');
   });
 });
@@ -207,7 +206,7 @@ describe('failures', () => {
       ),
     );
     const { stderr, exitCode } = await pr('feedback', '7');
-    expect(stderr).toMatch(/There's no pull request example-owner\/example-repo#7/);
+    expect(stderr).toMatch(/There's no pull request example-owner\/example-repo#7/u);
     expect(exitCode).toBe(1);
   });
 
@@ -215,7 +214,7 @@ describe('failures', () => {
     // A thread whose line is text, not a number.
     pullRequest({ threads: { first: page([{ ...thread('t1', []), line: 'three' }]) } });
     const { stderr, exitCode } = await pr('feedback', '7');
-    expect(stderr).toMatch(/GitHub's answer about example-owner\/example-repo#7 wasn't as expected/);
+    expect(stderr).toMatch(/GitHub's answer about example-owner\/example-repo#7 wasn't as expected/u);
     expect(exitCode).toBe(1);
   });
 
@@ -227,13 +226,13 @@ describe('failures', () => {
       ),
     );
     const { stderr, exitCode } = await pr('feedback', '7');
-    expect(stderr).toMatch(/Couldn't check reviewer's access to example-owner\/example-repo/);
+    expect(stderr).toMatch(/Couldn't check reviewer's access to example-owner\/example-repo/u);
     expect(exitCode).toBe(1);
   });
 
   test.each(['abc', '0', '-3', '1.5'])('%s is not a pull request number', async (value) => {
     const { stderr, exitCode } = await pr('feedback', value);
-    expect(stderr).toMatch(new RegExp(`${value} isn't a pull request number`));
+    expect(stderr).toMatch(new RegExp(`${value} isn't a pull request number`, 'u'));
     expect(exitCode).toBe(1);
   });
 });

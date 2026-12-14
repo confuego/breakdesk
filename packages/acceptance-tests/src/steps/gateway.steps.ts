@@ -82,7 +82,14 @@ async function startGateway(world: BreakdeskWorld) {
     gateway.claude = await startFakeClaude();
     gateway.env['ANTHROPIC_API_URL'] = gateway.claude.url;
   }
-  const log = createLogger({}, { write: (line) => gateway.log.push(line) });
+  const log = createLogger(
+    {},
+    {
+      write: (line) => {
+        gateway.log.push(line);
+      },
+    },
+  );
   // Port 0 asks the operating system for any free port, so scenarios running at the same time never clash. The
   // gateway's `url` says which port it got.
   const started = await gatewayStarted({ budgetFile, agentsFile, port: 0, env: gateway.env, log });

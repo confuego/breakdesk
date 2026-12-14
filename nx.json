@@ -25,6 +25,11 @@
     "releaseTag": {
       "pattern": "{projectName}@{version}"
     },
+    "conventionalCommits": {
+      "types": {
+        "refactor": { "semverBump": "patch", "changelog": { "title": "💅 Refactors", "hidden": false } }
+      }
+    },
     "version": {
       "conventionalCommits": true,
       "git": {

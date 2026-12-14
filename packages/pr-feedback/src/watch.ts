@@ -33,13 +33,13 @@ const OpenPullRequest = type({ number: 'number', title: 'string', html_url: 'str
   .array();
 
 /** One open pull request, as of the watcher's last look at it. */
-const SeenPullRequest = type({
+const SeenPullRequestSchema = type({
   /** GitHub's `updated_at` when the watcher last read its feedback. If it hasn't changed, there's nothing new. */
   updatedAt: 'string',
   /** IDs of the comments already printed (in review threads, reviews and conversation comments), so each prints once. */
   reportedCommentIds: 'number[]',
 });
-type SeenPullRequest = typeof SeenPullRequest.infer;
+type SeenPullRequest = typeof SeenPullRequestSchema.infer;
 
 /**
  * watch.json: for each repo ("owner/name"), the bot's open pull requests the watcher has seen, by number. Closed
@@ -53,8 +53,8 @@ type SeenPullRequest = typeof SeenPullRequest.infer;
  * }
  * ```
  */
-const WatchFile = type({ '[string]': { '[string]': SeenPullRequest } });
-type WatchFile = typeof WatchFile.infer;
+const WatchFileSchema = type({ '[string]': { '[string]': SeenPullRequestSchema } });
+type WatchFile = typeof WatchFileSchema.infer;
 
 /** Where watch.json is. */
 export function watchFilePath(env: NodeJS.ProcessEnv = process.env): string {
@@ -165,7 +165,7 @@ async function readWatchFile(path: string, { log }: BotSession): Promise<WatchFi
   const text = await readFile(path, 'utf8').catch(() => undefined);
   if (text === undefined) return {};
   const parsed = Result.try((): unknown => JSON.parse(text));
-  const watchFile = parsed.isOk() ? WatchFile(parsed.value) : undefined;
+  const watchFile = parsed.isOk() ? WatchFileSchema(parsed.value) : undefined;
   if (watchFile === undefined || watchFile instanceof type.errors) {
     log.warn(`Starting afresh: ${path} isn't what the watcher writes, so earlier feedback may be reported again`);
     return {};

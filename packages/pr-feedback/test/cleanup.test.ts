@@ -84,7 +84,9 @@ beforeEach(async () => {
     }),
   );
 });
-afterEach(() => process.chdir(startedIn));
+afterEach(() => {
+  process.chdir(startedIn);
+});
 
 describe('branches', () => {
   test('a branch whose pull request is finished and gone from GitHub is deleted', async () => {
@@ -255,7 +257,7 @@ test('GitHub failing is reported, and nothing is deleted', async () => {
     ),
   );
   const { stderr, exitCode } = await pr('cleanup');
-  expect(stderr).toMatch(/Couldn't read the pull requests for feat\/done from GitHub/);
+  expect(stderr).toMatch(/Couldn't read the pull requests for feat\/done from GitHub/u);
   expect(exitCode).toBe(1);
   expect(await localBranches()).toContain('feat/done');
 });
@@ -264,7 +266,7 @@ test("a failing git command is reported with the command and git's reason", asyn
   await git(clone, 'remote', 'remove', 'origin');
   const { stderr, exitCode } = await pr('cleanup');
   expect(stderr).toMatch(
-    /^pr-feedback: git fetch --prune origin failed: fatal: 'origin' does not appear to be a git repository/m,
+    /^pr-feedback: git fetch --prune origin failed: fatal: 'origin' does not appear to be a git repository/mu,
   );
   expect(exitCode).toBe(1);
 });

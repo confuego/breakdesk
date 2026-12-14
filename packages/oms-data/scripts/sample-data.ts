@@ -66,7 +66,7 @@ const SAMPLES: SampleOrder[] = [
 ];
 
 const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
+if (connectionString === undefined || connectionString === '') {
   console.error('Set DATABASE_URL to the database to fill.');
   process.exit(2);
 }

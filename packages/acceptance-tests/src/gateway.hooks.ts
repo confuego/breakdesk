@@ -6,7 +6,7 @@ import { After } from 'quickpickle';
 import { BreakdeskWorld } from './world.ts';
 
 After('@gateway', async (world: unknown) => {
-  if (!(world instanceof BreakdeskWorld)) throw new Error('The @gateway hook got an unexpected world');
+  if (!(world instanceof BreakdeskWorld)) throw new TypeError('The @gateway hook got an unexpected world');
   const { running, claude, tempDir } = world.gateway;
   await running?.close();
   await claude?.close();

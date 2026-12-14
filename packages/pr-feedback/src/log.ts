@@ -85,8 +85,10 @@ const errorLevel = 50;
 const looks: { from: number; icon: string; colour: 'red' | 'yellow' | 'gray' }[] = [
   { from: errorLevel, icon: '✖', colour: 'red' },
   { from: warnLevel, icon: '⚠', colour: 'yellow' },
-  { from: 30, icon: '›', colour: 'gray' }, // info
-  { from: 0, icon: '·', colour: 'gray' }, // debug
+  // Info
+  { from: 30, icon: '›', colour: 'gray' },
+  // Debug
+  { from: 0, icon: '·', colour: 'gray' },
 ];
 
 /**

@@ -14,9 +14,9 @@ import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQue
 import { setMigrationTimeouts } from '../src/migrate.ts';
 
 const outDir = process.argv[2];
-if (!outDir) throw new Error('usage: to-migration-sql.ts <out-dir>');
+if (outDir === undefined || outDir === '') throw new Error('usage: to-migration-sql.ts <out-dir>');
 const folder = fileURLToPath(new URL('../src/migrations', import.meta.url));
-const IGNORE_COMMENT = /^\s*\/\/ squawk-ignore ([a-z-]+(?:, *[a-z-]+)*):/gm;
+const IGNORE_COMMENT = /^\s*\/\/ squawk-ignore ([a-z-]+(?:, *[a-z-]+)*):/gmu;
 
 await mkdir(outDir, { recursive: true });
 for (const file of (await readdir(folder)).filter((f) => f.endsWith('.ts')).toSorted()) {
@@ -38,16 +38,14 @@ for (const file of (await readdir(folder)).filter((f) => f.endsWith('.ts')).toSo
     },
   });
   const migration: unknown = await import(pathToFileURL(source).href);
-  if (
-    typeof migration !== 'object' ||
-    migration === null ||
-    !('up' in migration) ||
-    typeof migration.up !== 'function'
-  ) {
-    throw new Error(`${file} has no exported up function`);
-  }
+  if (!isMigration(migration)) throw new Error(`${file} has no exported up function`);
   // migrate() runs these before every migration; include them so Squawk sees the same SQL.
   await setMigrationTimeouts(db);
   await migration.up(db);
-  await writeFile(path.join(outDir, file.replace(/\.ts$/, '.sql')), [...ignores, ...statements].join('\n\n') + '\n');
+  await writeFile(path.join(outDir, file.replace(/\.ts$/u, '.sql')), [...ignores, ...statements].join('\n\n') + '\n');
+}
+
+/** Whether a migration file's exports include the `up` function every migration has. */
+function isMigration(value: unknown): value is { up: (db: Kysely<unknown>) => Promise<void> } {
+  return typeof value === 'object' && value !== null && 'up' in value && typeof value.up === 'function';
 }
