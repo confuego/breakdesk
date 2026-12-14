@@ -85,5 +85,7 @@ shows it, so a later change can't quietly undo it.
 ## 6. Report the plan before splitting
 
 Show the user the PRs in merge order, one line each: title (type chosen with the `commit-message` skill), what it
-does, rough size, and what it depends on. Add the misuse list from step 5 under each PR it applies to. Then make one branch per PR. If a branch picks up an unrelated change
+does, rough size, and what it depends on. Add the misuse list from step 5 under each PR it applies to.
+**Check the other answer** (AGENTS.md) first: a split the size guide asks for can cost more than it saves, for
+example two PRs that would each break `main` without the other. Then say which way you chose and why. Then make one branch per PR. If a branch picks up an unrelated change
 while in review, move it to its own branch instead of growing the PR.
