@@ -54,8 +54,8 @@ schema (ADR 0002).
 ## 4. Ways to split
 
 - **Refactor first:** reshape the code so the feature becomes a small change, and merge that alone.
-- **Vertical slices:** one behaviour per PR, each with its own scenario: "Maya sees rejected allocations",
-  then "Maya sees which accounts received shares".
+- **Vertical slices:** one behaviour per PR, each with its own scenario: "The analyst sees rejected allocations",
+  then "The analyst sees which accounts received shares".
 - **Layers, each with a use:** the migration and repository method with a scenario that exercises it, then the
   service tool that calls it, then the UI.
 - **Stacked PRs:** branch the second PR off the first and set its base to the first's branch, so each diff shows

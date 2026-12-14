@@ -22,7 +22,7 @@ export interface ParameterTypes {
   dollars: number;
 }
 
-// "10,000" reads naturally to Maya; {shares} turns it into 10000.
+// "10,000" reads naturally to the analyst; {shares} turns it into 10000.
 defineParameterType({
   name: 'shares',
   regexp: /\d{1,3}(?:,\d{3})+|\d+/u,
