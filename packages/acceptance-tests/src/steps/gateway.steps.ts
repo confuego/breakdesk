@@ -3,6 +3,7 @@
 import Anthropic, { APIError } from '@anthropic-ai/sdk';
 import { type } from 'arktype';
 import { createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +16,33 @@ import type { BreakdeskWorld } from '../world.ts';
 
 const BudgetAnswer = type({ monthly_limit_usd_micros: 'number', daily_limit_usd_micros: 'number' });
 /** The parts of Claude's answer the steps check. */
-const Message = type({ content: type({ type: "'text'", text: 'string' }).array() });
+const MessageSchema = type({ content: type({ type: "'text'", text: 'string' }).array() });
+/** An error answer, as Anthropic's SDK reads it. */
+const ErrorAnswerSchema = type({ type: "'error'", error: { type: 'string', message: 'string' } });
+/** One log line, with the fields the steps check. */
+const LogLineSchema = type('string.json.parse').to({ level: 'number', msg: 'string', '+': 'ignore' });
+
+/** A real SHA-256 hash, written as HASH in feature files so their tables stay readable. */
+const EXAMPLE_HASH = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
+
+/** The agents file for the scenario's one agent, "an-agent", with its token's hash and the day it expires. */
+function agentsFileText(world: BreakdeskWorld): string {
+  const { agentToken, agentTokenExpires } = world.gateway;
+  const hash = createHash('sha256').update(agentToken).digest('hex');
+  return stringify({ agents: { 'an-agent': { hash, expires: agentTokenExpires.toString() } } });
+}
+
+/**
+ * Writes the agents file while the gateway runs, and waits until the gateway has read it: it logs a line about the
+ * agents file each time, whether it could use it or not.
+ */
+async function changeAgentsFile(world: BreakdeskWorld, text: string) {
+  const { agentsFile, log } = world.gateway;
+  if (agentsFile === undefined) throw new Error('No agents file: start the gateway first');
+  const before = log.length;
+  await writeFile(agentsFile, text);
+  await expect.poll(() => log.slice(before).some((line) => line.includes('agents file')), { timeout: 5000 }).toBe(true);
+}
 
 Given('the budget file sets the monthly limit to {dollars}', (world, monthly) => {
   world.gateway.budgetFile.limits.monthly_usd = monthly / 1_000_000;
@@ -48,8 +75,24 @@ Given('there is no agents file', (world) => {
 });
 
 Given('the agents file is {string}', (world, text) => {
-  world.gateway.agentsFileText = text;
+  world.gateway.agentsFileText = text.replaceAll('HASH', EXAMPLE_HASH);
 });
+
+Given("the agent's token expired yesterday", (world) => {
+  world.gateway.agentTokenExpires = Temporal.Now.plainDateISO('UTC').subtract({ days: 1 });
+});
+
+Given("the agent's token expires in {int} days", (world, days) => {
+  world.gateway.agentTokenExpires = Temporal.Now.plainDateISO('UTC').add({ days });
+});
+
+When('the agents file is changed to give the agent a new token', async (world) => {
+  world.gateway.oldAgentToken = world.gateway.agentToken;
+  world.gateway.agentToken = randomBytes(32).toString('base64url');
+  await changeAgentsFile(world, agentsFileText(world));
+});
+
+When('the agents file is changed to {string}', (world, text) => changeAgentsFile(world, text));
 
 Given('the gateway is running', startGateway);
 
@@ -75,9 +118,9 @@ async function startGateway(world: BreakdeskWorld) {
   }
   const agentsFile = join(gateway.tempDir, 'agents.yaml');
   if (gateway.agentsFileText !== null) {
-    const hash = createHash('sha256').update(gateway.agentToken).digest('hex');
-    await writeFile(agentsFile, gateway.agentsFileText ?? stringify({ agents: { 'an-agent': hash } }));
+    await writeFile(agentsFile, gateway.agentsFileText ?? agentsFileText(world));
   }
+  gateway.agentsFile = agentsFile;
   if (gateway.env['ANTHROPIC_API_URL'] === undefined) {
     gateway.claude = await startFakeClaude();
     gateway.env['ANTHROPIC_API_URL'] = gateway.claude.url;
@@ -152,14 +195,22 @@ const QUESTION = {
 
 /** Runs an agent's call, keeping Claude's answer or the error the agent's SDK reported. */
 async function agentCalls(world: BreakdeskWorld, call: () => Promise<Anthropic.Message>) {
-  world.gateway.agentGot = await call().catch((err: unknown) => (err instanceof Error ? err : new Error(String(err))));
+  world.gateway.agentsReply = await call().catch((err: unknown) =>
+    err instanceof Error ? err : new Error(String(err)),
+  );
 }
 
 When('an agent asks Claude a question for a case', (world) =>
-  agentCalls(world, () => agentClient(world, { 'breakdesk-case': 'CASE-1' }).messages.create(QUESTION)),
+  agentCalls(world, async () => {
+    const { data, response } = await agentClient(world, { 'breakdesk-case': 'CASE-1' })
+      .messages.create(QUESTION)
+      .withResponse();
+    world.gateway.agentsReplyHeaders = response.headers;
+    return data;
+  }),
 );
 
-When('an agent asks Claude a question for a case, with the answer streamed', (world) =>
+When('an agent asks Claude a question for a case, with the answer sent in pieces', (world) =>
   agentCalls(world, () => agentClient(world, { 'breakdesk-case': 'CASE-1' }).messages.stream(QUESTION).finalMessage()),
 );
 
@@ -177,15 +228,26 @@ When('an agent asks Claude a question and Claude answers with an error', (world)
 });
 
 When("someone asks Claude a question with a token the gateway doesn't know", (world) =>
-  agentCalls(world, () =>
+  callWithToken(world, 'a-made-up-token'),
+);
+
+When("someone asks Claude a question with the agent's old token", (world) => {
+  const { oldAgentToken } = world.gateway;
+  if (oldAgentToken === undefined) throw new Error("The agent's token hasn't been swapped");
+  return callWithToken(world, oldAgentToken);
+});
+
+/** A call from Anthropic's SDK with the given token as its API key. */
+function callWithToken(world: BreakdeskWorld, token: string) {
+  return agentCalls(world, () =>
     new Anthropic({
       baseURL: world.requireGateway().url,
-      apiKey: 'a-made-up-token',
+      apiKey: token,
       defaultHeaders: { 'breakdesk-case': 'CASE-1' },
       maxRetries: 0,
     }).messages.create(QUESTION),
-  ),
-);
+  );
+}
 
 // The SDK won't send a call without a key, so this one is sent as a plain HTTP request, as anyone could.
 When('someone asks Claude a question without a token', async (world) => {
@@ -194,7 +256,8 @@ When('someone asks Claude a question without a token', async (world) => {
     headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'breakdesk-case': 'CASE-1' },
     body: JSON.stringify(QUESTION),
   });
-  world.gateway.agentGot = APIError.generate(response.status, await response.json(), undefined, response.headers);
+  const body = ErrorAnswerSchema.assert(await response.json());
+  world.gateway.agentsReply = APIError.generate(response.status, body, undefined, response.headers);
 });
 
 // Older versions of Anthropic's SDK send the key as x-api-key. The current one can't be made to, so this call is a
@@ -210,11 +273,11 @@ When('an agent asks Claude a question for a case, sending its token as x-api-key
     },
     body: JSON.stringify(QUESTION),
   });
-  world.gateway.agentGot = Message.assert(await response.json());
+  world.gateway.agentsReply = MessageSchema.assert(await response.json());
 });
 
 Then("the agent gets Claude's answer", (world) => {
-  const got = world.gateway.agentGot;
+  const got = world.gateway.agentsReply;
   if (got === undefined || got instanceof Error) throw new Error(`The agent got no answer: ${String(got)}`);
   expect(got.content).toEqual([{ type: 'text', text: world.requireClaude().text }]);
 });
@@ -238,15 +301,15 @@ Then("Claude wasn't told which case the call was for", (world) => {
 });
 
 Then('the agent is refused with status {int}: {text}', (world, status, message) => {
-  const got = world.gateway.agentGot;
-  if (!(got instanceof APIError)) throw new Error(`The agent wasn't refused: ${JSON.stringify(got)}`);
+  const got = world.gateway.agentsReply;
+  if (!(got instanceof APIError)) throw new TypeError(`The agent wasn't refused: ${JSON.stringify(got)}`);
   expect(got.status).toBe(status);
   expect(got.message).toContain(message);
 });
 
 Then("the agent gets Claude's error: status {int}, {word}", (world, status, errorType) => {
-  const got = world.gateway.agentGot;
-  if (!(got instanceof APIError)) throw new Error(`The agent got no error: ${JSON.stringify(got)}`);
+  const got = world.gateway.agentsReply;
+  if (!(got instanceof APIError)) throw new TypeError(`The agent got no error: ${JSON.stringify(got)}`);
   expect(got.status).toBe(status);
   expect(got.type).toBe(errorType);
 });
@@ -266,4 +329,47 @@ Then('the gateway logs the call with the agent, the case and the status {int}', 
     }),
   );
   expect(world.gateway.log.join('\n')).not.toContain(world.gateway.agentToken);
+});
+
+Then("the gateway logs Claude's error message with the agent, the case and the status {int}", (world, status) => {
+  const lines = world.gateway.log.map((line): unknown => JSON.parse(line));
+  expect(lines).toContainEqual(
+    expect.objectContaining({
+      msg: 'Claude answered with an error',
+      'breakdesk.agent.name': 'an-agent',
+      'breakdesk.case.id': 'CASE-1',
+      'http.response.status_code': status,
+      'error.message': claudesErrorMessage(world),
+    }),
+  );
+});
+
+/** The message the fake Claude's error carried. */
+function claudesErrorMessage(world: BreakdeskWorld): string {
+  const { answer } = world.requireClaude();
+  if (answer.kind !== 'error') throw new Error("Claude didn't answer with an error");
+  return answer.message;
+}
+
+Then("the agent's answer has only the content-type header from Claude", (world) => {
+  const headers = world.gateway.agentsReplyHeaders;
+  if (headers === undefined) throw new Error("The agent's answer had no headers kept");
+  // Claude's other headers, such as its organization ID and rate limits, stay in the gateway.
+  const fromClaude = Object.keys(world.requireClaude().headers);
+  const passed = fromClaude.filter((name) => headers.has(name));
+  expect(passed).toEqual(['content-type']);
+});
+
+/** Pino's levels: 40 is warn, 50 is error. */
+const LEVELS = { warning: 40, error: 50 } as const;
+
+Then('the gateway logs a(n) {word}: {text}', (world, levelName, message) => {
+  const level = levelName === 'warning' || levelName === 'error' ? LEVELS[levelName] : undefined;
+  if (level === undefined) throw new Error(`Unknown log level ${levelName}: use "a warning" or "an error"`);
+  const said = world.gateway.log.map((line) => LogLineSchema.assert(line)).filter((line) => line.level === level);
+  const messages = said.map((line) => line.msg);
+  expect(
+    messages.some((msg) => msg.includes(message)),
+    `No ${levelName} saying "${message}". The ${levelName}s logged: ${messages.join(' | ')}`,
+  ).toBe(true);
 });

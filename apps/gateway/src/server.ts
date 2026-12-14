@@ -7,7 +7,7 @@ import { createAdaptorServer } from '@hono/node-server';
 import { Result } from 'better-result';
 import { Hono } from 'hono';
 import { once } from 'node:events';
-import { readAgents } from './agents.ts';
+import { watchAgents } from './agents.ts';
 import { readBudget, type Budget } from './budget.ts';
 import { claudeRoutes, type Anthropic } from './claude.ts';
 import {
@@ -29,7 +29,7 @@ export type Gateway = Readonly<{
 
 export type StartOptions = {
   budgetFile: string;
-  /** The agents allowed to call Claude, with a hash of each one's token (agents.ts). */
+  /** The agents allowed to call Claude, with a hash of each one's token (agents.ts). Re-read when it changes. */
   agentsFile: string;
   /** 0 picks a free port. */
   port: number;
@@ -51,13 +51,18 @@ export async function startGateway(options: StartOptions): Promise<Result<Gatewa
   const { budgetFile, agentsFile, port, env, log } = options;
   return Result.gen(async function* () {
     const budget = yield* Result.await(readBudget(budgetFile, env));
-    const agents = yield* Result.await(readAgents(agentsFile));
     const anthropic = yield* anthropicSettings(env);
+    // Last of the checks, because it starts watching the agents file, which must stop if the gateway doesn't start.
+    const agents = yield* Result.await(watchAgents(agentsFile, log));
     const app = routes(budget).route('/', claudeRoutes(agents, anthropic, log));
     const server = createAdaptorServer({ fetch: app.fetch });
     server.listen(port);
-    // Rejects if the port can't be used (e.g. it's taken): broken infrastructure, so it's thrown (ADR 0004).
-    await once(server, 'listening');
+    // Rejects if the port can't be used (e.g. it's taken): broken infrastructure, so it's thrown (ADR 0004), after
+    // the watch is stopped.
+    await once(server, 'listening').catch((err: unknown) => {
+      agents.close();
+      throw err;
+    });
     const address = server.address();
     if (address === null || typeof address === 'string') throw new Error(`Unexpected server address: ${address}`);
     log.info(
@@ -71,7 +76,10 @@ export async function startGateway(options: StartOptions): Promise<Result<Gatewa
     return Result.ok({
       url: `http://localhost:${address.port}`,
       budget,
-      close: () => server[Symbol.asyncDispose](),
+      close: async () => {
+        agents.close();
+        await server[Symbol.asyncDispose]();
+      },
     });
   });
 }

@@ -3,21 +3,34 @@
 //
 //   new Anthropic({ baseURL: gatewayUrl, apiKey: agentToken, defaultHeaders: { 'breakdesk-case': caseId } })
 //
-// The SDK sends the API key as `Authorization: Bearer <key>` (versions 1.x) or as `x-api-key` (older versions), so the
-// gateway reads the agent's token from either. It checks the token and the case, then sends the request to Anthropic
-// with its own API key, in the same header the agent used, and streams Claude's answer back unchanged, whether it's
-// one JSON body or a stream of events.
+// Each call goes through three steps, in order, and stops at the first that refuses it:
+// 1. `checkToken`: the agent's token is one the gateway knows, and it hasn't expired;
+// 2. `checkCase`: the call names its case;
+// 3. `passOn`: the call goes to Anthropic with the gateway's own API key, and Claude's answer comes back.
+import { type } from 'arktype';
 import { Result } from 'better-result';
 import { Hono, type Context } from 'hono';
+import { defineMiddleware } from 'hono/handler';
 import { proxy } from 'hono/proxy';
-import type { Agents } from './agents.ts';
+import type { Agent, Agents } from './agents.ts';
 import type { Logger } from './log.ts';
 
 /** Where the gateway sends calls, and the key it sends them with. */
 export type Anthropic = Readonly<{ url: URL; apiKey: string }>;
 
+/** What the steps before `passOn` found out about a call. */
+type CallVariables = {
+  agent: Agent;
+  /** True when the agent sent its token as `Authorization: Bearer`, false for `x-api-key`. */
+  bearer: boolean;
+  caseId: string;
+};
+
 /** A case ID: letters, digits, dots, dashes and underscores, so it's safe to write in a log line. */
-const CASE = /^[A-Za-z0-9._-]{1,100}$/;
+const CASE = /^[A-Za-z0-9._-]{1,100}$/u;
+
+/** The SDK sends the API key as `Authorization: Bearer <key>` (versions 1.x) or `x-api-key` (older versions). */
+const BEARER = /^Bearer (.+)$/iu;
 
 /**
  * The request headers passed on to Anthropic. Every other header is dropped, so the agent's token, its case and
@@ -25,14 +38,42 @@ const CASE = /^[A-Za-z0-9._-]{1,100}$/;
  */
 const PASSED_ON = ['content-type', 'accept', 'anthropic-version', 'anthropic-beta'];
 
+/**
+ * The response headers passed back to the agent: what the answer is, and how long to wait before trying again.
+ * Every other header, such as Anthropic's organization ID and rate limits, stays in the gateway.
+ */
+const PASSED_BACK = ['content-type', 'retry-after'];
+
+/** How long before a token expires the gateway starts warning about it, on every call. */
+const WARN_BEFORE = Temporal.Duration.from({ hours: 14 * 24 });
+
+/** The part of Claude's error the gateway passes back. */
+const ClaudeErrorSchema = type({ error: { type: 'string', message: 'string' } });
+
 /** The route agents call Claude through. */
 export function claudeRoutes(agents: Agents, anthropic: Anthropic, log: Logger) {
-  return new Hono().post('/v1/messages', async (c) => {
-    const bearer = /^Bearer (.+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
+  const checkToken = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
+    const bearer = BEARER.exec(c.req.header('authorization') ?? '')?.[1];
     const agent = agents.named(bearer ?? c.req.header('x-api-key'));
     if (agent === undefined) {
       return refuse(c, 401, 'authentication_error', 'The gateway needs a valid agent token as the API key');
     }
+    const now = Temporal.Now.instant();
+    const fields = { 'breakdesk.agent.name': agent.name, 'breakdesk.agent.token_expires': agent.expires.toString() };
+    if (Temporal.Instant.compare(agent.expires, now) <= 0) {
+      log.warn(fields, 'Refused a call with an expired agent token');
+      // The same answer as an unknown token, so a caller can't learn which old tokens were once real.
+      return refuse(c, 401, 'authentication_error', 'The gateway needs a valid agent token as the API key');
+    }
+    if (Temporal.Instant.compare(agent.expires, now.add(WARN_BEFORE)) <= 0) {
+      log.warn(fields, 'This agent token expires soon: give the agent a new one');
+    }
+    c.set('agent', agent);
+    c.set('bearer', bearer !== undefined);
+    return next();
+  });
+
+  const checkCase = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
     const caseId = c.req.header('breakdesk-case');
     if (caseId === undefined || !CASE.test(caseId)) {
       return refuse(
@@ -42,9 +83,38 @@ export function claudeRoutes(agents: Agents, anthropic: Anthropic, log: Logger) 
         'Every call must name its case in the breakdesk-case header: 1 to 100 letters, digits, dots, dashes or underscores',
       );
     }
-    const fields = { 'breakdesk.agent.name': agent, 'breakdesk.case.id': caseId };
+    c.set('caseId', caseId);
+    return next();
+  });
+
+  /**
+   * Passes Claude's error back with its status and type, but the gateway's own message: Claude's message can name
+   * the gateway's Anthropic account or settings. The original message is logged instead.
+   */
+  async function claudeError(answer: Response, headers: Headers, fields: Readonly<Record<string, string | number>>) {
+    const body = ClaudeErrorSchema(await answer.json().catch((): unknown => undefined));
+    const errorType = body instanceof type.errors ? 'api_error' : body.error.type;
+    log.warn(
+      {
+        ...fields,
+        'http.response.status_code': answer.status,
+        'error.type': errorType,
+        'error.message': body instanceof type.errors ? 'Claude sent no error in its answer' : body.error.message,
+      },
+      'Claude answered with an error',
+    );
+    headers.set('content-type', 'application/json');
+    return Response.json(
+      { type: 'error', error: { type: errorType, message: `Claude answered with an error: ${errorType}` } },
+      { status: answer.status, headers },
+    );
+  }
+
+  const passOn = async (c: Context<{ Variables: CallVariables }>) => {
+    const fields = { 'breakdesk.agent.name': c.var.agent.name, 'breakdesk.case.id': c.var.caseId };
+    // The gateway's key goes in the same header the agent used.
     const headers = new Headers(
-      bearer === undefined ? { 'x-api-key': anthropic.apiKey } : { authorization: `Bearer ${anthropic.apiKey}` },
+      c.var.bearer ? { authorization: `Bearer ${anthropic.apiKey}` } : { 'x-api-key': anthropic.apiKey },
     );
     for (const name of PASSED_ON) {
       const value = c.req.header(name);
@@ -65,13 +135,22 @@ export function claudeRoutes(agents: Agents, anthropic: Anthropic, log: Logger) 
       log.error({ err: answer.error, ...fields, duration_ms }, "Couldn't reach Claude");
       return refuse(c, 502, 'api_error', "The gateway couldn't reach Claude");
     }
-    // Logged when Claude starts answering: for a stream, before the answer has finished.
-    log.info({ ...fields, 'http.response.status_code': answer.value.status, duration_ms }, 'Passed a call to Claude');
-    return answer.value;
-  });
+    const { status } = answer.value;
+    const passedBack = new Headers();
+    for (const name of PASSED_BACK) {
+      const value = answer.value.headers.get(name);
+      if (value !== null) passedBack.set(name, value);
+    }
+    if (status >= 400) return claudeError(answer.value, passedBack, { ...fields, duration_ms });
+    // Logged when Claude starts answering: for an answer sent in pieces, before the last piece.
+    log.info({ ...fields, 'http.response.status_code': status, duration_ms }, 'Passed a call to Claude');
+    return new Response(answer.value.body, { status, headers: passedBack });
+  };
+
+  return new Hono<{ Variables: CallVariables }>().post('/v1/messages', checkToken, checkCase, passOn);
 }
 
 /** Refuses a call with an error in Anthropic's format, so the agent's SDK reports it like one of Claude's own. */
-function refuse(c: Context, status: 400 | 401 | 502, type: string, message: string) {
-  return c.json({ type: 'error', error: { type, message } }, status);
+function refuse(c: Context, status: 400 | 401 | 502, errorType: string, message: string) {
+  return c.json({ type: 'error', error: { type: errorType, message } }, status);
 }

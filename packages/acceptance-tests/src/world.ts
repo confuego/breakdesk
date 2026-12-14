@@ -14,8 +14,14 @@ type ScenarioGateway = {
   budgetFileText: string | null | undefined;
   /** Text to write as the agents file instead of one listing `agentToken`'s hash, or `null` for no agents file. */
   agentsFileText: string | null | undefined;
-  /** The token "an agent" calls Claude with, made up for this scenario. */
-  readonly agentToken: string;
+  /** The token "an agent" calls Claude with, made up for this scenario. A step can swap it for a new one. */
+  agentToken: string;
+  /** The token the agent had before a step swapped it. */
+  oldAgentToken: string | undefined;
+  /** The day the agent's token stops working: a year from now, unless the scenario says otherwise. */
+  agentTokenExpires: Temporal.PlainDate;
+  /** Where the gateway's agents file is, once it has started. */
+  agentsFile: string | undefined;
   /**
    * Its environment: a made-up ANTHROPIC_API_KEY, and what the scenario sets. Never this machine's own variables,
    * so a scenario can't use a real key.
@@ -28,10 +34,12 @@ type ScenarioGateway = {
   /** Why it refused to start, if it did. */
   refusal: StartRefusal | undefined;
   /** What the agent got back from its last call: Claude's answer, or the error its SDK reported. */
-  agentGot: { readonly content: readonly unknown[] } | Error | undefined;
+  agentsReply: { readonly content: readonly unknown[] } | Error | undefined;
+  /** The headers of the agent's last answer, when the step kept them. */
+  agentsReplyHeaders: Headers | undefined;
   /** Its log lines, as JSON text. */
   readonly log: string[];
-  /** A folder for this scenario's files (the budget file). The @gateway hook deletes it. */
+  /** A folder for this scenario's files (the budget and agents files). The @gateway hook deletes it. */
   tempDir: string | undefined;
 };
 
@@ -53,11 +61,15 @@ export class BreakdeskWorld extends QuickPickleWorld {
     budgetFileText: undefined,
     agentsFileText: undefined,
     agentToken: randomBytes(32).toString('base64url'),
+    oldAgentToken: undefined,
+    agentTokenExpires: Temporal.Now.plainDateISO('UTC').add({ years: 1 }),
+    agentsFile: undefined,
     env: { ANTHROPIC_API_KEY: `the-gateways-own-key-${randomBytes(8).toString('hex')}` },
     claude: undefined,
     running: undefined,
     refusal: undefined,
-    agentGot: undefined,
+    agentsReply: undefined,
+    agentsReplyHeaders: undefined,
     log: [],
     tempDir: undefined,
   };

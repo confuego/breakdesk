@@ -19,11 +19,20 @@ export type FakeClaude = {
   answer: FakeAnswer;
   /** The text of every answer it gives. */
   readonly text: string;
+  /** The headers it sends with every answer, as Anthropic does, besides its content-type. */
+  readonly headers: Readonly<Record<string, string>>;
   /** Stops it. Closing it again does nothing. */
   close: () => Promise<void>;
 };
 
 const TEXT = 'The 600 shares went to an account the allocation service did not recognise.';
+
+/** Headers Anthropic sends with its answers that agents don't need, and which name the gateway's own account. */
+const HEADERS = {
+  'request-id': 'req_fake',
+  'anthropic-organization-id': 'org-fake',
+  'anthropic-ratelimit-requests-remaining': '49',
+};
 
 /** Starts a fake Claude on a free port. */
 export async function startFakeClaude(): Promise<FakeClaude> {
@@ -38,7 +47,7 @@ export async function startFakeClaude(): Promise<FakeClaude> {
       // A plain Response, because Hono's types don't list Anthropic's own 529 status.
       return Response.json(
         { type: 'error', error: { type: answer.type, message: answer.message } },
-        { status: answer.status },
+        { status: answer.status, headers: HEADERS },
       );
     }
     const model = typeof body === 'object' && body !== null && 'model' in body ? body.model : 'unknown';
@@ -46,7 +55,11 @@ export async function startFakeClaude(): Promise<FakeClaude> {
     const message = { id: 'msg_fake', type: 'message', role: 'assistant', model, stop_sequence: null };
     const wantsStream = typeof body === 'object' && body !== null && 'stream' in body && body.stream === true;
     if (!wantsStream) {
-      return c.json({ ...message, content: [{ type: 'text', text: TEXT }], stop_reason: 'end_turn', usage });
+      return c.json(
+        { ...message, content: [{ type: 'text', text: TEXT }], stop_reason: 'end_turn', usage },
+        200,
+        HEADERS,
+      );
     }
     // The events Anthropic sends for a streamed answer, in order, with the text split in two.
     const events: [string, unknown][] = [
@@ -86,6 +99,7 @@ export async function startFakeClaude(): Promise<FakeClaude> {
       answerWith = answer;
     },
     text: TEXT,
+    headers: { ...HEADERS, 'content-type': 'application/json' },
     close: async () => {
       if (server.listening) await server[Symbol.asyncDispose]();
     },

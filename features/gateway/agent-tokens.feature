@@ -1,0 +1,38 @@
+@gateway
+Feature: Agent tokens stop working on a set day, and can be swapped while the gateway runs
+  As the platform owner, I want each agent's token to stop working on a day I choose, and to swap it for a new one
+  without restarting the gateway, so that a stolen token works only for a limited time, and renewing one doesn't stop
+  every other agent.
+
+  Each agent has one token. To renew it, the platform owner puts the new token's hash in the agents file in place of
+  the old one, then gives the agent its new token. The gateway reads the changed file by itself.
+
+  Scenario: A call with an expired token is refused, and Claude is never called
+    Given the agent's token expired yesterday
+    And the gateway is running
+    When an agent asks Claude a question for a case
+    Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
+    And Claude was not called
+    And the gateway logs a warning: Refused a call with an expired agent token
+
+  Scenario: A token that expires within 14 days still works, and the gateway warns that it needs renewing
+    Given the agent's token expires in 5 days
+    And the gateway is running
+    When an agent asks Claude a question for a case
+    Then the agent gets Claude's answer
+    And the gateway logs a warning: This agent token expires soon
+
+  Scenario: A token swapped in the agents file works at once, and the old one stops working
+    Given the gateway is running
+    When the agents file is changed to give the agent a new token
+    And an agent asks Claude a question for a case
+    Then the agent gets Claude's answer
+    When someone asks Claude a question with the agent's old token
+    Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
+
+  Scenario: A changed agents file that can't be used is ignored, and agents keep working
+    Given the gateway is running
+    When the agents file is changed to "agents: {}"
+    Then the gateway logs an error: The agents file can't be used: it must name at least one agent
+    When an agent asks Claude a question for a case
+    Then the agent gets Claude's answer
