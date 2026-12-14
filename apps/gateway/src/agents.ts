@@ -36,11 +36,32 @@ export type Agents = Readonly<{
 /** A SHA-256 hash in hex, as `sha256sum` prints it. */
 const HashSchema = type(/^[0-9a-f]{64}$/u).describe('a SHA-256 hash in hex: 64 characters, each 0-9 or a-f');
 
-/** A day, written like 2027-03-01. The token stops working at the start of that day, in UTC. */
-const ExpiresSchema = type(/^\d{4}-\d{2}-\d{2}$/u)
-  .describe('a day written like 2027-03-01')
-  .and(type('string.date.iso').describe('a day that exists, such as 2027-03-01'))
-  .pipe((day) => Temporal.PlainDate.from(day).toZonedDateTime('UTC').toInstant());
+const EXPIRES = 'a day such as 2027-03-01, or a date and time such as 2027-03-01T15:00Z';
+
+/**
+ * When a token stops working: a day (the start of that day, UTC), or a date and time. A time with an offset or `Z` is
+ * that exact moment; a time without one is read as UTC. A bare month or year (`2027-03`, `2027`) is refused: a token's
+ * expiry is a security setting, and a half-written one shouldn't quietly mean the 1st.
+ */
+const ExpiresSchema = type('string.date.iso')
+  .describe(EXPIRES)
+  .pipe((text, ctx) => expiryOf(text) ?? ctx.error(EXPIRES));
+
+/** The moment a valid expiry stands for, or undefined for a form Temporal can't read, such as a bare month or year. */
+function expiryOf(text: string): Temporal.Instant | undefined {
+  try {
+    return Temporal.Instant.from(text);
+  } catch {
+    // Not an exact moment: it has no offset or Z. Read it as a day or a time in UTC, below.
+  }
+  try {
+    return Temporal.PlainDateTime.from(text, { overflow: 'reject' }).toZonedDateTime('UTC').toInstant();
+  } catch {
+    // Forms string.date.iso accepts but Temporal doesn't: a bare month or year, a week date (2027-W09-1), a day of
+    // the year (2027-060) or 24:00. The caller refuses them with a message.
+    return undefined;
+  }
+}
 
 /** The agents file's shape. Any other key is refused, so a misspelt setting isn't silently ignored. */
 const AgentsFileSchema = type({

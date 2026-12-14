@@ -15,6 +15,19 @@ Feature: Agent tokens stop working on a set day, and can be swapped while the ga
     And Claude was not called
     And the gateway logs a warning: Refused a call with an expired agent token
 
+  Scenario: A token whose expiry is an exact time stops working at that moment
+    Given the agent's token expired an hour ago, written as an exact time
+    And the gateway is running
+    When an agent asks Claude a question for a case
+    Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
+    And Claude was not called
+
+  Scenario: An expiry written with an offset is read as that moment, not as UTC
+    Given the agent's token expired an hour ago, written with an offset of +05:00
+    And the gateway is running
+    When an agent asks Claude a question for a case
+    Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
+
   Scenario: A token that expires within 14 days still works, and the gateway warns that it needs renewing
     Given the agent's token expires in 5 days
     And the gateway is running

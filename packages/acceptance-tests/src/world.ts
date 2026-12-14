@@ -19,7 +19,8 @@ type ScenarioGateway = {
   /** The token the agent had before a step swapped it. */
   oldAgentToken: string | undefined;
   /** The day the agent's token stops working: a year from now, unless the scenario says otherwise. */
-  agentTokenExpires: Temporal.PlainDate;
+  /** The agent's `expires`, as written in the agents file: a day such as 2027-03-01, or an exact time. */
+  agentTokenExpires: string;
   /** Where the gateway's agents file is, once it has started. */
   agentsFile: string | undefined;
   /**
@@ -67,7 +68,7 @@ export class BreakdeskWorld extends QuickPickleWorld {
     agentsFileText: undefined,
     agentToken: randomBytes(32).toString('base64url'),
     oldAgentToken: undefined,
-    agentTokenExpires: Temporal.Now.plainDateISO('UTC').add({ years: 1 }),
+    agentTokenExpires: Temporal.Now.plainDateISO('UTC').add({ years: 1 }).toString(),
     agentsFile: undefined,
     agentsFileMount: 'file',
     env: { ANTHROPIC_API_KEY: `the-gateways-own-key-${randomBytes(8).toString('hex')}` },

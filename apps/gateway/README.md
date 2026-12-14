@@ -55,7 +55,9 @@ agents:
 
 - **One token per agent.** The file holds a SHA-256 hash of each token, never the token itself, so anyone reading the
   file can't call Claude with it.
-- **`expires`:** the token stops working at the start of that day (UTC). For the 14 days before, the gateway logs a
+- **`expires`:** a day (`2027-03-01`), when the token stops working at the start of that day, UTC; or a date and
+  time (`2027-03-01T15:00Z`, `2027-03-01T15:00+05:00`), when it stops at that moment. A time without `Z` or an
+  offset is read as UTC. A bare month or year (`2027-03`) is refused. For the 14 days before, the gateway logs a
   warning on each of the agent's calls, so someone renews it in time.
 - **Names** are lowercase letters, digits and dashes.
 

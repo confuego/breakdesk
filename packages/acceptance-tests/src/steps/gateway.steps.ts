@@ -29,7 +29,7 @@ const EXAMPLE_HASH = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0
 function agentsFileText(world: BreakdeskWorld): string {
   const { agentToken, agentTokenExpires } = world.gateway;
   const hash = createHash('sha256').update(agentToken).digest('hex');
-  return stringify({ agents: { 'an-agent': { hash, expires: agentTokenExpires.toString() } } });
+  return stringify({ agents: { 'an-agent': { hash, expires: agentTokenExpires } } });
 }
 
 /**
@@ -78,12 +78,23 @@ Given('the agents file is {string}', (world, text) => {
   world.gateway.agentsFileText = text.replaceAll('HASH', EXAMPLE_HASH);
 });
 
+// An exact time, with Z: the token stops working at that moment, not at the start of a day.
+Given("the agent's token expired an hour ago, written as an exact time", (world) => {
+  world.gateway.agentTokenExpires = Temporal.Now.instant().subtract({ hours: 1 }).toString();
+});
+
+// An exact time with an offset, such as 2027-03-01T20:00:00+05:00. Read without its offset it would be 4 hours from
+// now, so the token would still work.
+Given("the agent's token expired an hour ago, written with an offset of +05:00", (world) => {
+  world.gateway.agentTokenExpires = Temporal.Now.instant().subtract({ hours: 1 }).toString({ timeZone: '+05:00' });
+});
+
 Given("the agent's token expired yesterday", (world) => {
-  world.gateway.agentTokenExpires = Temporal.Now.plainDateISO('UTC').subtract({ days: 1 });
+  world.gateway.agentTokenExpires = Temporal.Now.plainDateISO('UTC').subtract({ days: 1 }).toString();
 });
 
 Given("the agent's token expires in {int} days", (world, days) => {
-  world.gateway.agentTokenExpires = Temporal.Now.plainDateISO('UTC').add({ days });
+  world.gateway.agentTokenExpires = Temporal.Now.plainDateISO('UTC').add({ days }).toString();
 });
 
 When('the agents file is changed to give the agent a new token', async (world) => {

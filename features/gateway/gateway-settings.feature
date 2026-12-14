@@ -24,8 +24,10 @@ Feature: The gateway starts only with its agents' tokens and a way to call Claud
       | agents: [                                                                                  | it isn't valid YAML                                               |
       | agents: {}                                                                                 | it must name at least one agent                                   |
       | agents: { an-agent: { hash: secret, expires: 2027-03-01 } }                                | must be a SHA-256 hash in hex                                     |
-      | agents: { an-agent: { hash: HASH, expires: next week } }                                   | must be a day written like 2027-03-01                             |
-      | agents: { an-agent: { hash: HASH, expires: 2027-02-31 } }                                  | must be a day that exists, such as 2027-03-01                     |
+      | agents: { an-agent: { hash: HASH, expires: next week } }                                   | must be a day such as 2027-03-01, or a date and time              |
+      | agents: { an-agent: { hash: HASH, expires: 2027-02-31 } }                                  | must be a day such as 2027-03-01, or a date and time              |
+      | agents: { an-agent: { hash: HASH, expires: 2027-03 } }                                     | must be a day such as 2027-03-01, or a date and time              |
+      | agents: { an-agent: { hash: HASH, expires: 2027 } }                                        | must be a day such as 2027-03-01, or a date and time              |
       | agents: { an-agent: { hash: HASH } }                                                       | expires must be                                                   |
       | agents: { an-agent: { hash: HASH, expires: 2027-03-01, hashes: [] } }                      | hashes must be removed                                            |
       | agents: { An Agent: { hash: HASH, expires: 2027-03-01 } }                                  | "An Agent" must be a name of lowercase letters, digits and dashes |
