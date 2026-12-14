@@ -78,7 +78,8 @@ test("when the watcher can't run at all, a toast says why, and it stops", async 
   expect(again.text).toBe("The watcher isn't running.");
 });
 
-test('after two failures in a row it asks, and "Stop watching" stops it', async ($, on) => {
+test('when the watcher fails it asks, and "Stop watching" stops it', async ($, on) => {
+  // Only to let the loop finish after the answer: `advance(0)` runs what's under way without moving time.
   const clock = mock.clock(on);
   const questions: string[] = [];
   let watches = 0;
@@ -102,20 +103,18 @@ test('after two failures in a row it asks, and "Stop watching" stops it', async 
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
   await $.command.run({ command: 'pr-watch', args: '' });
-  await clock.advance(60_000);
   await asked;
   await clock.advance(0);
 
-  expect(watches).toBe(2);
+  expect(watches).toBe(1);
   expect(questions).toEqual([expect.stringContaining("Couldn't read the open pull requests")]);
   expect((await $.command.run({ command: 'pr-watch', args: 'stop' })).text).toBe("The watcher isn't running.");
 });
 
-test('after two failures in a row, "Try again" starts the watcher again', async ($, on) => {
-  const clock = mock.clock(on);
+test('when the watcher fails, "Try again" starts it again', async ($, on) => {
   let watches = 0;
-  let releaseThird: () => void = () => undefined;
-  const thirdStarted = new Promise<void>((resolve) => {
+  let releaseSecond: () => void = () => undefined;
+  const secondStarted = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
     on('ui.status', () => ({ value: undefined }));
@@ -123,9 +122,9 @@ test('after two failures in a row, "Try again" starts the watcher again', async 
     on('process.spawn', async function* (_$, _e, _next) {
       watches += 1;
       yield { stream: 'stderr', text: 'pr-feedback: no network\n' };
-      if (watches < 3) return { value: { code: 1, signal: null } };
+      if (watches < 2) return { value: { code: 1, signal: null } };
       resolve();
-      await new Promise<void>((release) => (releaseThird = release));
+      await new Promise<void>((release) => (releaseSecond = release));
       return { value: { code: null, signal: 'SIGTERM' } };
     });
     on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => ({
@@ -135,11 +134,10 @@ test('after two failures in a row, "Try again" starts the watcher again', async 
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
   await $.command.run({ command: 'pr-watch', args: '' });
-  await clock.advance(60_000);
-  await thirdStarted;
+  await secondStarted;
 
-  expect(watches).toBe(3);
+  expect(watches).toBe(2);
   const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
-  releaseThird();
+  releaseSecond();
   expect((await stopping).text).toBe('Stopped watching for review feedback.');
 });

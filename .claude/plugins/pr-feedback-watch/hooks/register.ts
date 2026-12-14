@@ -16,8 +16,6 @@ type Watching = {
   stopped: boolean;
   /** Ends the running `pr-feedback watch`, resolving once it has ended. */
   stopChild: () => Promise<unknown>;
-  /** Aborted on stop, so a minute's wait before a retry ends at once. */
-  cancel: AbortController;
   /** The watch loop. It never rejects: a failure is caught and shown in a toast. */
   done: Promise<void>;
 };
@@ -60,7 +58,6 @@ async function stop($: EngineInterface) {
   const run = watching;
   if (run === undefined) return { text: "The watcher isn't running." };
   run.stopped = true;
-  run.cancel.abort();
   try {
     await run.stopChild();
   } catch (err) {
@@ -79,7 +76,6 @@ function start($: EngineInterface, where: string) {
     where,
     stopped: false,
     stopChild: () => Promise.resolve(),
-    cancel: new AbortController(),
     done: Promise.resolve(),
   };
   watching = run;
@@ -87,7 +83,7 @@ function start($: EngineInterface, where: string) {
   // to wait on. Anything it throws, such as a command that can't start, is shown here instead of being lost.
   run.done = watch($, run)
     .catch((err: unknown) => {
-      // Stopping ends a wait early by making it throw; that isn't a failure.
+      // Something that throws because the person stopped watching isn't a failure to report.
       if (run.stopped) return;
       $.ui.toast(`pr-feedback watch stopped: ${message(err)}`);
     })
@@ -103,48 +99,34 @@ function start($: EngineInterface, where: string) {
   };
 }
 
-/**
- * Runs the watcher again and again until it's stopped. After a failure it tries once more a minute later; after a
- * second failure in a row it asks the person whether to try again or stop.
- */
+/** Runs the watcher again and again until it's stopped. After a failure it asks the person whether to try again. */
 async function watch($: EngineInterface, run: Watching): Promise<void> {
-  let failures = 0;
   while (!run.stopped) {
     await cleanup($);
     if (run.stopped) break;
     const ended = await watchOnce($, run);
     if (run.stopped) break;
-    if (ended.kind === 'found') {
-      failures = 0;
-      await $.prompt.submit({
-        text:
-          // Only the number goes in the prompt: a title is text from GitHub, and the session reads it as untrusted data.
-          `The pr-feedback watcher found new review feedback on #${ended.number}. ` +
-          `Run /pr-feedback ${ended.number} ${run.where}. The plugin has already started the watcher again.`,
-      });
-      continue;
+    if (ended.kind === 'failed') {
+      if (await tryAgain($, ended.reason)) continue;
+      return;
     }
-    failures += 1;
-    if (failures === 1) {
-      // A failure that may pass on its own, such as no network: one more try, a minute later.
-      $.ui.status(`pr-feedback watch failed (${ended.reason}); trying again in a minute`);
-      await $.clock.sleep(60_000, { signal: run.cancel.signal });
-      continue;
-    }
-    if (!(await tryAgain($, ended.reason))) return;
-    failures = 0;
+    await $.prompt.submit({
+      text:
+        // Only the number goes in the prompt: a title is text from GitHub, and the session reads it as untrusted data.
+        `The pr-feedback watcher found new review feedback on #${ended.number}. ` +
+        `Run /pr-feedback ${ended.number} ${run.where}. The plugin has already started the watcher again.`,
+    });
   }
 }
 
 const TRY_AGAIN = 'Try again';
 
 /**
- * Asks the person, in Claude Code's question dialog, whether to try the watcher again after it failed twice in a
- * row. True only for "Try again": "Stop watching", text typed under "Other" and closing the dialog all stop.
+ * Asks the person, in Claude Code's question dialog, whether to try the watcher again after it failed. True only for "Try again": "Stop watching", text typed under "Other" and closing the dialog all stop.
  */
 async function tryAgain($: EngineInterface, reason: string): Promise<boolean> {
   try {
-    const answer = await $.ui.ask(`pr-feedback watch failed twice in a row: ${reason.slice(0, 200)}. What now?`, [
+    const answer = await $.ui.ask(`pr-feedback watch failed: ${reason.slice(0, 200)}. What now?`, [
       TRY_AGAIN,
       'Stop watching',
     ]);
