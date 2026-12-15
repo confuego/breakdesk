@@ -136,22 +136,22 @@ async function check(session: BotSession, watchFile: WatchFile): Promise<Result<
     }
     const mine = pulls.filter((pull) => pull.user?.login === session.author.name);
     const before = watchFile[repo] ?? {};
-    // Only open pull requests are kept, so the file doesn't grow forever.
-    const now: Record<string, SeenPullRequest> = {};
+    const looks = mine.map((pull) => ({
+      pull,
+      // A pull request opened since the last check starts with nothing seen.
+      seen: before[String(pull.number)] ?? { updatedAt: '', reportedCommentIds: [] },
+    }));
+    // Only open pull requests are kept, so the file doesn't grow forever. Each keeps its record until it has been read
+    // again, so a check that fails partway doesn't make the watcher forget it.
+    const now = Object.fromEntries(looks.map(({ pull, seen }) => [String(pull.number), seen]));
     watchFile[repo] = now;
     let found: NewFeedback | undefined;
-    for (const pull of mine) {
-      // A pull request opened since the last check starts with nothing seen.
-      const seen = before[String(pull.number)] ?? { updatedAt: '', reportedCommentIds: [] };
-      // Another pull request already has new feedback this round: keep this one's record as it is, and look at it
-      // next round. The watcher prints one pull request at a time.
-      if (found !== undefined) {
-        now[String(pull.number)] = seen;
-        continue;
-      }
+    for (const { pull, seen } of looks) {
       const checked = yield* Result.await(checkPullRequest(session, pull, seen));
       now[String(pull.number)] = checked.seen;
       found = checked.found;
+      // The watcher prints one pull request at a time, so it looks at the rest next round.
+      if (found !== undefined) break;
     }
     if (found === undefined) log.debug(`Nothing new on ${count(mine.length, 'open pull request')}`);
     return Result.ok(found);
@@ -202,14 +202,19 @@ function commentIds(feedback: Feedback): number[] {
 const looksDealtWith = (thread: Feedback['threads'][number]): boolean =>
   thread.outdated || thread.comments.at(-1)?.byBot === true;
 
-/** The saved watch.json; a missing or unreadable file starts afresh (it only means comments may be reported again). */
+/**
+ * The saved watch.json. With a missing or unreadable file the watcher starts afresh, reading every pull request as if for
+ * the first time: it reports earlier comments again, and skips the threads that look dealt with.
+ */
 async function readWatchFile(path: string, { log }: BotSession): Promise<WatchFile> {
   const text = await readFile(path, 'utf8').catch(() => undefined);
   if (text === undefined) return {};
   const parsed = Result.try((): unknown => JSON.parse(text));
   const watchFile = parsed.isOk() ? WatchFileSchema(parsed.value) : undefined;
   if (watchFile === undefined || watchFile instanceof type.errors) {
-    log.warn(`Starting afresh: ${path} isn't what the watcher writes, so earlier feedback may be reported again`);
+    log.warn(
+      `Starting afresh: ${path} isn't what the watcher writes, so every pull request is read as if for the first time`,
+    );
     return {};
   }
   return watchFile;

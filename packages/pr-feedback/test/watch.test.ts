@@ -143,30 +143,18 @@ describe('pr-feedback watch', () => {
   test('reports each comment once: the next run waits for a new one, and reports only that', async () => {
     pulls = [botPull(7, { threads: [[reviewer(1)]] })];
     await watch();
-    changesAt = new Map([
-      [
-        3,
-        () => {
-          pulls = [
-            botPull(7, { threads: [[reviewer(1), reviewer(3, 'And this one')]], updatedAt: '2026-12-01T12:00Z' }),
-          ];
-        },
-      ],
-    ]);
+    changesAt.set(3, () => {
+      pulls = [botPull(7, { threads: [[reviewer(1), reviewer(3, 'And this one')]], updatedAt: '2026-12-01T12:00Z' })];
+    });
     expect(await watch()).toMatchObject({ pullRequest: { number: 7 }, comments: [3] });
   });
 
   test("doesn't read a pull request again until GitHub says it changed", async () => {
     pulls = [botPull(7, { threads: [[reviewer(1)]] })];
     await watch();
-    changesAt = new Map([
-      [
-        5,
-        () => {
-          pulls = [...pulls, botPull(9, { comments: [reviewer(4)] })];
-        },
-      ],
-    ]);
+    changesAt.set(5, () => {
+      pulls = [...pulls, botPull(9, { comments: [reviewer(4)] })];
+    });
     expect(await watch()).toMatchObject({ pullRequest: { number: 9 } });
     expect(reads[7]).toBe(1);
   });
@@ -174,20 +162,12 @@ describe('pr-feedback watch', () => {
   test("doesn't report the bot's own replies as new feedback", async () => {
     pulls = [botPull(7, { threads: [[reviewer(1)]] })];
     await watch();
-    changesAt = new Map([
-      [
-        1,
-        () => {
-          pulls = [botPull(7, { threads: [[reviewer(1), botReply(5)]], updatedAt: '2026-12-01T13:00Z' })];
-        },
-      ],
-      [
-        3,
-        () => {
-          pulls = [...pulls, botPull(9, { comments: [reviewer(6)] })];
-        },
-      ],
-    ]);
+    changesAt.set(1, () => {
+      pulls = [botPull(7, { threads: [[reviewer(1), botReply(5)]], updatedAt: '2026-12-01T13:00Z' })];
+    });
+    changesAt.set(3, () => {
+      pulls = [...pulls, botPull(9, { comments: [reviewer(6)] })];
+    });
     expect(await watch()).toMatchObject({ pullRequest: { number: 9 }, comments: [6] });
   });
 
@@ -225,6 +205,19 @@ describe('pr-feedback watch', () => {
       pulls = [botPull(7, { threads, outdated: true, updatedAt: '2026-12-01T12:00:00Z' })];
     });
     expect(await watch()).toMatchObject({ pullRequest: { number: 7 }, comments: [2] });
+  });
+
+  test("remembers the pull requests it has read when a check fails, so a reply there isn't skipped", async () => {
+    const pull = { threads: [[reviewer(1)]], outdated: true, comments: [reviewer(2)] };
+    pulls = [botPull(7, pull)];
+    expect(await watch()).toMatchObject({ comments: [2] });
+
+    pulls = [botPull(7, { ...pull, threads: [[reviewer(1), reviewer(3)]], updatedAt: '2026-12-01T12:00:00Z' })];
+    github.use(
+      githubGraphql.query('PullRequestThreads', () => new HttpResponse(null, { status: 502 }), { once: true }),
+    );
+    expect(await pr('watch', '--every', '0.01')).toMatchObject({ exitCode: 1 });
+    expect(await watch()).toMatchObject({ comments: [3] });
   });
 
   test('keeps what it reported in a file only you can read', async () => {
