@@ -67,3 +67,9 @@ export class CommitCheckFailed extends TaggedError('CommitCheckFailed')<{
   cause: GitCommandFailed;
   message: string;
 }> {}
+
+/** `sync` was given a merge to go ahead with, but the pull request or its base branch has changed since. */
+export class ReviewOutOfDate extends TaggedError('ReviewOutOfDate')<{ message: string }> {}
+
+/** The bot mustn't update the pull request's branch: it's in a fork, or it's the repo's default branch. */
+export class BranchNotAllowed extends TaggedError('BranchNotAllowed')<{ message: string }> {}
