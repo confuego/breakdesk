@@ -7,6 +7,7 @@
 //   pr-feedback token                print a token (one hour, this repo only)
 //   pr-feedback feedback 12          the review feedback on PR 12 to act on, as JSON (see feedback.ts)
 //   pr-feedback cleanup              delete branches and worktrees whose PR is finished (see cleanup.ts)
+//   pr-feedback sync 12              merge the base branch into PR 12, once it's reviewed (see sync.ts)
 //   pr-feedback watch                wait for new feedback on the bot's open PRs, then print it as JSON (see watch.ts)
 //   pr-feedback setup                connect a GitHub App to this repo and save the settings (see setup.ts)
 //
@@ -31,11 +32,13 @@ import {
   SettingsMissing,
 } from './errors.ts';
 import { cleanUp, describe } from './cleanup.ts';
+import { ShaSchema, type Sha } from './git.ts';
 import { readFeedback } from './feedback.ts';
 import { startSession, type BotSession } from './github-app.ts';
 import { createLogger, type Logger } from './log.ts';
 import { botFor, readSettings } from './settings.ts';
 import { setup } from './setup.ts';
+import { sync } from './sync.ts';
 import { watch } from './watch.ts';
 
 /** `owner/repo` from a GitHub remote URL in any form git accepts (https, ssh, scp-style), or undefined. */
@@ -252,6 +255,24 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       process.stdout.write(lines.length === 0 ? 'Nothing to clean up.\n' : `${lines.join('\n')}\n`);
     });
   program
+    .command('sync')
+    .description(
+      'bring a pull request up to date with the branch it merges into: first prints the merge as JSON and changes ' +
+        'nothing; run again with --reviewed to have GitHub do it',
+    )
+    .argument('<pr>', 'pull request number', pullRequestNumber)
+    .option('--reviewed <tree>', 'the `tree` printed by the first run, once its changes are reviewed', tree)
+    .action(async (number: number, options: { reviewed?: Sha }) => {
+      const session = await botSession(stderr, number);
+      if (session === undefined) return;
+      const synced = await sync(session, number, options.reviewed);
+      if (synced.isErr()) {
+        fail(session.log, withReason(synced.error));
+        return;
+      }
+      process.stdout.write(`${JSON.stringify(synced.value, null, 2)}\n`);
+    });
+  program
     .command('watch')
     .description(
       "wait until one of the bot's open pull requests has review feedback not reported before, print it as JSON, " +
@@ -287,6 +308,14 @@ function seconds(value: string): number {
   const parsed = SecondsSchema(value);
   if (parsed instanceof type.errors) throw new InvalidArgumentError(`${value} isn't a number of seconds`);
   return parsed;
+}
+
+/** Commander's parser for a tree's ID. */
+function tree(value: string): Sha {
+  const id = ShaSchema(value);
+  if (id instanceof type.errors)
+    throw new InvalidArgumentError(`${value} isn't a tree's ID (40 characters, 0-9 and a-f)`);
+  return id;
 }
 
 const PullRequestNumberSchema = type('string.integer.parse').to('number > 0');
