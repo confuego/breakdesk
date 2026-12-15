@@ -9,7 +9,8 @@ argument-hint: <pr> [chat|pr|inbox]
 To start this by itself whenever one of the bot's PRs gets feedback, use the repo's `pr-feedback-watch` plugin
 (`.claude/plugins/`). Each person sets it up once on their computer:
 
-1. In the repo, run `pnpm pr-feedback setup`. It connects a GitHub App you already have, which becomes the bot.
+1. In the repo, run `pnpm pr-feedback setup`. It connects a GitHub App, which becomes the bot, and shows how to create
+   one if you don't have one yet.
 2. In a Claude Code terminal session, install the plugin:
 
    ```
@@ -20,9 +21,11 @@ Then type `/pr-watch [inbox|chat|pr]` to start watching, and `/pr-watch stop` to
 start a watcher. Each time the watcher starts, it first deletes the local branches and worktrees of finished PRs,
 and keeps any with work not yet pushed.
 
-**The first time, old comments count as new.** The watcher has no record yet of what it has reported, so it reports
-every unresolved comment on the bot's open PRs, one PR at a time. After that, each comment starts this skill once. If
-the session ended before the plan was sent, run `/pr-feedback <pr>` by hand.
+**The first time the watcher reads a PR, it skips the review threads that look dealt with:** the bot replied last, or
+the thread is outdated (see Terms). An outdated thread may still need an answer: to see every unresolved thread, run
+`/pr-feedback <pr>` by hand. It reports the other unresolved comments, one PR at a time. After that, each new comment
+starts this skill once, including a reply in a thread it skipped. If the session ended before the plan was sent, run
+`/pr-feedback <pr>` by hand.
 
 Arguments: the pull request number, then where the plan is reviewed:
 

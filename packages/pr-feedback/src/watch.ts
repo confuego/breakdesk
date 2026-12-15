@@ -10,6 +10,9 @@
 // comment is reported once, even across restarts. It's marked as reported when it's printed: if the session
 // that printed it stops before planning, run `/pr-feedback <pr>` by hand.
 //
+// The first time it reads a pull request, it has no record of what was dealt with before. So it skips the review
+// threads that look dealt with: the bot replied last, or the lines have changed since. A later reply there is new.
+//
 // Only one watcher runs per repo on a computer: a second one fails straight away (see watch-lock.ts).
 import { type } from 'arktype';
 import { Result } from 'better-result';
@@ -43,9 +46,15 @@ const OpenPullRequestSchema = type({ number: 'number', title: 'string', html_url
 
 /** One open pull request, as of the watcher's last look at it. */
 const SeenPullRequestSchema = type({
-  /** GitHub's `updated_at` when the watcher last read its feedback. If it hasn't changed, there's nothing new. */
+  /**
+   * GitHub's `updated_at` when the watcher last read its feedback. If it hasn't changed, there's nothing new. Empty
+   * when the watcher hasn't read it yet.
+   */
   updatedAt: 'string',
-  /** IDs of the comments already printed (in review threads, reviews and conversation comments), so each prints once. */
+  /**
+   * IDs of the comments not to print again (in review threads, reviews and conversation comments): the ones already
+   * printed, and the ones in threads it skipped the first time it read the pull request.
+   */
   reportedCommentIds: 'number[]',
 });
 type SeenPullRequest = typeof SeenPullRequestSchema.infer;
@@ -127,22 +136,22 @@ async function check(session: BotSession, watchFile: WatchFile): Promise<Result<
     }
     const mine = pulls.filter((pull) => pull.user?.login === session.author.name);
     const before = watchFile[repo] ?? {};
-    // Only open pull requests are kept, so the file doesn't grow forever.
-    const now: Record<string, SeenPullRequest> = {};
+    const looks = mine.map((pull) => ({
+      pull,
+      // A pull request opened since the last check starts with nothing seen.
+      seen: before[String(pull.number)] ?? { updatedAt: '', reportedCommentIds: [] },
+    }));
+    // Only open pull requests are kept, so the file doesn't grow forever. Each keeps its record until it has been read
+    // again, so a check that fails partway doesn't make the watcher forget it.
+    const now = Object.fromEntries(looks.map(({ pull, seen }) => [String(pull.number), seen]));
     watchFile[repo] = now;
     let found: NewFeedback | undefined;
-    for (const pull of mine) {
-      // A pull request opened since the last check starts with nothing seen.
-      const seen = before[String(pull.number)] ?? { updatedAt: '', reportedCommentIds: [] };
-      // Another pull request already has new feedback this round: keep this one's record as it is, and look at it
-      // next round. The watcher prints one pull request at a time.
-      if (found !== undefined) {
-        now[String(pull.number)] = seen;
-        continue;
-      }
+    for (const { pull, seen } of looks) {
       const checked = yield* Result.await(checkPullRequest(session, pull, seen));
       now[String(pull.number)] = checked.seen;
       found = checked.found;
+      // The watcher prints one pull request at a time, so it looks at the rest next round.
+      if (found !== undefined) break;
     }
     if (found === undefined) log.debug(`Nothing new on ${count(mine.length, 'open pull request')}`);
     return Result.ok(found);
@@ -166,9 +175,13 @@ async function checkPullRequest(
     // Changed: read its feedback. New comments are the ones not in `reportedCommentIds` yet. They're recorded as
     // reported now, because the watcher prints them as soon as this check ends.
     const feedback = yield* Result.await(readFeedback(session, pull.number));
-    const reported = new Set(seen.reportedCommentIds);
-    const fresh = commentIds(feedback).filter((id) => !reported.has(id));
-    const now = { updatedAt: pull.updated_at, reportedCommentIds: [...seen.reportedCommentIds, ...fresh] };
+    // The first time, leave out the threads that look dealt with already.
+    const firstRead = seen.updatedAt === '';
+    const threads = firstRead ? feedback.threads.filter((thread) => !looksDealtWith(thread)) : feedback.threads;
+    const fresh = commentIds({ ...feedback, threads }).filter((id) => !seen.reportedCommentIds.includes(id));
+    // Record every comment, so the ones left out aren't reported next time either.
+    const reportedCommentIds = [...new Set([...seen.reportedCommentIds, ...commentIds(feedback)])];
+    const now = { updatedAt: pull.updated_at, reportedCommentIds };
     // A change with no new comment from a person, such as a new commit or the bot's own reply.
     if (fresh.length === 0) return Result.ok({ seen: now });
     log.info(`New feedback on ${repo}#${pull.number}: ${count(fresh.length, 'new comment')}`);
@@ -185,14 +198,23 @@ function commentIds(feedback: Feedback): number[] {
   return [...inThreads, ...feedback.reviews, ...feedback.comments].map((comment) => comment.id);
 }
 
-/** The saved watch.json; a missing or unreadable file starts afresh (it only means comments may be reported again). */
+/** Whether the bot replied last in a review thread, or the lines it's on have changed since it was started. */
+const looksDealtWith = (thread: Feedback['threads'][number]): boolean =>
+  thread.outdated || thread.comments.at(-1)?.byBot === true;
+
+/**
+ * The saved watch.json. With a missing or unreadable file the watcher starts afresh, reading every pull request as if for
+ * the first time: it reports earlier comments again, and skips the threads that look dealt with.
+ */
 async function readWatchFile(path: string, { log }: BotSession): Promise<WatchFile> {
   const text = await readFile(path, 'utf8').catch(() => undefined);
   if (text === undefined) return {};
   const parsed = Result.try((): unknown => JSON.parse(text));
   const watchFile = parsed.isOk() ? WatchFileSchema(parsed.value) : undefined;
   if (watchFile === undefined || watchFile instanceof type.errors) {
-    log.warn(`Starting afresh: ${path} isn't what the watcher writes, so earlier feedback may be reported again`);
+    log.warn(
+      `Starting afresh: ${path} isn't what the watcher writes, so every pull request is read as if for the first time`,
+    );
     return {};
   }
   return watchFile;

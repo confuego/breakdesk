@@ -1,13 +1,19 @@
-// The pr-feedback-watch plugin: `/pr-watch` runs `pnpm -s pr-feedback watch` for this session, so each new piece of
+// The pr-feedback-watch plugin: `/pr-watch` runs `pnpm exec pr-feedback watch` for this session, so each new piece of
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows the watcher's latest step line in Claude Code's status line, which costs no tokens;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
-// - when the watcher fails, it asks the person whether to try again or stop watching.
+// - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
 //
 // `/pr-watch stop` stops it, and so does the session ending.
 import type { EngineInterface, Register } from 'claude-code';
+
+/** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
+const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
+
+/** Where pr-feedback keeps its log, unless XDG_STATE_HOME says otherwise (packages/pr-feedback/src/log.ts). */
+const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
 
 /** One run of the watcher, until it's stopped. */
 type Watching = {
@@ -125,10 +131,7 @@ const TRY_AGAIN = 'Try again';
  */
 async function tryAgain($: EngineInterface, reason: string): Promise<boolean> {
   try {
-    const answer = await $.ui.ask(`pr-feedback watch failed: ${reason.slice(0, 200)}. What now?`, [
-      TRY_AGAIN,
-      'Stop watching',
-    ]);
+    const answer = await $.ui.ask(`pr-feedback watch failed: ${reason} What now?`, [TRY_AGAIN, 'Stop watching']);
     return answer === TRY_AGAIN;
   } catch {
     // The dialog was closed, or there's no one to ask (a `-p` run): stopping is the safe answer.
@@ -136,53 +139,93 @@ async function tryAgain($: EngineInterface, reason: string): Promise<boolean> {
   }
 }
 
-/** How one run of the watcher ended. */
+/** How one run of the watcher ended. `reason` is one or more whole sentences. */
 type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: string };
 
 /** Runs `pr-feedback watch` until it ends, showing each step line it writes in the status line. */
 async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
-  const child = $.process.spawn({ argv: ['pnpm', '-s', 'pr-feedback', 'watch'] });
+  const child = $.process.spawn({ argv: [...PR_FEEDBACK, 'watch'] });
   // Ending the stream ends the child at once, without waiting for its next line. The value passed is only what
   // the stream reports as its result; nothing reads it.
   run.stopChild = () => child.return({ code: null, signal: null });
   let stdout = '';
-  let lastLine = '';
   for await (const { stream, text } of child) {
     if (stream === 'stdout') {
       stdout += text;
       continue;
     }
-    const lines = text.split('\n').filter((line) => line.trim() !== '');
-    lastLine = lines.at(-1) ?? lastLine;
-    if (lastLine !== '') $.ui.status(lastLine);
+    const step = latestStep(text);
+    if (step !== undefined) $.ui.status(step);
   }
   if (run.stopped) return { kind: 'failed', reason: 'stopped' };
   const { code, signal } = await child.result;
-  if (code !== 0) return { kind: 'failed', reason: lastLine || `it ended with ${signal ?? `code ${code}`}` };
-  return found(stdout) ?? { kind: 'failed', reason: `it printed something unexpected: ${stdout.slice(0, 200)}` };
+  return (
+    reported(stdout) ?? {
+      kind: 'failed',
+      reason: `it ended with ${signal ?? `code ${code}`} and didn't say why. Its log is ${LOG}.`,
+    }
+  );
 }
 
 /**
- * The pull request the watcher reported, from the JSON it prints, e.g.
- * `{ "pullRequest": { "number": 45, "title": "…", "url": "…" }, "comments": [1] }`; undefined if it's not that shape.
+ * The newest progress line in `text`, which is what the watcher just wrote to stderr: one or more lines such as
+ * "pr-feedback: Working on confuego/breakdesk as confuego-bot[bot]". Undefined if every line is blank.
  */
-function found(stdout: string): Ended | undefined {
-  let parsed: unknown;
+function latestStep(text: string): string | undefined {
+  return text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .at(-1);
+}
+
+/** What the watcher prints when it finds new feedback, as far as the plugin needs it. */
+type Found = { pullRequest: { number: number } };
+
+/** What the watcher prints when it fails. There's no `fix` when there's nothing the person can do. */
+type Failure = { error: { message: string; fix?: string } };
+
+// A plugin can only import its own files, so these checks are written by hand instead of with ArkType.
+
+function isFound(printed: unknown): printed is Found {
+  return (
+    has(printed, 'pullRequest') && has(printed.pullRequest, 'number') && typeof printed.pullRequest.number === 'number'
+  );
+}
+
+function isFailure(printed: unknown): printed is Failure {
+  if (!has(printed, 'error') || !has(printed.error, 'message')) return false;
+  const { error } = printed;
+  return typeof error.message === 'string' && (!has(error, 'fix') || typeof error.fix === 'string');
+}
+
+/** Whether `value` is an object with a field called `name`. */
+function has<Name extends string>(value: unknown, name: Name): value is Record<Name, unknown> {
+  return typeof value === 'object' && value !== null && name in value;
+}
+
+/**
+ * What the watcher reported, from the JSON it prints; undefined if it printed anything else, such as when it crashed:
+ * - new feedback: `{ "pullRequest": { "number": 45, … }, "comments": [1] }`
+ * - an error: `{ "error": { "code": "SettingsMissing", "message": "No settings file at …", "fix": "Run …" } }`, where
+ *   `fix` can be missing.
+ */
+function reported(stdout: string): Ended | undefined {
+  let printed: unknown;
   try {
-    parsed = JSON.parse(stdout);
+    printed = JSON.parse(stdout);
   } catch {
-    // Not JSON: the caller reports what it printed instead, so nothing is lost.
+    // Not JSON: the caller says the watcher ended without a reason, and where its log is.
     return undefined;
   }
-  if (typeof parsed !== 'object' || parsed === null || !('pullRequest' in parsed)) return undefined;
-  const pr = parsed.pullRequest;
-  if (typeof pr !== 'object' || pr === null || !('number' in pr) || typeof pr.number !== 'number') return undefined;
-  return { kind: 'found', number: pr.number };
+  if (isFound(printed)) return { kind: 'found', number: printed.pullRequest.number };
+  if (!isFailure(printed)) return undefined;
+  const { message: why, fix } = printed.error;
+  return { kind: 'failed', reason: fix === undefined ? `${why}.` : `${why}. ${fix}` };
 }
 
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
 async function cleanup($: EngineInterface): Promise<void> {
-  const { exitCode, stdout } = await $.process.run(['pnpm', '-s', 'pr-feedback', 'cleanup'], { timeoutMs: 120_000 });
+  const { exitCode, stdout } = await $.process.run([...PR_FEEDBACK, 'cleanup'], { timeoutMs: 120_000 });
   if (exitCode !== 0) {
     // Cleanup only tidies up: watching goes on without it, and the toast says it failed.
     $.ui.toast('pr-feedback cleanup failed; see pr-feedback.log. Watching anyway.');

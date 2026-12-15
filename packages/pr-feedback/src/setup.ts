@@ -1,10 +1,12 @@
-// `pr-feedback setup`: connects a GitHub App you already have to a repo. It asks for the repo and the app's name, ID
-// and private key, checks the app can work on the repo, and only then saves the settings file.
-import { cancel, intro, isCancel, log, outro, spinner, text } from '@clack/prompts';
+// `pr-feedback setup`: connects a GitHub App to a repo. If you don't have an app yet, it shows how to create one (see
+// app-steps.ts). Then it asks for the app's name, ID and private key, checks the app is installed on the repo
+// with the permissions it needs, and only then saves the settings file.
+import { cancel, confirm, intro, isCancel, log, outro, spinner, text } from '@clack/prompts';
 import { type } from 'arktype';
 import { Result } from 'better-result';
 import type { Readable } from 'node:stream';
-import { AppNotInstalled, SettingsInvalid, SettingsUnwritable, SetupCancelled } from './errors.ts';
+import { appSteps, missingPermissions, permissionSteps } from './app-steps.ts';
+import { AppLacksPermission, AppNotInstalled, SettingsInvalid, SettingsUnwritable, SetupCancelled } from './errors.ts';
 import { startSession } from './github-app.ts';
 import type { Logger } from './log.ts';
 import { BotField, botFor, readSettings, saveBot, settingsPath } from './settings.ts';
@@ -30,9 +32,17 @@ async function ask(input: Readable, question: Question): Promise<Result<string, 
         ? `Expected ${question.example}`
         : undefined,
   });
-  return isCancel(answer)
-    ? Result.err(new SetupCancelled({ message: 'Setup cancelled; nothing was saved.' }))
-    : Result.ok(answer);
+  return isCancel(answer) ? Result.err(cancelled()) : Result.ok(answer);
+}
+
+/** Asks whether there's already an app to connect. Ctrl+C cancels the whole setup. */
+async function hasApp(input: Readable): Promise<Result<boolean, SetupCancelled>> {
+  const answer = await confirm({ input, message: 'Do you already have a GitHub App for the bot?' });
+  return isCancel(answer) ? Result.err(cancelled()) : Result.ok(answer);
+}
+
+function cancelled(): SetupCancelled {
+  return new SetupCancelled({ message: 'Setup cancelled; nothing was saved.' });
 }
 
 /** Runs the setup screen. `suggestedRepo` is this folder's repo, when there is one. */
@@ -49,6 +59,7 @@ export async function setup(input: Readable, suggestedRepo: string | undefined, 
     );
     // Start from the bot already set up for this repo, if any.
     const current = (await readSettings()).andThen((settings) => botFor(settings, repo)).unwrapOr(undefined);
+    if (current === undefined && !(yield* Result.await(hasApp(input)))) log.message(appSteps(repo));
     const name = yield* Result.await(
       ask(input, {
         message: "The app's name, as in github.com/apps/<name>",
@@ -83,6 +94,14 @@ export async function setup(input: Readable, suggestedRepo: string | undefined, 
       if (AppNotInstalled.is(session.error))
         log.info(`Install it on ${repo} at https://github.com/apps/${name}/installations/new, then run setup again.`);
       return Result.err(session.error);
+    }
+    const { permissions, url } = session.value.installation;
+    const missing = missingPermissions(permissions);
+    if (missing.length > 0) {
+      const message = `${name} needs "Read and write" permission for ${missing.join(' and ')} on ${repo}`;
+      checking.error(message);
+      log.message(permissionSteps(name, missing, url));
+      return Result.err(new AppLacksPermission({ bot: name, message }));
     }
     checking.stop(`${name} can work on ${repo} as ${session.value.author.name}`);
     yield* Result.await(saveBot(bot, repo));
