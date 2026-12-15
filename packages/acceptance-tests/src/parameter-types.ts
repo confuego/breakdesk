@@ -1,4 +1,5 @@
 // Custom {placeholders} usable in any step, and the TypeScript type each placeholder produces.
+import { type } from 'arktype';
 import { defineParameterType } from 'quickpickle';
 
 /**
@@ -20,6 +21,8 @@ export interface ParameterTypes {
   text: string;
   /** Below: "$4.99" → 4990000 (millionths of a dollar). */
   dollars: number;
+  /** Below: an ISO 8601 day or time such as "2027-02-20T09:00Z", checked and passed on as written. */
+  time: string;
 }
 
 // "10,000" reads naturally to the analyst; {shares} turns it into 10000.
@@ -36,6 +39,11 @@ defineParameterType({
   regexp: /\$\d+(?:\.\d+)?/u,
   transformer: (s: string) => Math.round(Number(s.slice(1)) * 1_000_000),
 });
+
+// {time}: any ISO 8601 day or time, one word, checked by ArkType and handed to the step as written. Each step reads it
+// into what it needs (time.steps.ts reads it into a moment).
+const IsoSchema = type('string.date.iso');
+defineParameterType({ name: 'time', regexp: /\S+/u, transformer: (text: string) => IsoSchema.assert(text) });
 
 // The rest of the line, as written: for text that has its own quotes and apostrophes, such as an error message.
 // It must come last in a step's text.

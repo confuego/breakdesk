@@ -63,6 +63,38 @@ export default defineSeed(async (world) => {
 Prefer Given steps for data the reader needs to see to understand the scenario. Use a seed for background the
 scenario depends on but isn't about, or when the scenario connects as a role that can't insert.
 
+## Time
+
+A scenario can set the time, and move it forward:
+
+```gherkin
+Given the time is 2027-02-20T09:00Z
+When 15 days pass
+```
+
+The time is any ISO 8601 day or time: `2027-02-20` (the start of that day, UTC), `2027-02-20T09:00Z`, or
+`2027-02-20T09:00+05:00`. A time without `Z` or an offset is read as UTC. Without "Given the time is", a scenario runs
+at the real time, and "When 15 days pass" counts from now.
+
+Time can pass in seconds, minutes, hours, days, weeks, months or years: "When 90 minutes pass", "When 1 month passes".
+To move by several units in one step, name all seven, with 0 for the ones that don't change:
+
+```gherkin
+When 0 years, 1 month, 0 weeks, 2 days, 3 hours, 0 minutes and 0 seconds pass
+```
+
+- **Moves build on each other:** each "When … pass" counts from the time the scenario is at. "The time is …" starts
+  over: it jumps to exactly that time.
+- **Months and years follow the calendar**, in UTC, so they aren't always the same length: 1 month after 31 January is
+  28 February (29 in a leap year). So from 31 January, "When 1 month passes" twice gives 28 March, but "When 2 months
+  pass" gives 31 March.
+- **What sees it:** everything in the test process: `Temporal.Now`, `Date.now()`, and the gateway, which runs there.
+  Vitest fakes `Date` and `Temporal` (`vi.useFakeTimers`), and `vi.setSystemTime` sets the time.
+- **What doesn't:** Postgres's own clock. Code passes times to the database instead (AGENTS.md, Code).
+- **The clock stands still** at the set time until the next time step. Timers such as `setTimeout` stay real.
+- **Not in `@concurrent` scenarios:** the clock is shared by the whole test process, so the step refuses to run there.
+- Each scenario starts on the real clock again.
+
 ## Writing scenarios
 
 - Describe things by role ("an order", "an unknown account"), never by ID. Steps generate IDs.

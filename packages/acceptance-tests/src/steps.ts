@@ -25,6 +25,7 @@ const runtimeType = {
   float: 'number',
   shares: 'number',
   dollars: 'number',
+  time: 'string',
   text: 'string',
 } satisfies Record<keyof ParameterTypes, 'string' | 'number'>;
 
