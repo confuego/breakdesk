@@ -2,23 +2,13 @@
 // on what GitHub returns. Kept apart from cleanup.ts so that file holds only the steps.
 import { type } from 'arktype';
 import type { GitCommandFailed, GitHubRequestFailed, UnexpectedGitHubResponse } from './errors.ts';
-
-/** A commit ID: 40 hex characters. */
-export const ShaSchema = type(/^[0-9a-f]{40}$/u).brand('Sha');
-export type Sha = typeof ShaSchema.infer;
-
-/** A local branch name, as git prints it (`feat/x`, not `refs/heads/feat/x`). */
-export const BranchNameSchema = type('string > 0').brand('BranchName');
-export type BranchName = typeof BranchNameSchema.infer;
+import { ShaSchema, type BranchName, type Sha, type Worktree } from './git.ts';
 
 /** A pull request, as far as cleanup needs it. */
 export const PullRequestSchema = type({ number: 'number', state: "'open' | 'closed'", head: { sha: ShaSchema } }).pipe(
   ({ number, state, head }) => ({ number, state, head: head.sha }),
 );
 export type PullRequest = typeof PullRequestSchema.infer;
-
-/** A worktree that cleanup might remove: its folder, and whether it has changes nobody committed. */
-export type Worktree = { path: string; clean: boolean };
 
 /** Everything cleanup needs to know, read from git and GitHub. */
 export type Facts = {
