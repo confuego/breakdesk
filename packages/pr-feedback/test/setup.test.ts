@@ -1,20 +1,27 @@
 // `pr-feedback setup`: typed into as a person would, against the fake GitHub, where the app is installed on `repo`.
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { dir, key, keyPath, pr, repo, settingsPath, willAnswer, writeSettings } from './harness.ts';
 
 const question = {
   repo: 'Which repo should the bot work on?',
+  hasApp: 'Do you already have a GitHub App for the bot?',
   name: "The app's name",
   appId: 'Its App ID',
   key: 'The path to its private key',
 };
 
-/** Answers every question, accepting the suggested repo. */
-const answerAll = ({ name = 'example-bot', appId = '123', key: path = keyPath } = {}) => {
+type Answers = { name?: string; appId?: string; key?: string; hasApp?: 'y' | 'n' };
+
+/**
+ * Answers every question, accepting the suggested repo. `hasApp` is the key pressed when asked about an app; setup
+ * only asks that when no bot is set up for the repo.
+ */
+const answerAll = ({ name = 'example-bot', appId = '123', key: path = keyPath, hasApp }: Answers = {}) => {
   willAnswer(
     [question.repo, key.enter],
+    ...(hasApp === undefined ? [] : [[question.hasApp, hasApp] satisfies [string, string]]),
     [question.name, `${name}${key.enter}`],
     [question.appId, `${appId}${key.enter}`],
     [question.key, `${path}${key.enter}`],
@@ -27,7 +34,7 @@ describe('connecting an app', () => {
   test('checks the app can work on the repo, then saves it', async () => {
     const fresh = join(dir, `fresh-${crypto.randomUUID()}`, 'config.json');
     vi.stubEnv('PR_FEEDBACK_CONFIG', fresh);
-    answerAll();
+    answerAll({ hasApp: 'y' });
     const { stdout, exitCode } = await pr('setup');
     expect(exitCode).toBe(0);
     expect(stdout).toContain(`example-bot can work on ${repo} as example-bot[bot]`);
@@ -67,10 +74,58 @@ describe('connecting an app', () => {
   });
 });
 
+describe('without a GitHub App yet', () => {
+  test('setup shows how to create one, then carries on with its questions', async () => {
+    const fresh = join(dir, `fresh-${crypto.randomUUID()}`, 'config.json');
+    vi.stubEnv('PR_FEEDBACK_CONFIG', fresh);
+    answerAll({ hasApp: 'n' });
+    const { stdout, exitCode } = await pr('setup');
+    expect(exitCode).toBe(0);
+    const links = [...stdout.matchAll(/https:\/\/github\.com\/\S*settings\/apps\/new\S*/gu)].map(
+      ([link]) => new URL(link),
+    );
+    expect(links.map((link) => link.pathname)).toEqual([
+      '/settings/apps/new',
+      '/organizations/example-owner/settings/apps/new',
+    ]);
+    // The app asks for no more than this, so a stolen key can do no more either.
+    for (const link of links) {
+      expect(Object.fromEntries(link.searchParams)).toEqual({
+        name: 'example-owner-bot',
+        url: `https://github.com/${repo}`,
+        public: 'false',
+        webhook_active: 'false',
+        contents: 'write',
+        pull_requests: 'write',
+      });
+    }
+    expect(stdout).toContain(`chmod 600 ${dirname(fresh)}/*.pem`);
+    expect(stdout).toContain(`pick ${repo}`);
+    expect(stdout).toContain(`Saved to ${fresh}`);
+  });
+
+  test('no name is suggested when it would be longer than GitHub allows', async () => {
+    const owner = 'an-owner-with-a-very-long-account-name';
+    willAnswer([question.repo, `${owner}/app${key.enter}`], [question.hasApp, 'n'], [question.name, key.ctrlC]);
+    const { stdout } = await pr('setup');
+    expect(stdout).toContain(`/organizations/${owner}/settings/apps/new`);
+    expect(stdout).not.toContain('name=');
+  });
+
+  test("the steps aren't shown to someone who has an app", async () => {
+    vi.stubEnv('PR_FEEDBACK_CONFIG', join(dir, `fresh-${crypto.randomUUID()}`, 'config.json'));
+    answerAll({ hasApp: 'y' });
+    const { stdout, exitCode } = await pr('setup');
+    expect(exitCode).toBe(0);
+    expect(stdout).not.toContain('Create a GitHub App');
+  });
+});
+
 describe('nothing is saved', () => {
   test('when the app is not installed on the repo, and it says where to install it', async () => {
     willAnswer(
       [question.repo, `example-owner/elsewhere${key.enter}`],
+      [question.hasApp, 'y'],
       [question.name, `example-bot${key.enter}`],
       [question.appId, `123${key.enter}`],
       [question.key, `${keyPath}${key.enter}`],
@@ -94,7 +149,7 @@ describe('nothing is saved', () => {
 
   test("when the settings file is broken; it's left for you to fix", async () => {
     await writeSettings('{ not json');
-    answerAll();
+    answerAll({ hasApp: 'y' });
     const { stdout, exitCode } = await pr('setup');
     expect(exitCode).toBe(1);
     expect(stdout).toContain('is not valid JSON');
