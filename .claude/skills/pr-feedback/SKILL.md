@@ -6,15 +6,23 @@ argument-hint: <pr> [chat|pr|inbox]
 
 # /pr-feedback
 
-To start this by itself whenever one of the bot's PRs gets feedback, type `/pr-watch [inbox|chat|pr]` in a Claude Code
-terminal session, and `/pr-watch stop` to stop. It comes from the repo's `pr-feedback-watch` plugin
-(`.claude/plugins/`), which each person installs once:
+To start this by itself whenever one of the bot's PRs gets feedback, use the repo's `pr-feedback-watch` plugin
+(`.claude/plugins/`). Each person sets it up once on their computer:
 
-```
-/plugin install pr-feedback-watch --marketplace confuego/breakdesk
-```
+1. In the repo, run `pnpm pr-feedback setup`. It connects a GitHub App you already have, which becomes the bot.
+2. In a Claude Code terminal session, install the plugin:
 
-Each comment starts this skill once. If the session ended before the plan was sent, run `/pr-feedback <pr>` by hand.
+   ```
+   /plugin install pr-feedback-watch --marketplace confuego/breakdesk
+   ```
+
+Then type `/pr-watch [inbox|chat|pr]` to start watching, and `/pr-watch stop` to stop. Installing the plugin doesn't
+start a watcher. Each time the watcher starts, it first deletes the local branches and worktrees of finished PRs,
+and keeps any with work not yet pushed.
+
+**The first time, old comments count as new.** The watcher has no record yet of what it has reported, so it reports
+every unresolved comment on the bot's open PRs, one PR at a time. After that, each comment starts this skill once. If
+the session ended before the plan was sent, run `/pr-feedback <pr>` by hand.
 
 Arguments: the pull request number, then where the plan is reviewed:
 
