@@ -29,18 +29,27 @@ const DollarsSchema = type('number | string.numeric.parse')
  */
 const PriceSchema = DollarsSchema.to(type('number > 0').describe('a price above zero'));
 
-/** What each kind of token costs, in micros per million tokens. The budget file explains each kind. */
+/** What each kind of token costs, in micros per million tokens. Anthropic charges a different price for each kind. */
 const TokenPricesSchema = type({
+  /** The question, except any part of it that's cached. */
   input: PriceSchema,
+  /** Storing part of a question for 5 minutes, so later calls can reuse it. */
   cache_write_5m: PriceSchema,
+  /** The same, for 1 hour. */
   cache_write_1h: PriceSchema,
+  /** Reusing a stored part, which costs much less than sending it again. */
   cache_read: PriceSchema,
+  /** Claude's answer, its thinking included. */
   output: PriceSchema,
 });
 
-/** One model's prices. `long_prompt` replaces them all for a call whose question is over `over_tokens`. */
+/** One model's prices. */
 const ModelPricesSchema = TokenPricesSchema.and({
-  'long_prompt?': TokenPricesSchema.and({ over_tokens: 'number.integer > 0' }),
+  /** Some models cost more when the question is long. These prices then replace all the others for that call. */
+  'long_prompt?': TokenPricesSchema.and({
+    /** The longest question, cached tokens included, that still gets the normal prices. A longer one isn't refused. */
+    token_limit: 'number.integer > 0',
+  }),
 });
 
 /** Each model's prices, by the model's ID, such as claude-opus-5-5. */
@@ -59,6 +68,9 @@ const BudgetFileSchema = type({
   'limits?': { 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' },
   'prices_usd_per_million_tokens?': { '[string]': ModelPricesSchema },
 }).onDeepUndeclaredKey('reject');
+
+/** The budget file as it's written, before its prices are read as micros. */
+export type BudgetFile = typeof BudgetFileSchema.inferIn;
 
 /** Reads the budget from the file at `path`, with any limits set in `env` replacing the file's. */
 export async function readBudget(

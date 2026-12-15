@@ -1,18 +1,24 @@
 // The World is the per-scenario state every step receives. QuickPickle creates a new one for each scenario.
 import { QuickPickleWorld } from 'quickpickle';
 import type { AllocationSummary, OmsData } from '@breakdesk/oms-data';
-import type { Gateway, StartRefusal } from '@breakdesk/gateway';
+import type { BudgetFile, Gateway, StartRefusal } from '@breakdesk/gateway';
 import { randomBytes } from 'node:crypto';
+import { Document } from 'yaml';
 import type { FakeClaude } from './fake-claude.ts';
 import type { Seed } from './seed.ts';
 
+/** The budget a scenario's gateway has, unless its steps change it. */
+const BUDGET: BudgetFile = {
+  limits: { monthly_usd: 50, daily_usd: 5 },
+  prices_usd_per_million_tokens: {
+    'claude-haiku-5-5': { input: 0.1, cache_write_5m: 0.125, cache_write_1h: 0.2, cache_read: 0.01, output: 0.5 },
+  },
+};
+
 /** The gateway in one scenario. */
 type ScenarioGateway = {
-  /** The budget file it starts with, as YAML would read it. Steps change its limits and prices. */
-  readonly budgetFile: {
-    limits: { monthly_usd: unknown; daily_usd: unknown };
-    prices_usd_per_million_tokens: Record<string, Record<string, unknown>>;
-  };
+  /** The budget file it starts with. Steps edit it as YAML, so a scenario can put in values that make no sense. */
+  readonly budgetFile: Document;
   /** Text to write as the budget file instead of `budgetFile`, or `null` for no budget file at all. */
   budgetFileText: string | null | undefined;
   /** Text to write as the agents file instead of one listing `agentToken`'s hash, or `null` for no agents file. */
@@ -70,12 +76,7 @@ export class BreakdeskWorld extends QuickPickleWorld {
 
   /** Everything about the gateway in this scenario: how it starts, and what happened when it did. */
   readonly gateway: ScenarioGateway = {
-    budgetFile: {
-      limits: { monthly_usd: 50, daily_usd: 5 },
-      prices_usd_per_million_tokens: {
-        'claude-haiku-5-5': { input: 0.1, cache_write_5m: 0.125, cache_write_1h: 0.2, cache_read: 0.01, output: 0.5 },
-      },
-    },
+    budgetFile: new Document(BUDGET),
     budgetFileText: undefined,
     agentsFileText: undefined,
     agentToken: randomBytes(32).toString('base64url'),

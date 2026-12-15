@@ -25,9 +25,7 @@ Given('the budget file is the one the gateway comes with', async (world) => {
 
 // The price is read as YAML, the way it would be if typed into the file: "cheap" is text, and an empty one is missing.
 Given("the budget file's {string} price for a model is {string}", (world, kind, price) => {
-  const prices = world.gateway.budgetFile.prices_usd_per_million_tokens[MODEL];
-  if (prices === undefined) throw new Error(`The scenario's budget file has no prices for ${MODEL}`);
-  prices[kind] = parse(price);
+  world.gateway.budgetFile.setIn(['prices_usd_per_million_tokens', MODEL, kind], parse(price));
 });
 
 /**

@@ -36,29 +36,60 @@ const CallSchema = type('string.json.parse').to({
   'tools?': type({ 'type?': 'string | null' }).array(),
 });
 
+/** The most problems a refusal lists. A call can have any number of made-up options, and the refusal is logged too. */
+const MOST_PROBLEMS = 5;
+
 /**
- * The call in `body`, as text to send to Claude, or why the gateway can't price it. The text is written from what was
- * checked, not copied from `body`: JSON can repeat a key, and Claude might read the one the gateway didn't check.
+ * The call in `body`, as text to send to Claude, or everything that stops the gateway pricing it. `beta` is the call's
+ * anthropic-beta header, if it has one. The text is written from what was checked, not copied from `body`: JSON can
+ * repeat a key, and Claude might read the one the gateway didn't check.
  */
-export function pricedCall(body: string, prices: Prices): Result<string, string> {
+export function pricedCall(body: string, beta: string | undefined, prices: Prices): Result<string, string> {
   const call = CallSchema(body);
   if (call instanceof type.errors) return Result.err(`The call isn't a request Claude understands: ${call.summary}`);
-  if (!prices.has(call.model)) {
-    return Result.err(
-      `The gateway has no price for the model ${JSON.stringify(call.model)}. It has prices for: ${[...prices.keys()].join(', ')}`,
-    );
-  }
-  const unpriced = Object.keys(call).find((option) => !CHARGED_BY_TOKEN.has(option));
-  if (unpriced !== undefined) {
-    return Result.err(`The gateway can't price the option ${JSON.stringify(unpriced.slice(0, 100))}`);
-  }
-  // A tool the agent runs itself has no type, or the type "custom". Every other type is one of Anthropic's own tools,
-  // and some of those, such as web search, are charged per use.
-  const tool = call.tools?.find(({ type: kind }) => kind !== undefined && kind !== null && kind !== 'custom');
-  if (tool !== undefined) {
-    return Result.err(
-      `The gateway can't price Anthropic's own tools, only tools the agent runs itself: ${JSON.stringify(tool.type?.slice(0, 100))}`,
-    );
-  }
-  return Result.ok(JSON.stringify(call));
+  const problems = [
+    ...unpricedModel(call.model, prices),
+    ...unpricedOptions(call),
+    ...unpricedTools(call.tools ?? []),
+    ...unpricedBeta(beta),
+  ];
+  if (problems.length === 0) return Result.ok(JSON.stringify(call));
+  const more = problems.length - MOST_PROBLEMS;
+  return Result.err(problems.slice(0, MOST_PROBLEMS).join('; ') + (more > 0 ? `; and ${more} more` : ''));
+}
+
+// Each of these returns what's wrong with one part of a call: an empty list if the gateway can price it.
+
+function unpricedModel(model: string, prices: Prices): string[] {
+  if (prices.has(model)) return [];
+  const known = [...prices.keys()].join(', ');
+  return [`The gateway has no price for the model ${JSON.stringify(model)} (it has prices for ${known})`];
+}
+
+function unpricedOptions(call: object): string[] {
+  return Object.keys(call)
+    .filter((option) => !CHARGED_BY_TOKEN.has(option))
+    .map((option) => `The gateway can't price the option ${quoted(option)}`);
+}
+
+/**
+ * A tool the agent runs itself has no type, or the type "custom". Every other type is one of Anthropic's own tools,
+ * and some of those, such as web search, are charged per use.
+ */
+function unpricedTools(tools: readonly { type?: string | null }[]): string[] {
+  return tools
+    .map((tool) => tool.type ?? 'custom')
+    .filter((kind) => kind !== 'custom')
+    .map((kind) => `The gateway can't price Anthropic's own tools, only tools the agent runs itself: ${quoted(kind)}`);
+}
+
+/** A beta feature can add options inside the call that cost extra, so none is let through until it has a price. */
+function unpricedBeta(beta: string | undefined): string[] {
+  if (beta === undefined) return [];
+  return ["The gateway can't price Anthropic's beta features: leave out the anthropic-beta header"];
+}
+
+/** The start of a name the agent chose, in quotes: enough to recognise it, however long it is. */
+function quoted(name: string): string {
+  return JSON.stringify(name.slice(0, 100));
 }

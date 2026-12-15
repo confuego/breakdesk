@@ -28,8 +28,8 @@ type CallVariables = {
   /** True when the agent sent its token as `Authorization: Bearer`, false for `x-api-key`. */
   bearer: boolean;
   caseId: string;
-  /** The call to send to Claude, as JSON text. */
-  call: string;
+  /** The call to send to Claude, as JSON text, once `checkPrice` has checked it. Never sent back to the agent. */
+  checkedCall: string;
 };
 
 /** A case ID: letters, digits, dots, dashes and underscores, so it's safe to write in a log line. */
@@ -116,11 +116,7 @@ export function claudeRoutes(agents: Agents, prices: Prices, anthropic: Anthropi
   });
 
   const checkPrice = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
-    // A beta feature can add options inside the call that cost extra, so none is let through until it has a price.
-    const call =
-      c.req.header('anthropic-beta') === undefined
-        ? pricedCall(await c.req.text(), prices)
-        : Result.err("The gateway can't price Anthropic's beta features: leave out the anthropic-beta header");
+    const call = pricedCall(await c.req.text(), c.req.header('anthropic-beta'), prices);
     if (call.isErr()) {
       log.warn(
         { 'breakdesk.agent.name': c.var.agent.name, 'breakdesk.case.id': c.var.caseId, 'error.message': call.error },
@@ -128,7 +124,7 @@ export function claudeRoutes(agents: Agents, prices: Prices, anthropic: Anthropi
       );
       return refuse(c, 400, 'invalid_request_error', call.error);
     }
-    c.set('call', call.value);
+    c.set('checkedCall', call.value);
     return next();
   });
 
@@ -171,7 +167,7 @@ export function claudeRoutes(agents: Agents, prices: Prices, anthropic: Anthropi
     const started = performance.now();
     // `raw` passes on the method and the agent hanging up; `headers` and `body` replace the agent's entirely.
     const answer = await Result.tryPromise({
-      try: () => proxy(target, { raw: c.req.raw, headers, body: c.var.call }),
+      try: () => proxy(target, { raw: c.req.raw, headers, body: c.var.checkedCall }),
       catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
     });
     const duration_ms = Math.round(performance.now() - started);

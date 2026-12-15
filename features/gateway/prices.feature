@@ -30,7 +30,7 @@ Feature: The gateway only makes calls it can price
       | output      | -1                 | output must be a number of dollars that isn't negative |
       | cache_read  | cheap              | cache_read must be a number of dollars                 |
       | outputs     | 5                  | outputs must be removed                                |
-      | long_prompt | {over_tokens: 100} | long_prompt.input must be                              |
+      | long_prompt | {token_limit: 100} | long_prompt.input must be                              |
 
   Scenario: A call to a model with no price is refused, and Claude is never called
     Given the gateway is running
@@ -61,6 +61,20 @@ Feature: The gateway only makes calls it can price
     Given the gateway is running
     When an agent asks Claude a question using a beta feature
     Then the agent is refused with status 400: The gateway can't price Anthropic's beta features
+    And Claude was not called
+
+  Scenario: A call with several problems is told about all of them at once
+    Given the gateway is running
+    When an agent asks Claude a question, adding {"model": "claude-unpriced", "speed": "fast", "inference_geo": "us"}
+    Then the agent is refused with status 400: The gateway has no price for the model "claude-unpriced"
+    And the agent is refused with status 400: The gateway can't price the option "speed"
+    And the agent is refused with status 400: The gateway can't price the option "inference_geo"
+    And Claude was not called
+
+  Scenario: A refusal lists the first five problems, however many there are
+    Given the gateway is running
+    When an agent asks Claude a question, adding {"a": 1, "b": 1, "c": 1, "d": 1, "e": 1, "f": 1, "g": 1}
+    Then the agent is refused with status 400: The gateway can't price the option "e"; and 2 more
     And Claude was not called
 
   # JSON can repeat a key. If the gateway checked one of them and Claude read the other, an agent could call a model
