@@ -9,15 +9,24 @@
 // What it has reported is kept in `$XDG_STATE_HOME/pr-feedback/watch.json` (or ~/.local/state/...), so the same
 // comment is reported once, even across restarts. It's marked as reported when it's printed: if the session
 // that printed it stops before planning, run `/pr-feedback <pr>` by hand.
+//
+// Only one watcher runs per repo on a computer: a second one fails straight away (see watch-lock.ts).
 import { type } from 'arktype';
 import { Result } from 'better-result';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { GitHubRequestFailed, WatchFileNotSaved, UnexpectedGitHubResponse } from './errors.ts';
+import {
+  GitHubRequestFailed,
+  UnexpectedGitHubResponse,
+  WatcherAlreadyRunning,
+  WatchFileNotSaved,
+  WatchLockFailed,
+} from './errors.ts';
 import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
 import type { BotSession } from './github-app.ts';
 import { filesDir } from './log.ts';
+import { lockWatching } from './watch-lock.ts';
 
 /** A pull request with feedback that hasn't been reported before. */
 export type NewFeedback = {
@@ -61,8 +70,24 @@ export function watchFilePath(env: NodeJS.ProcessEnv = process.env): string {
   return join(filesDir(env), 'watch.json');
 }
 
-/** Waits for new feedback on one of the bot's open pull requests, checking every `intervalSeconds`. */
+/**
+ * Waits for new feedback on one of the bot's open pull requests, checking every `intervalSeconds`. Fails straight
+ * away if another watcher is already running for this repo.
+ */
 export async function watch(
+  session: BotSession,
+  options: { intervalSeconds: number; path?: string },
+): Promise<Result<NewFeedback, WatchError | WatcherAlreadyRunning | WatchLockFailed>> {
+  const lock = await lockWatching(session.repo);
+  if (lock.isErr()) return Result.err(lock.error);
+  try {
+    return await waitForFeedback(session, options);
+  } finally {
+    lock.value.release();
+  }
+}
+
+async function waitForFeedback(
   session: BotSession,
   { intervalSeconds, path = watchFilePath() }: { intervalSeconds: number; path?: string },
 ): Promise<Result<NewFeedback, WatchError>> {

@@ -94,6 +94,10 @@ Rules for anyone changing this repo, people and AI agents alike.
   plugin before writing a new one. [The `library-or-custom` skill](.claude/skills/library-or-custom/SKILL.md)
   has the checks; AI agents run it before writing a helper, adding a dependency or writing a skill.
 - Keep related files together: a script lives in the package it serves.
+- A file holds at most 300 lines of code (comments and blank lines don't count; oxlint's `max-lines`). When one
+  goes over, first move its types and schemas into a file beside it named `<name>-types.ts`
+  (`cleanup.ts` → `cleanup-types.ts`): types are easy to find there, and the code keeps its order. Split the code
+  itself only if that isn't enough.
 
 ## Tests
 
