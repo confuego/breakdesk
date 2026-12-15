@@ -209,7 +209,8 @@ describe('pr-feedback watch', () => {
     await firstIsWatching.promise;
 
     const second = await pr('watch', '--every', '0.01');
-    expect(second).toMatchObject({ stdout: '', exitCode: 1 });
+    expect(second.exitCode).toBe(1);
+    expect(JSON.parse(second.stdout)).toMatchObject({ error: { code: 'WatcherAlreadyRunning' } });
     expect(second.stderr).toContain(
       "Another pr-feedback watch is already running for example-owner/example-repo on this computer, so this one didn't start",
     );
@@ -219,6 +220,26 @@ describe('pr-feedback watch', () => {
     await first;
     pulls = [botPull(7, { comments: [reviewer(1), reviewer(2)], updatedAt: '2026-12-01T12:00:00Z' })];
     expect(await watch()).toMatchObject({ comments: [2] });
+  });
+
+  test('prints why it failed and how to fix it as JSON, for the plugin, and on stderr, for people', async () => {
+    vi.stubEnv('PR_FEEDBACK_CONFIG', '/nowhere/config.json');
+    const { stdout, stderr, exitCode } = await pr('watch');
+    const message = 'No settings file at /nowhere/config.json';
+    const fix = 'Run `pnpm pr-feedback setup` to connect a bot to this repo.';
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(stdout)).toEqual({ error: { code: 'SettingsMissing', message, fix } });
+    expect(stderr).toContain(`${message}\n${fix}`);
+  });
+
+  test("prints no fix for a failure the person can't do anything about", async () => {
+    github.use(
+      http.get('https://api.github.com/repos/:owner/:repo/pulls', () => new HttpResponse(null, { status: 401 })),
+    );
+    const { stdout, exitCode } = await pr('watch');
+    const message = `Couldn't read the open pull requests on example-owner/example-repo from GitHub`;
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(stdout)).toEqual({ error: { code: 'GitHubRequestFailed', message } });
   });
 
   test('refuses an interval that isn’t a positive number of seconds', async () => {

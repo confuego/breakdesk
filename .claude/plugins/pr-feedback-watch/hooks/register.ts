@@ -1,22 +1,19 @@
-// The pr-feedback-watch plugin: `/pr-watch` runs `pnpm -s pr-feedback watch` for this session, so each new piece of
+// The pr-feedback-watch plugin: `/pr-watch` runs `pnpm exec pr-feedback watch` for this session, so each new piece of
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows the watcher's latest step line in Claude Code's status line, which costs no tokens;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
-// - when the watcher fails, it asks the person whether to try again or stop watching.
+// - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
 //
 // `/pr-watch stop` stops it, and so does the session ending.
 import type { EngineInterface, Register } from 'claude-code';
 
-/**
- * How the plugin runs pr-feedback. `pnpm exec` rather than the `pnpm pr-feedback` script, because pnpm adds its own
- * "Command failed" line after a script that fails, which hid pr-feedback's error.
- */
+/** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
 
-/** How each step or error pr-feedback writes to stderr starts. An error can go on over more lines. */
-const PREFIX = 'pr-feedback: ';
+/** Where pr-feedback keeps its log, unless XDG_STATE_HOME says otherwise (packages/pr-feedback/src/log.ts). */
+const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
 
 /** One run of the watcher, until it's stopped. */
 type Watching = {
@@ -134,10 +131,7 @@ const TRY_AGAIN = 'Try again';
  */
 async function tryAgain($: EngineInterface, reason: string): Promise<boolean> {
   try {
-    const answer = await $.ui.ask(`pr-feedback watch failed: ${reason.slice(0, 500)}. What now?`, [
-      TRY_AGAIN,
-      'Stop watching',
-    ]);
+    const answer = await $.ui.ask(`pr-feedback watch failed: ${reason} What now?`, [TRY_AGAIN, 'Stop watching']);
     return answer === TRY_AGAIN;
   } catch {
     // The dialog was closed, or there's no one to ask (a `-p` run): stopping is the safe answer.
@@ -145,7 +139,7 @@ async function tryAgain($: EngineInterface, reason: string): Promise<boolean> {
   }
 }
 
-/** How one run of the watcher ended. */
+/** How one run of the watcher ended. `reason` is one or more whole sentences. */
 type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: string };
 
 /** Runs `pr-feedback watch` until it ends, showing each step line it writes in the status line. */
@@ -155,54 +149,55 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   // the stream reports as its result; nothing reads it.
   run.stopChild = () => child.return({ code: null, signal: null });
   let stdout = '';
-  // What it wrote to stderr since its latest `pr-feedback: ` line began: if it fails, that's the error.
-  let latest = '';
   for await (const { stream, text } of child) {
     if (stream === 'stdout') {
       stdout += text;
       continue;
     }
-    latest += text;
-    latest = latest.slice(Math.max(0, latest.lastIndexOf(`\n${PREFIX}`))).trimStart();
-    const lastLine = linesOf(latest).at(-1);
-    if (lastLine !== undefined) $.ui.status(lastLine);
+    const step = text
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .at(-1);
+    if (step !== undefined) $.ui.status(step);
   }
   if (run.stopped) return { kind: 'failed', reason: 'stopped' };
   const { code, signal } = await child.result;
-  if (code !== 0) return { kind: 'failed', reason: errorIn(latest) || `it ended with ${signal ?? `code ${code}`}` };
-  return found(stdout) ?? { kind: 'failed', reason: `it printed something unexpected: ${stdout.slice(0, 200)}` };
+  return (
+    reported(stdout) ?? {
+      kind: 'failed',
+      reason: `it ended with ${signal ?? `code ${code}`} and didn't say why. Its log is ${LOG}.`,
+    }
+  );
 }
 
 /**
- * pr-feedback's error on one line, e.g. "No settings file at …. Run `pnpm pr-feedback setup` to connect a bot to this
- * repo": without the prefix, and without the last full stop, because the question adds its own.
+ * What the watcher reported, from the JSON it prints; undefined if it printed anything else, such as when it crashed:
+ * - new feedback: `{ "pullRequest": { "number": 45, … }, "comments": [1] }`
+ * - an error: `{ "error": { "code": "SettingsMissing", "message": "No settings file at …", "fix": "Run …" } }`, where
+ *   `fix` can be missing.
  */
-function errorIn(stderr: string): string {
-  const error = linesOf(stderr).join('. ');
-  return (error.startsWith(PREFIX) ? error.slice(PREFIX.length) : error).replace(/\.$/u, '');
-}
-
-/** The lines of `text` that aren't blank. */
-function linesOf(text: string): string[] {
-  return text.split('\n').filter((line) => line.trim() !== '');
-}
-
-/**
- * The pull request the watcher reported, from the JSON it prints, e.g.
- * `{ "pullRequest": { "number": 45, "title": "…", "url": "…" }, "comments": [1] }`; undefined if it's not that shape.
- */
-function found(stdout: string): Ended | undefined {
-  let parsed: unknown;
+function reported(stdout: string): Ended | undefined {
+  let printed: unknown;
   try {
-    parsed = JSON.parse(stdout);
+    printed = JSON.parse(stdout);
   } catch {
-    // Not JSON: the caller reports what it printed instead, so nothing is lost.
+    // Not JSON: the caller says the watcher ended without a reason, and where its log is.
     return undefined;
   }
-  if (typeof parsed !== 'object' || parsed === null || !('pullRequest' in parsed)) return undefined;
-  const pr = parsed.pullRequest;
-  if (typeof pr !== 'object' || pr === null || !('number' in pr) || typeof pr.number !== 'number') return undefined;
-  return { kind: 'found', number: pr.number };
+  const number = field(field(printed, 'pullRequest'), 'number');
+  if (typeof number === 'number') return { kind: 'found', number };
+  const error = field(printed, 'error');
+  const why = field(error, 'message');
+  if (typeof why !== 'string') return undefined;
+  const fix = field(error, 'fix');
+  return { kind: 'failed', reason: typeof fix === 'string' ? `${why}. ${fix}` : `${why}.` };
+}
+
+/** `value[name]`, or undefined if `value` isn't an object with that field. */
+function field(value: unknown, name: string): unknown {
+  return typeof value === 'object' && value !== null
+    ? Object.entries(value).find(([key]) => key === name)?.[1]
+    : undefined;
 }
 
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */

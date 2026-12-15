@@ -90,7 +90,8 @@ test('when the watcher fails it asks, and "Stop watching" stops it', async ($, o
     on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
     on('process.spawn', async function* (_$, _e, _next) {
       watches += 1;
-      yield { stream: 'stderr', text: "pr-feedback: Couldn't read the open pull requests\n" };
+      // An error with nothing the person can do about it has no `fix`.
+      yield { stream: 'stdout', text: '{"error":{"code":"GitHubRequestFailed","message":"No answer from GitHub"}}' };
       return { value: { code: 1, signal: null } };
     });
     on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
@@ -107,7 +108,7 @@ test('when the watcher fails it asks, and "Stop watching" stops it', async ($, o
   await clock.advance(0);
 
   expect(watches).toBe(1);
-  expect(questions).toEqual([expect.stringContaining("Couldn't read the open pull requests")]);
+  expect(questions).toEqual(['pr-feedback watch failed: No answer from GitHub. What now?']);
   expect((await $.command.run({ command: 'pr-watch', args: 'stop' })).text).toBe("The watcher isn't running.");
 });
 
@@ -121,12 +122,17 @@ test("when the watcher fails, the question shows pr-feedback's error and how to 
     on('process.run', (_, e) => (commands.push(e.argv), { value: { exitCode: 0, stdout: '', stderr: '' } }));
     on('process.spawn', async function* (_$, e, _next) {
       commands.push(e.argv);
-      yield { stream: 'stderr', text: 'pr-feedback: Looking for the settings\npr-feedback: No settings ' };
-      // The rest of the error arrives in another piece, cut in the middle of a line.
-      yield {
-        stream: 'stderr',
-        text: 'file at /config.json\nRun `pnpm pr-feedback setup` to connect a bot to this repo.\n',
-      };
+      yield { stream: 'stderr', text: 'pr-feedback: No settings file at /config.json\n' };
+      const printed = JSON.stringify({
+        error: {
+          code: 'SettingsMissing',
+          message: 'No settings file at /config.json',
+          fix: 'Run `pnpm pr-feedback setup` to connect a bot to this repo.',
+        },
+      });
+      // The JSON can arrive in more than one piece.
+      yield { stream: 'stdout', text: printed.slice(0, 30) };
+      yield { stream: 'stdout', text: printed.slice(30) };
       return { value: { code: 1, signal: null } };
     });
     on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
@@ -145,10 +151,39 @@ test("when the watcher fails, the question shows pr-feedback's error and how to 
     'pr-feedback watch failed: No settings file at /config.json. ' +
       'Run `pnpm pr-feedback setup` to connect a bot to this repo. What now?',
   ]);
-  // Run with `pnpm exec`: as a script, pnpm would write its own "Command failed" line after the error.
+  // Run with `pnpm exec`: as a script, pnpm would add its own lines to what pr-feedback prints.
   expect(commands).toEqual([
     ['pnpm', 'exec', 'pr-feedback', 'cleanup'],
     ['pnpm', 'exec', 'pr-feedback', 'watch'],
+  ]);
+});
+
+test('when the watcher ends without saying why, the question says where its log is', async ($, on) => {
+  const questions: string[] = [];
+  const asked = new Promise<void>((resolve) => {
+    on('command.register', () => ({ value: { command: 'pr-watch' } }));
+    on('session.start', (_, e) => ({ cwd: e.cwd }));
+    on('ui.status', () => ({ value: undefined }));
+    on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+    on('process.spawn', async function* (_$, _e, _next) {
+      yield { stream: 'stderr', text: 'TypeError: something broke\n    at watch.ts:1:1\n' };
+      return { value: { code: 1, signal: null } };
+    });
+    on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+      const question = e.questions[0]?.question ?? '';
+      questions.push(question);
+      resolve();
+      return { result: { questions: e.questions, answers: { [question]: 'Stop watching' } } };
+    });
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await asked;
+
+  expect(questions).toEqual([
+    "pr-feedback watch failed: it ended with code 1 and didn't say why. " +
+      'Its log is ~/.local/state/pr-feedback/pr-feedback.log. What now?',
   ]);
 });
 
