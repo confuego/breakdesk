@@ -111,9 +111,11 @@ all. Revise and re-send the plan until it's approved. If new feedback arrives wh
 that plan, in the same place, rather than sending a second one. Before sending each version, run the plain-language skill
 over it: the person reads it without your context, often away from the code.
 
-- **inbox:** send the plan with the Inbox's `send_message` in a thread named `PR #<pr> feedback`. Each item that
-  needs their decision (disagree, needs the owner, a real choice between fixes) is its own `:::question` block; the
-  plain fixes are a list above them. Then end your turn; the reply comes back to this session.
+- **inbox:** send the plan with the Inbox's `send_message` in the PR's own thread, named `#<pr>: <PR title>` so the
+  person can tell what it's about from the list, e.g. `#64: feat(pr-feedback): show how to create a github app during
+  setup`. If the PR already has a thread, reply there: look for its number, because the title may have changed. Each
+  item that needs their decision (disagree, needs the owner, a real choice between fixes) is its own `:::question`
+  block; the plain fixes are a list above them. Then end your turn; the reply comes back to this session.
 - **chat:** show the plan here and ask for approval.
 - **pr:** post the plan as one comment, `pnpm -s pr-feedback --pr <pr> gh pr comment <pr> --body-file <file>`, ending with
   "Reply 'approved', or say what to change." Approval is a reply from someone with write access: run
