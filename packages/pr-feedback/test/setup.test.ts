@@ -1,8 +1,9 @@
 // `pr-feedback setup`: typed into as a person would, against the fake GitHub, where the app is installed on `repo`.
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, test, vi } from 'vitest';
-import { dir, key, keyPath, pr, repo, settingsPath, willAnswer, writeSettings } from './harness.ts';
+import { dir, github, key, keyPath, pr, repo, settingsPath, willAnswer, writeSettings } from './harness.ts';
 
 const question = {
   repo: 'Which repo should the bot work on?',
@@ -137,6 +138,29 @@ describe('nothing is saved', () => {
     expect(exitCode).toBe(1);
     expect(stdout).toContain("example-bot isn't installed on example-owner/elsewhere");
     expect(stdout).toContain('https://github.com/apps/example-bot/installations/new');
+    expect(await readFile(settingsPath, 'utf8')).toBe(before);
+  });
+
+  test.for([
+    { has: { contents: 'write', pull_requests: 'read' }, missing: 'Pull requests' },
+    { has: { contents: 'read', pull_requests: 'write' }, missing: 'Contents' },
+    // Every app can read a repo's name and description (metadata), so this is an app with nothing the bot needs.
+    { has: { metadata: 'read' }, missing: 'Contents and Pull requests' },
+  ])('when the app needs permission for $missing, and it says how to give it', async ({ has, missing }) => {
+    const installationUrl = 'https://github.com/settings/installations/1001';
+    github.use(
+      http.get('https://api.github.com/repos/:owner/:repo/installation', () =>
+        HttpResponse.json({ id: 1001, html_url: installationUrl, permissions: has }),
+      ),
+    );
+    answerAll({ name: 'new-bot' });
+    const before = await readFile(settingsPath, 'utf8');
+    const { stdout, exitCode } = await pr('setup');
+    expect(exitCode).toBe(1);
+    expect(stdout).toContain(`new-bot needs "Read and write" permission for ${missing} on ${repo}`);
+    expect(stdout).toContain('https://github.com/settings/apps/new-bot.');
+    expect(stdout).toContain(`set ${missing} to`);
+    expect(stdout).toContain(installationUrl);
     expect(await readFile(settingsPath, 'utf8')).toBe(before);
   });
 
