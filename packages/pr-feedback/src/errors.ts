@@ -39,6 +39,16 @@ export class WatchFileNotSaved extends TaggedError('WatchFileNotSaved')<{
   message: string;
 }> {}
 
+/** Another `pr-feedback watch` is running for this repo on this computer (see watch-lock.ts). */
+export class WatcherAlreadyRunning extends TaggedError('WatcherAlreadyRunning')<{ repo: string; message: string }> {}
+
+/** The watcher couldn't tell whether another one is running, for example because the folder can't be written to. */
+export class WatchLockFailed extends TaggedError('WatchLockFailed')<{
+  path: string;
+  cause: unknown;
+  message: string;
+}> {}
+
 export class UnexpectedGitHubResponse extends TaggedError('UnexpectedGitHubResponse')<{ message: string }> {}
 
 /** A git command exited with an error. `command` is what ran, without the `git`; the message ends with git's own. */
