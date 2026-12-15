@@ -71,7 +71,8 @@ Rules for anyone changing this repo, people and AI agents alike.
 - Times in the database come from the program, never from Postgres's own clock: a time column is
   `timestamptz NOT NULL` with no default, and code passes the value in (`Temporal.Now.instant()`). Don't use `now()`,
   `CURRENT_TIMESTAMP` or plain `timestamp`. That way a scenario's time reaches what's stored, and every time is kept
-  in UTC: Postgres stores a `timestamptz` as UTC.
+  in UTC: Postgres stores a `timestamptz` as UTC. A scenario checks every column
+  (`features/database/time-columns.feature`).
 - `timestamptz` keeps the moment but drops the zone it was written in. Where local time matters (a trade's market
   day, a person's working hours), keep the zone's name in a column beside it, `<column>_zone text`, holding a name
   such as `America/New_York` (not an offset like `-05:00`, which doesn't say which daylight-saving rules apply).
