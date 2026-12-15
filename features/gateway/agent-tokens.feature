@@ -8,28 +8,45 @@ Feature: Agent tokens stop working on a set day, and can be swapped while the ga
   the old one, then gives the agent its new token. The gateway reads the changed file by itself.
 
   Scenario: A call with an expired token is refused, and Claude is never called
-    Given the agent's token expired yesterday
+    Given the time is 2027-03-02
+    And the agent's token expires on 2027-03-01
     And the gateway is running
     When an agent asks Claude a question for a case
     Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
     And Claude was not called
     And the gateway logs a warning: Refused a call with an expired agent token
 
-  Scenario: A token whose expiry is an exact time stops working at that moment
-    Given the agent's token expired an hour ago, written as an exact time
+  Scenario: A token whose expiry is a day stops working as that day starts, in UTC
+    Given the time is 2027-02-28T23:59:59Z
+    And the agent's token expires on 2027-03-01
     And the gateway is running
     When an agent asks Claude a question for a case
+    Then the agent gets Claude's answer
+    When 1 second passes
+    And an agent asks Claude a question for a case
     Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
-    And Claude was not called
+
+  Scenario: A token whose expiry is an exact time stops working at that moment
+    Given the time is 2027-03-01T09:29:59Z
+    And the agent's token expires at 2027-03-01T09:30Z
+    And the gateway is running
+    When an agent asks Claude a question for a case
+    Then the agent gets Claude's answer
+    When 1 second passes
+    And an agent asks Claude a question for a case
+    Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
 
   Scenario: An expiry written with an offset is read as that moment, not as UTC
-    Given the agent's token expired an hour ago, written with an offset of +05:00
+    # 09:30 at +05:00 is 04:30 in UTC. Read as UTC, the token would work for 5 more hours.
+    Given the time is 2027-03-01T04:30Z
+    And the agent's token expires at 2027-03-01T09:30+05:00
     And the gateway is running
     When an agent asks Claude a question for a case
     Then the agent is refused with status 401: The gateway needs a valid agent token as the API key
 
   Scenario: A token that expires within 14 days still works, and the gateway warns that it needs renewing
-    Given the agent's token expires in 5 days
+    Given the time is 2027-03-10
+    And the agent's token expires on 2027-03-15
     And the gateway is running
     When an agent asks Claude a question for a case
     Then the agent gets Claude's answer

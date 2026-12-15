@@ -18,8 +18,10 @@ type ScenarioGateway = {
   agentToken: string;
   /** The token the agent had before a step swapped it. */
   oldAgentToken: string | undefined;
-  /** The day the agent's token stops working: a year from now, unless the scenario says otherwise. */
-  /** The agent's `expires`, as written in the agents file: a day such as 2027-03-01, or an exact time. */
+  /**
+   * The agent's `expires`, as written in the agents file: a day such as 2027-03-01, or an exact time. A year from
+   * now, unless the scenario says otherwise.
+   */
   agentTokenExpires: string;
   /** Where the gateway's agents file is, once it has started. */
   agentsFile: string | undefined;
