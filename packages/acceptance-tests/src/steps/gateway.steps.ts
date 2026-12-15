@@ -1,14 +1,14 @@
-// Steps about the gateway every Claude call goes through: its budget, its agents, starting it, and calling Claude
-// through it as an agent does, with Anthropic's SDK.
+// Steps about the gateway every Claude call goes through: its budget, starting it, and calling Claude through it
+// as an agent does, with Anthropic's SDK. Steps about its agents file are in agents-file.steps.ts.
 import Anthropic, { APIError } from '@anthropic-ai/sdk';
 import { type } from 'arktype';
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rename, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { createLogger, startGateway as gatewayStarted } from '@breakdesk/gateway';
+import { agentsFileText, mountSecret } from '../agents-file.ts';
 import { startFakeClaude } from '../fake-claude.ts';
 import { Given, Then, When } from '../steps.ts';
 import type { BreakdeskWorld } from '../world.ts';
@@ -20,28 +20,6 @@ const MessageSchema = type({ content: type({ type: "'text'", text: 'string' }).a
 const ErrorAnswerSchema = type({ type: "'error'", error: { type: 'string', message: 'string' } });
 /** One log line, with the fields the steps check. */
 const LogLineSchema = type('string.json.parse').to({ level: 'number', msg: 'string', '+': 'ignore' });
-
-/** A real SHA-256 hash, written as HASH in feature files so their tables stay readable. */
-const EXAMPLE_HASH = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
-
-/** The agents file for the scenario's one agent, "an-agent", with its token's hash and the day it expires. */
-function agentsFileText(world: BreakdeskWorld): string {
-  const { agentToken, agentTokenExpires } = world.gateway;
-  const hash = createHash('sha256').update(agentToken).digest('hex');
-  return stringify({ agents: { 'an-agent': { hash, expires: agentTokenExpires } } });
-}
-
-/**
- * Writes the agents file while the gateway runs, and waits until the gateway has read it: it logs a line about the
- * agents file each time, whether it could use it or not.
- */
-async function changeAgentsFile(world: BreakdeskWorld, text: string) {
-  const { agentsFile, log } = world.gateway;
-  if (agentsFile === undefined) throw new Error('No agents file: start the gateway first');
-  const before = log.length;
-  await writeFile(agentsFile, text);
-  await expect.poll(() => log.slice(before).some((line) => line.includes('agents file')), { timeout: 5000 }).toBe(true);
-}
 
 Given('the budget file sets the monthly limit to {dollars}', (world, monthly) => {
   world.gateway.budgetFile.limits.monthly_usd = monthly / 1_000_000;
@@ -68,27 +46,6 @@ Given('the environment sets {word} to {word}', (world, name, value) => {
 Given("the environment doesn't set {word}", (world, name) => {
   delete world.gateway.env[name];
 });
-
-Given('there is no agents file', (world) => {
-  world.gateway.agentsFileText = null;
-});
-
-Given('the agents file is {string}', (world, text) => {
-  world.gateway.agentsFileText = text.replaceAll('HASH', EXAMPLE_HASH);
-});
-
-// Written in the agents file exactly as the scenario has it: a day, or an exact time with Z or an offset.
-Given("the agent's token expires on/at {time}", (world, time) => {
-  world.gateway.agentTokenExpires = time;
-});
-
-When('the agents file is changed to give the agent a new token', async (world) => {
-  world.gateway.oldAgentToken = world.gateway.agentToken;
-  world.gateway.agentToken = randomBytes(32).toString('base64url');
-  await changeAgentsFile(world, agentsFileText(world));
-});
-
-When('the agents file is changed to {string}', (world, text) => changeAgentsFile(world, text));
 
 Given('the gateway is running', startGateway);
 
@@ -248,37 +205,7 @@ function callWithToken(world: BreakdeskWorld, token: string) {
   );
 }
 
-// The SDK won't send a call without a key, so this one is sent as a plain HTTP request, as anyone could.
-// Kubernetes mounts a Secret as a folder where each file is a link through `..data`, itself a link to a folder holding
-// the current version. An update writes a new version's folder, then swaps the `..data` link in one step.
-async function mountSecret(folder: string, text: string): Promise<string> {
-  await mkdir(join(folder, '..version-1'), { recursive: true });
-  await writeFile(join(folder, '..version-1', 'agents.yaml'), text);
-  await symlink('..version-1', join(folder, '..data'));
-  await symlink(join('..data', 'agents.yaml'), join(folder, 'agents.yaml'));
-  return join(folder, 'agents.yaml');
-}
-
-Given('the agents file is mounted the way Kubernetes mounts a Secret', (world) => {
-  world.gateway.agentsFileMount = 'secret';
-});
-
-When('the Secret is updated to give the agent a new token', async (world) => {
-  const { agentsFile, log } = world.gateway;
-  if (agentsFile === undefined) throw new Error('No agents file: start the gateway first');
-  world.gateway.oldAgentToken = world.gateway.agentToken;
-  world.gateway.agentToken = randomBytes(32).toString('base64url');
-  const folder = join(agentsFile, '..');
-  await mkdir(join(folder, '..version-2'));
-  await writeFile(join(folder, '..version-2', 'agents.yaml'), agentsFileText(world));
-  const before = log.length;
-  await symlink('..version-2', join(folder, '..data_tmp'));
-  await rename(join(folder, '..data_tmp'), join(folder, '..data'));
-  await expect
-    .poll(() => log.slice(before).some((line) => line.includes('Read the changed agents file')), { timeout: 5000 })
-    .toBe(true);
-});
-
+// The SDK won't send a call without a key, so these two are sent as plain HTTP requests, as anyone could.
 When('someone asks Claude a question with neither a token nor a case', async (world) => {
   const response = await fetch(`${world.requireGateway().url}/v1/messages`, {
     method: 'POST',
