@@ -121,6 +121,14 @@ async function watch() {
   return reported;
 }
 
+/** GitHub refusing to list pull requests with any token but `working()`; with that one, `beforeEach`'s handler answers. */
+const refusesAllBut = (working: () => string) =>
+  http.get('https://api.github.com/repos/:owner/:repo/pulls', ({ request }) =>
+    request.headers.get('authorization') === `token ${working()}`
+      ? undefined
+      : HttpResponse.json({ message: 'Bad credentials' }, { status: 401 }),
+  );
+
 describe('pr-feedback watch', () => {
   test("reports feedback on the bot's pull requests, and nobody else's", async () => {
     pulls = [botPull(8, { author: 'someone', comments: [reviewer(2)] }), botPull(7, { threads: [[reviewer(1)]] })];
@@ -219,6 +227,55 @@ describe('pr-feedback watch', () => {
     await first;
     pulls = [botPull(7, { comments: [reviewer(1), reviewer(2)], updatedAt: '2026-12-01T12:00:00Z' })];
     expect(await watch()).toMatchObject({ comments: [2] });
+  });
+
+  test('keeps watching after its token runs out, with a new token for the same repo only', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'Temporal'] });
+    const asked: unknown[] = [];
+    let working = '';
+    github.use(
+      http.post('https://api.github.com/app/installations/1001/access_tokens', async ({ request }) => {
+        asked.push(await request.json());
+        working = `token-${asked.length}`;
+        return HttpResponse.json(
+          {
+            token: working,
+            expires_at: Temporal.Now.instant().add({ hours: 1 }).toString(),
+            permissions: { contents: 'write', pull_requests: 'write' },
+            repository_selection: 'selected',
+          },
+          { status: 201 },
+        );
+      }),
+      refusesAllBut(() => working),
+    );
+    changesAt = new Map([
+      [
+        2,
+        () => {
+          working = 'none: the first token has run out';
+          vi.setSystemTime(Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds);
+        },
+      ],
+      // Only found by a check after the first token ran out.
+      [
+        3,
+        () => {
+          pulls = [botPull(7, { comments: [reviewer(1)] })];
+        },
+      ],
+    ]);
+    expect(await watch()).toMatchObject({ pullRequest: { number: 7 }, comments: [1] });
+    expect(asked).toEqual([{ repositories: ['example-repo'] }, { repositories: ['example-repo'] }]);
+  });
+
+  test("says why GitHub refused, when it can't go on", async () => {
+    github.use(refusesAllBut(() => 'another token'));
+    const { stderr, exitCode } = await pr('watch', '--every', '0.01');
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
+      "Couldn't read the open pull requests on example-owner/example-repo from GitHub: 401 Bad credentials",
+    );
   });
 
   test('refuses an interval that isn’t a positive number of seconds', async () => {

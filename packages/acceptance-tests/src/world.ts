@@ -1,7 +1,9 @@
 // The World is the per-scenario state every step receives. QuickPickle creates a new one for each scenario.
 import { QuickPickleWorld } from 'quickpickle';
 import type { AllocationSummary, OmsData } from '@breakdesk/oms-data';
-import type { BudgetFileUnreadable, BudgetInvalid, Gateway } from '@breakdesk/gateway';
+import type { Gateway, StartRefusal } from '@breakdesk/gateway';
+import { randomBytes } from 'node:crypto';
+import type { FakeClaude } from './fake-claude.ts';
 import type { Seed } from './seed.ts';
 
 /** The gateway in one scenario. */
@@ -10,15 +12,42 @@ type ScenarioGateway = {
   readonly budgetFile: { limits: { monthly_usd: unknown; daily_usd: unknown } };
   /** Text to write as the budget file instead of `budgetFile`, or `null` for no budget file at all. */
   budgetFileText: string | null | undefined;
-  /** Its environment: only what the scenario sets, never this machine's own variables. */
+  /** Text to write as the agents file instead of one listing `agentToken`'s hash, or `null` for no agents file. */
+  agentsFileText: string | null | undefined;
+  /** The token "an agent" calls Claude with, made up for this scenario. A step can swap it for a new one. */
+  agentToken: string;
+  /** The token the agent had before a step swapped it. */
+  oldAgentToken: string | undefined;
+  /**
+   * The agent's `expires`, as written in the agents file: a day such as 2027-03-01, or an exact time. A year from
+   * now, unless the scenario says otherwise.
+   */
+  agentTokenExpires: string;
+  /** Where the gateway's agents file is, once it has started. */
+  agentsFile: string | undefined;
+  /**
+   * How the agents file is laid out: a plain file, or the way Kubernetes mounts a Secret (the file is a link
+   * through `..data`, a link to a folder holding this version of the Secret).
+   */
+  agentsFileMount: 'file' | 'secret';
+  /**
+   * Its environment: a made-up ANTHROPIC_API_KEY, and what the scenario sets. Never this machine's own variables,
+   * so a scenario can't use a real key.
+   */
   readonly env: Record<string, string>;
+  /** The fake Claude it calls, unless the scenario set ANTHROPIC_API_URL. The @gateway hook stops it. */
+  claude: FakeClaude | undefined;
   /** Set when it started. The @gateway hook stops it after the scenario. */
   running: Gateway | undefined;
   /** Why it refused to start, if it did. */
-  refusal: BudgetFileUnreadable | BudgetInvalid | undefined;
+  refusal: StartRefusal | undefined;
+  /** What the agent got back from its last call: Claude's answer, or the error its SDK reported. */
+  agentsReply: { readonly content: readonly unknown[] } | Error | undefined;
+  /** The headers of the agent's last answer, when the step kept them. */
+  agentsReplyHeaders: Headers | undefined;
   /** Its log lines, as JSON text. */
   readonly log: string[];
-  /** A folder for this scenario's files (the budget file). The @gateway hook deletes it. */
+  /** A folder for this scenario's files (the budget and agents files). The @gateway hook deletes it. */
   tempDir: string | undefined;
 };
 
@@ -38,9 +67,18 @@ export class BreakdeskWorld extends QuickPickleWorld {
   readonly gateway: ScenarioGateway = {
     budgetFile: { limits: { monthly_usd: 50, daily_usd: 5 } },
     budgetFileText: undefined,
-    env: {},
+    agentsFileText: undefined,
+    agentToken: randomBytes(32).toString('base64url'),
+    oldAgentToken: undefined,
+    agentTokenExpires: Temporal.Now.plainDateISO('UTC').add({ years: 1 }).toString(),
+    agentsFile: undefined,
+    agentsFileMount: 'file',
+    env: { ANTHROPIC_API_KEY: `the-gateways-own-key-${randomBytes(8).toString('hex')}` },
+    claude: undefined,
     running: undefined,
     refusal: undefined,
+    agentsReply: undefined,
+    agentsReplyHeaders: undefined,
     log: [],
     tempDir: undefined,
   };
@@ -83,6 +121,12 @@ export class BreakdeskWorld extends QuickPickleWorld {
       throw new Error(`The gateway isn't running: ${refusal?.message ?? 'start it with "When the gateway starts"'}`);
     }
     return running;
+  }
+
+  /** The fake Claude the gateway calls. */
+  requireClaude(): FakeClaude {
+    if (this.gateway.claude === undefined) throw new Error('No fake Claude: start the gateway first');
+    return this.gateway.claude;
   }
 
   requireSummary(): AllocationSummary {

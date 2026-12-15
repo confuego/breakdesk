@@ -18,11 +18,14 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "@breakdesk/gateway": "workspace:*",
     "@breakdesk/oms-data": "workspace:*",
+    "@hono/node-server": "2.1.11",
     "@testcontainers/postgresql": "12.2.2",
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
+    "hono": "5.0.1",
     "pg": "8.23.1",
     "quickpickle": "1.11.2",
     "vitest": "5.1.2"
