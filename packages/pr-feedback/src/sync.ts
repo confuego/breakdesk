@@ -183,7 +183,8 @@ async function mergeOnGitHub(
     try: async (): Promise<unknown> =>
       (await github.rest.repos.merge({ owner, repo: name, base: pull.head.ref, head: base, commit_message: message }))
         .data,
-    catch: (cause) => new GitHubRequestFailed({ cause, message: `GitHub didn't update #${number}` }),
+    // If the connection dropped after GitHub merged, the merge is there; running sync again shows it.
+    catch: (cause) => new GitHubRequestFailed({ cause, message: `GitHub didn't confirm that it updated #${number}` }),
   });
   return answer.andThen((data) => {
     const merge = MergeSchema(data);
