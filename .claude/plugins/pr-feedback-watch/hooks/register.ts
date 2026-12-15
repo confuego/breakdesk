@@ -10,6 +10,15 @@
 // `/pr-watch stop` stops it, and so does the session ending.
 import type { EngineInterface, Register } from 'claude-code';
 
+/**
+ * How the plugin runs pr-feedback. `pnpm exec` rather than the `pnpm pr-feedback` script, because pnpm adds its own
+ * "Command failed" line after a script that fails, which hid pr-feedback's error.
+ */
+const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
+
+/** How each step or error pr-feedback writes to stderr starts. An error can go on over more lines. */
+const PREFIX = 'pr-feedback: ';
+
 /** One run of the watcher, until it's stopped. */
 type Watching = {
   where: string;
@@ -126,7 +135,7 @@ const TRY_AGAIN = 'Try again';
  */
 async function tryAgain($: EngineInterface, reason: string): Promise<boolean> {
   try {
-    const answer = await $.ui.ask(`pr-feedback watch failed: ${reason.slice(0, 200)}. What now?`, [
+    const answer = await $.ui.ask(`pr-feedback watch failed: ${reason.slice(0, 500)}. What now?`, [
       TRY_AGAIN,
       'Stop watching',
     ]);
@@ -142,25 +151,41 @@ type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: strin
 
 /** Runs `pr-feedback watch` until it ends, showing each step line it writes in the status line. */
 async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
-  const child = $.process.spawn({ argv: ['pnpm', '-s', 'pr-feedback', 'watch'] });
+  const child = $.process.spawn({ argv: [...PR_FEEDBACK, 'watch'] });
   // Ending the stream ends the child at once, without waiting for its next line. The value passed is only what
   // the stream reports as its result; nothing reads it.
   run.stopChild = () => child.return({ code: null, signal: null });
   let stdout = '';
-  let lastLine = '';
+  // What it wrote to stderr since its latest `pr-feedback: ` line began: if it fails, that's the error.
+  let latest = '';
   for await (const { stream, text } of child) {
     if (stream === 'stdout') {
       stdout += text;
       continue;
     }
-    const lines = text.split('\n').filter((line) => line.trim() !== '');
-    lastLine = lines.at(-1) ?? lastLine;
-    if (lastLine !== '') $.ui.status(lastLine);
+    latest += text;
+    latest = latest.slice(Math.max(0, latest.lastIndexOf(`\n${PREFIX}`))).trimStart();
+    const lastLine = linesOf(latest).at(-1);
+    if (lastLine !== undefined) $.ui.status(lastLine);
   }
   if (run.stopped) return { kind: 'failed', reason: 'stopped' };
   const { code, signal } = await child.result;
-  if (code !== 0) return { kind: 'failed', reason: lastLine || `it ended with ${signal ?? `code ${code}`}` };
+  if (code !== 0) return { kind: 'failed', reason: errorIn(latest) || `it ended with ${signal ?? `code ${code}`}` };
   return found(stdout) ?? { kind: 'failed', reason: `it printed something unexpected: ${stdout.slice(0, 200)}` };
+}
+
+/**
+ * pr-feedback's error on one line, e.g. "No settings file at …. Run `pnpm pr-feedback setup` to connect a bot to this
+ * repo": without the prefix, and without the last full stop, because the question adds its own.
+ */
+function errorIn(stderr: string): string {
+  const error = linesOf(stderr).join('. ');
+  return (error.startsWith(PREFIX) ? error.slice(PREFIX.length) : error).replace(/\.$/u, '');
+}
+
+/** The lines of `text` that aren't blank. */
+function linesOf(text: string): string[] {
+  return text.split('\n').filter((line) => line.trim() !== '');
 }
 
 /**
@@ -183,7 +208,7 @@ function found(stdout: string): Ended | undefined {
 
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
 async function cleanup($: EngineInterface): Promise<void> {
-  const { exitCode, stdout } = await $.process.run(['pnpm', '-s', 'pr-feedback', 'cleanup'], { timeoutMs: 120_000 });
+  const { exitCode, stdout } = await $.process.run([...PR_FEEDBACK, 'cleanup'], { timeoutMs: 120_000 });
   if (exitCode !== 0) {
     // Cleanup only tidies up: watching goes on without it, and the toast says it failed.
     $.ui.toast('pr-feedback cleanup failed; see pr-feedback.log. Watching anyway.');

@@ -111,6 +111,47 @@ test('when the watcher fails it asks, and "Stop watching" stops it', async ($, o
   expect((await $.command.run({ command: 'pr-watch', args: 'stop' })).text).toBe("The watcher isn't running.");
 });
 
+test("when the watcher fails, the question shows pr-feedback's error and how to fix it", async ($, on) => {
+  const commands: (readonly string[])[] = [];
+  const questions: string[] = [];
+  const asked = new Promise<void>((resolve) => {
+    on('command.register', () => ({ value: { command: 'pr-watch' } }));
+    on('session.start', (_, e) => ({ cwd: e.cwd }));
+    on('ui.status', () => ({ value: undefined }));
+    on('process.run', (_, e) => (commands.push(e.argv), { value: { exitCode: 0, stdout: '', stderr: '' } }));
+    on('process.spawn', async function* (_$, e, _next) {
+      commands.push(e.argv);
+      yield { stream: 'stderr', text: 'pr-feedback: Looking for the settings\npr-feedback: No settings ' };
+      // The rest of the error arrives in another piece, cut in the middle of a line.
+      yield {
+        stream: 'stderr',
+        text: 'file at /config.json\nRun `pnpm pr-feedback setup` to connect a bot to this repo.\n',
+      };
+      return { value: { code: 1, signal: null } };
+    });
+    on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+      const question = e.questions[0]?.question ?? '';
+      questions.push(question);
+      resolve();
+      return { result: { questions: e.questions, answers: { [question]: 'Stop watching' } } };
+    });
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await asked;
+
+  expect(questions).toEqual([
+    'pr-feedback watch failed: No settings file at /config.json. ' +
+      'Run `pnpm pr-feedback setup` to connect a bot to this repo. What now?',
+  ]);
+  // Run with `pnpm exec`: as a script, pnpm would write its own "Command failed" line after the error.
+  expect(commands).toEqual([
+    ['pnpm', 'exec', 'pr-feedback', 'cleanup'],
+    ['pnpm', 'exec', 'pr-feedback', 'watch'],
+  ]);
+});
+
 test('when the watcher fails, "Try again" starts it again', async ($, on) => {
   let watches = 0;
   let releaseSecond: () => void = () => undefined;
