@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { sql, type Kysely } from 'kysely';
 import { FileMigrationProvider, Migrator, type Migration } from 'kysely/migration';
 import type { Result } from './result.ts';
@@ -35,14 +35,14 @@ export class MigrationFailed extends Error {
  * Returns the names of the migrations it applied (none if the database was up to date).
  * Every file in the folder is a migration, named by its file name and applied in name order.
  *
- *   await migrate(db, new URL('./migrations', import.meta.url));
+ *   await migrate(db, join(import.meta.dirname, 'migrations'));
  */
-export async function migrate<DB>(db: Kysely<DB>, folder: URL): Promise<Result<string[], MigrationFailed>> {
+export async function migrate<DB>(db: Kysely<DB>, folder: string): Promise<Result<string[], MigrationFailed>> {
   const notMigrations: string[] = [];
   const provider = new FileMigrationProvider({
     fs,
     path,
-    migrationFolder: fileURLToPath(folder),
+    migrationFolder: folder,
     import: (file) => import(pathToFileURL(file).href),
     onFileIgnored: (file, reason) => {
       if (reason === 'NotMigration') notMigrations.push(file);
