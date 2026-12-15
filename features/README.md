@@ -77,6 +77,9 @@ The time is any ISO 8601 day or time: `2027-02-20` (the start of that day, UTC),
 at the real time, and "When 15 days pass" counts from now.
 
 Time can pass in seconds, minutes, hours, days, weeks, months or years: "When 90 minutes pass", "When 1 month passes".
+Join several with commas or "and": "When 1 month, 2 days and 3 hours pass". The largest unit is added first, whatever
+order they're in, and naming a unit twice fails.
+
 Months and years follow the calendar, in UTC, so they aren't always the same length: 1 month after 31 January is
 28 February (29 in a leap year), and 1 year after 29 February 2028 is 28 February 2029.
 

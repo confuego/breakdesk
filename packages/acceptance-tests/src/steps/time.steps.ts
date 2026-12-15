@@ -30,6 +30,20 @@ function instantOf(text: string): Temporal.Instant {
   }
 }
 
+/**
+ * The length of time a {duration} stands for: "1 month, 2 days and 3 hours" → P1M2DT3H. A unit named twice fails: it's
+ * more likely a typing mistake than a sum.
+ */
+function durationOf(text: string): Temporal.Duration {
+  const parts = new Map<string, number>();
+  for (const [, count, unit] of text.matchAll(/(\d+) ([a-z]+?)s?\b/gu)) {
+    const name = `${unit}s`;
+    if (parts.has(name)) throw new TypeError(`"${text}" names ${name} more than once`);
+    parts.set(name, Number(count));
+  }
+  return Temporal.Duration.from(Object.fromEntries(parts));
+}
+
 function setClock(world: BreakdeskWorld, at: Temporal.Instant): void {
   if (world.info.tags.includes('@concurrent')) {
     throw new Error("A @concurrent scenario can't set the time: the clock is shared by every scenario in its file");
@@ -43,10 +57,10 @@ Given('the time is {time}', (world, time) => {
 });
 
 // From the time the scenario set, or from the real time if it set none. Counted on the UTC calendar, because months and
-// years differ in length: a month after 31 January is 28 February (29 in a leap year).
-When('{int} {unit} pass(es)', (world, count, unit) => {
-  const now = Temporal.Now.zonedDateTimeISO('UTC');
-  setClock(world, now.add({ [unit]: count }).toInstant());
+// years differ in length: a month after 31 January is 28 February (29 in a leap year). Temporal adds the largest unit
+// first, whatever order they're written in.
+When('{duration} pass(es)', (world, duration) => {
+  setClock(world, Temporal.Now.zonedDateTimeISO('UTC').add(durationOf(duration)).toInstant());
 });
 
 // Every scenario starts on the real clock, whatever the one before it set. vi.useRealTimers undoes only the fake
