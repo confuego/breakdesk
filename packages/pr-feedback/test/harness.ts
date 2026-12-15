@@ -118,6 +118,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   github.resetHandlers();
   process.exitCode = undefined;
 });

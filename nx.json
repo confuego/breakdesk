@@ -41,6 +41,7 @@
       "adjustSemverBumpsForZeroMajorVersion": false
     },
     "changelog": {
+      "automaticFromRef": true,
       "workspaceChangelog": false,
       "projectChangelogs": {
         "createRelease": false,

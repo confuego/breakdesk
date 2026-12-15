@@ -13,6 +13,7 @@
 // The repo is this folder's `origin` remote, or $PR_FEEDBACK_REPO (owner/repo). Bots come from the settings file
 // (see settings.ts). Your own gh and git sign-ins and config are untouched. Each step is shown on stderr and kept
 // in a log file (see log.ts).
+import { RequestError } from '@octokit/request-error';
 import { Result } from 'better-result';
 import { type } from 'arktype';
 import { Command, InvalidArgumentError } from 'commander';
@@ -22,6 +23,7 @@ import { spawnSync } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import {
   AppNotInstalled,
+  GitHubRequestFailed,
   NoBotForRepo,
   NotAGitHubRepo,
   PrivateKeyUnreadable,
@@ -74,6 +76,16 @@ function fail(log: Logger, message: string): void {
 }
 
 /**
+ * An error's message, with GitHub's own reason when a request to it failed, e.g. "Couldn't read the open pull
+ * requests on owner/repo from GitHub: 401 Bad credentials".
+ */
+function withReason(error: Error): string {
+  if (!GitHubRequestFailed.is(error) || !(error.cause instanceof Error)) return error.message;
+  const status = error.cause instanceof RequestError ? `${error.cause.status} ` : '';
+  return `${error.message}: ${status}${error.cause.message}`;
+}
+
+/**
  * The bot's session for the current repo, or logs why there isn't one (and sets exit code 1). The one place a
  * command's logger is made: a run for `pullRequest` logs to that pull request's own file (see log.ts).
  */
@@ -91,7 +103,7 @@ async function botSession(stderr: Writable, pullRequest: number | undefined): Pr
   });
   if (session.isOk()) return session.value;
   const fix = howToFix(session.error);
-  fail(log, `${session.error.message}${fix === undefined ? '' : `\n${fix}`}`);
+  fail(log, `${withReason(session.error)}${fix === undefined ? '' : `\n${fix}`}`);
   return undefined;
 }
 
@@ -195,7 +207,7 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       if (session === undefined) return;
       const feedback = await readFeedback(session, number);
       if (feedback.isErr()) {
-        fail(session.log, feedback.error.message);
+        fail(session.log, withReason(feedback.error));
         return;
       }
       process.stdout.write(`${JSON.stringify(feedback.value, null, 2)}\n`);
@@ -213,7 +225,7 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       const dryRun = options.dryRun === true;
       const cleanup = await cleanUp(session, { dryRun });
       if (cleanup.isErr()) {
-        fail(session.log, cleanup.error.message);
+        fail(session.log, withReason(cleanup.error));
         return;
       }
       const lines = cleanup.value.map((action) => describe(action, { dryRun }));
@@ -231,7 +243,7 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       if (session === undefined) return;
       const found = await watch(session, { intervalSeconds: options.every });
       if (found.isErr()) {
-        fail(session.log, found.error.message);
+        fail(session.log, withReason(found.error));
         return;
       }
       process.stdout.write(`${JSON.stringify(found.value, null, 2)}\n`);
