@@ -20,7 +20,11 @@ export const repo = 'example-owner/example-repo';
 export const github = setupServer(
   http.get('https://api.github.com/repos/:owner/:repo/installation', ({ params }) =>
     `${String(params['owner'])}/${String(params['repo'])}` === repo
-      ? HttpResponse.json({ id: 1001 })
+      ? HttpResponse.json({
+          id: 1001,
+          html_url: 'https://github.com/settings/installations/1001',
+          permissions: { contents: 'write', pull_requests: 'write' },
+        })
       : HttpResponse.json({ message: 'Not Found' }, { status: 404 }),
   ),
   http.post('https://api.github.com/app/installations/1001/access_tokens', () =>

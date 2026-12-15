@@ -1,6 +1,11 @@
-// What `pr-feedback setup` tells someone who has no GitHub App yet: how to create one, get its key and install it.
+// What `pr-feedback setup` tells someone about their GitHub App: how to create one, get its key and install it, and
+// how to give an app they already have the permissions it's missing.
 import { dirname } from 'node:path';
+import type { AppPermissions } from './github-app.ts';
 import { settingsPath } from './settings.ts';
+
+/** What the bot needs: to push commits (contents), and to open pull requests and reply on them. */
+const NEEDED = { contents: 'write', pull_requests: 'write' } satisfies AppPermissions;
 
 /** GitHub refuses longer app names. */
 const LONGEST_NAME = 34;
@@ -17,8 +22,7 @@ function newAppUrl(page: string, owner: string, repo: string): string {
     url: `https://github.com/${repo}`,
     public: 'false',
     webhook_active: 'false',
-    contents: 'write',
-    pull_requests: 'write',
+    ...NEEDED,
   }).toString();
   const name = `${owner}-bot`;
   if (name.length <= LONGEST_NAME) url.searchParams.set('name', name);
@@ -49,5 +53,28 @@ export function appSteps(repo: string): string {
     `   and pick ${repo}.`,
     '',
     'Then answer the questions below.',
+  ].join('\n');
+}
+
+/** The permissions an app still needs, by their names on GitHub's settings page, e.g. `['Pull requests']`. */
+export function missingPermissions(has: AppPermissions): string[] {
+  return [
+    ...(has.contents === NEEDED.contents ? [] : ['Contents']),
+    ...(has.pull_requests === NEEDED.pull_requests ? [] : ['Pull requests']),
+  ];
+}
+
+/** The steps to give the app `name` the `missing` permissions. `installationUrl` is its installation's page. */
+export function permissionSteps(name: string, missing: string[], installationUrl: string): string {
+  return [
+    '⚠️ Give the app the permissions it needs, then run setup again:',
+    '',
+    `1. Open https://github.com/settings/apps/${name}. If an organization owns the app, find it in the organization's`,
+    '   Settings instead, under "Developer settings" and "GitHub Apps".',
+    `2. Click "Permissions & events". Under "Repository permissions", set ${missing.join(' and ')} to`,
+    '   "Read and write", then click "Save changes".',
+    '3. Approve the change. GitHub emails a request to the owner of the account the app is installed on, and the app',
+    '   keeps its old permissions until they approve it. This is the installation to approve it for:',
+    `   ${installationUrl}`,
   ].join('\n');
 }
