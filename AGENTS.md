@@ -70,12 +70,18 @@ Rules for anyone changing this repo, people and AI agents alike.
   without an error, and mixes up time zones. oxlint blocks `Date` (`no-restricted-globals`, `no-restricted-types`).
 - Times in the database come from the program, never from Postgres's own clock: a time column is
   `timestamptz NOT NULL` with no default, and code passes the value in (`Temporal.Now.instant()`). Don't use `now()`,
-  `CURRENT_TIMESTAMP` or plain `timestamp`. That way a scenario's time reaches what's stored, and every time is kept
-  in UTC: Postgres stores a `timestamptz` as UTC.
-- `timestamptz` keeps the moment but drops the zone it was written in. Where local time matters (a trade's market
-  day, a person's working hours), keep the zone's name in a column beside it, `<column>_zone text`, holding a name
-  such as `America/New_York` (not an offset like `-05:00`, which doesn't say which daylight-saving rules apply).
-  Read the pair back as a `Temporal.ZonedDateTime`. Machine events (a token expired, a call was made) store UTC only.
+  `CURRENT_TIMESTAMP` or plain `timestamp` (one exception, below). That way a scenario's time reaches what's stored,
+  and every moment is kept in UTC: Postgres stores a `timestamptz` as UTC.
+- `timestamptz` keeps the moment but drops the zone it was written in. Where a moment's local time matters too (a
+  trade's market day), keep the zone's name in a column beside it, `<column>_zone text`, holding a name such as
+  `America/New_York` (not an offset like `-05:00`, which doesn't say which daylight-saving rules apply). Read the
+  pair back as a `Temporal.ZonedDateTime`. Machine events (a token expired, a call was made) store UTC only.
+- The exception: a future time that people set by the clock on the wall ("the market opens at 9:30 in New York on
+  15 July") is stored as that local time and the zone's name: `opens_local timestamp` and `opens_zone text`. If the
+  zone's daylight-saving rules change first, 9:30 is still right, but a stored UTC time would be an hour out
+  ([why](https://codeblog.jonskeet.uk/2019/03/27/storing-utc-is-not-a-silver-bullet/)). Work out the UTC moment in
+  the program when it's needed (`Temporal.PlainDateTime`, then `toZonedDateTime(zone)`). Squawk refuses plain
+  `timestamp`, so the migration says why: `// squawk-ignore prefer-timestamp-tz: local time, zone in opens_zone`.
 - Expected failures (not found, over budget, a migration failing) are returned as a `Result`, not thrown
   ([ADR 0004](docs/adr/0004-expected-failures-are-returned-as-results.md)). Throw only for bugs and broken infrastructure.
 - Database access goes through a data package (e.g. `packages/oms-data`): schema types, Kysely migrations and
