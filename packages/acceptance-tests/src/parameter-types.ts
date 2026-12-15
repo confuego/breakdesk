@@ -23,6 +23,8 @@ export interface ParameterTypes {
   dollars: number;
   /** Below: an ISO 8601 day or time such as "2027-02-20T09:00Z", checked and passed on as written. */
   time: string;
+  /** Below: a unit of time, "day" or "days" → "days". */
+  unit: string;
 }
 
 // "10,000" reads naturally to the analyst; {shares} turns it into 10000.
@@ -44,6 +46,13 @@ defineParameterType({
 // into what it needs (time.steps.ts reads it into a moment).
 const IsoSchema = type('string.date.iso');
 defineParameterType({ name: 'time', regexp: /\S+/u, transformer: (text: string) => IsoSchema.assert(text) });
+
+// {unit}: a unit of time, singular or plural. Steps always get the plural, which is the name Temporal uses: "days".
+defineParameterType({
+  name: 'unit',
+  regexp: /(?:second|minute|hour|day|week|month|year)s?/u,
+  transformer: (s: string) => (s.endsWith('s') ? s : `${s}s`),
+});
 
 // The rest of the line, as written: for text that has its own quotes and apostrophes, such as an error message.
 // It must come last in a step's text.

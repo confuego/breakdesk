@@ -76,6 +76,10 @@ The time is any ISO 8601 day or time: `2027-02-20` (the start of that day, UTC),
 `2027-02-20T09:00+05:00`. A time without `Z` or an offset is read as UTC. Without "Given the time is", a scenario runs
 at the real time, and "When 15 days pass" counts from now.
 
+Time can pass in seconds, minutes, hours, days, weeks, months or years: "When 90 minutes pass", "When 1 month passes".
+Months and years follow the calendar, in UTC, so they aren't always the same length: 1 month after 31 January is
+28 February (29 in a leap year), and 1 year after 29 February 2028 is 28 February 2029.
+
 - **What sees it:** everything in the test process: `Temporal.Now`, `Date.now()`, and the gateway, which runs there.
   Vitest fakes `Date` and `Temporal` (`vi.useFakeTimers`), and `vi.setSystemTime` sets the time.
 - **What doesn't:** Postgres's own clock. Code passes times to the database instead (AGENTS.md, Code).

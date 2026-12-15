@@ -42,9 +42,11 @@ Given('the time is {time}', (world, time) => {
   setClock(world, instantOf(time));
 });
 
-// From the time the scenario set, or from the real time if it set none.
-When('{int} day(s) pass(es)', (world, days) => {
-  setClock(world, Temporal.Now.instant().add({ hours: days * 24 }));
+// From the time the scenario set, or from the real time if it set none. Counted on the UTC calendar, because months and
+// years differ in length: a month after 31 January is 28 February (29 in a leap year).
+When('{int} {unit} pass(es)', (world, count, unit) => {
+  const now = Temporal.Now.zonedDateTimeISO('UTC');
+  setClock(world, now.add({ [unit]: count }).toInstant());
 });
 
 // Every scenario starts on the real clock, whatever the one before it set. vi.useRealTimers undoes only the fake
