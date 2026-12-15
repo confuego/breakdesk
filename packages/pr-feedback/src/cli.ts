@@ -7,7 +7,7 @@
 //   pr-feedback token                print a token (one hour, this repo only)
 //   pr-feedback feedback 12          the review feedback on PR 12 to act on, as JSON (see feedback.ts)
 //   pr-feedback cleanup              delete branches and worktrees whose PR is finished (see cleanup.ts)
-//   pr-feedback watch                wait for new feedback on the bot's open PRs, then print it (see watch.ts)
+//   pr-feedback watch                wait for new feedback on the bot's open PRs, then print it as JSON (see watch.ts)
 //   pr-feedback setup                connect a GitHub App to this repo and save the settings (see setup.ts)
 //
 // The repo is this folder's `origin` remote, or $PR_FEEDBACK_REPO (owner/repo). Bots come from the settings file
@@ -87,9 +87,14 @@ function withReason(error: Error): string {
 
 /**
  * The bot's session for the current repo, or logs why there isn't one (and sets exit code 1). The one place a
- * command's logger is made: a run for `pullRequest` logs to that pull request's own file (see log.ts).
+ * command's logger is made: a run for `pullRequest` logs to that pull request's own file (see log.ts). `onError` gets
+ * the error too, for a command that also reports it another way.
  */
-async function botSession(stderr: Writable, pullRequest: number | undefined): Promise<BotSession | undefined> {
+async function botSession(
+  stderr: Writable,
+  pullRequest: number | undefined,
+  onError?: (error: CommandError) => void,
+): Promise<BotSession | undefined> {
   const found = await currentRepo();
   const log = createLogger(
     stderr,
@@ -104,7 +109,22 @@ async function botSession(stderr: Writable, pullRequest: number | undefined): Pr
   if (session.isOk()) return session.value;
   const fix = howToFix(session.error);
   fail(log, `${withReason(session.error)}${fix === undefined ? '' : `\n${fix}`}`);
+  onError?.(session.error);
   return undefined;
+}
+
+/** Any of the errors in errors.ts. `_tag` is its class's name. */
+type CommandError = Error & { readonly _tag: string };
+
+/**
+ * Prints why `watch` failed as JSON, for the program that started it (the pr-feedback-watch plugin), e.g.
+ * `{ "error": { "code": "SettingsMissing", "message": "No settings file at …", "fix": "Run `pnpm pr-feedback setup` …" } }`.
+ * There's no `fix` when there's nothing the person can do. People read the same error on stderr.
+ */
+function printError(error: CommandError): void {
+  const { _tag: code } = error;
+  const details = { code, message: withReason(error), fix: howToFix(error) };
+  process.stdout.write(`${JSON.stringify({ error: details }, null, 2)}\n`);
 }
 
 /** What to do about an error that stops the bot session starting, when there's something the person can do. */
@@ -235,15 +255,16 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
     .command('watch')
     .description(
       "wait until one of the bot's open pull requests has review feedback not reported before, print it as JSON, " +
-        'and exit',
+        'and exit; if it fails, print the error as JSON',
     )
     .option('--every <seconds>', 'how often to check GitHub', seconds, 120)
     .action(async (options: { every: number }) => {
-      const session = await botSession(stderr, undefined);
+      const session = await botSession(stderr, undefined, printError);
       if (session === undefined) return;
       const found = await watch(session, { intervalSeconds: options.every });
       if (found.isErr()) {
         fail(session.log, withReason(found.error));
+        printError(found.error);
         return;
       }
       process.stdout.write(`${JSON.stringify(found.value, null, 2)}\n`);
