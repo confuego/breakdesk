@@ -21,6 +21,9 @@ export class PrivateKeyUnreadable extends TaggedError('PrivateKeyUnreadable')<{
 
 export class AppNotInstalled extends TaggedError('AppNotInstalled')<{ bot: string; repo: string; message: string }> {}
 
+/** The app is installed on the repo, but isn't allowed to do what the bot needs. */
+export class AppLacksPermission extends TaggedError('AppLacksPermission')<{ bot: string; message: string }> {}
+
 export class GitHubRequestFailed extends TaggedError('GitHubRequestFailed')<{ cause: unknown; message: string }> {}
 
 export class PullRequestNotFound extends TaggedError('PullRequestNotFound')<{

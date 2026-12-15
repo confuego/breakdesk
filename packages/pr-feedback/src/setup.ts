@@ -1,12 +1,12 @@
 // `pr-feedback setup`: connects a GitHub App to a repo. If you don't have an app yet, it shows how to create one (see
-// app-steps.ts). Then it asks for the app's name, ID and private key, checks the app can work on the repo, and only
-// then saves the settings file.
+// app-steps.ts). Then it asks for the app's name, ID and private key, checks the app is installed on the repo
+// with the permissions it needs, and only then saves the settings file.
 import { cancel, confirm, intro, isCancel, log, outro, spinner, text } from '@clack/prompts';
 import { type } from 'arktype';
 import { Result } from 'better-result';
 import type { Readable } from 'node:stream';
-import { appSteps } from './app-steps.ts';
-import { AppNotInstalled, SettingsInvalid, SettingsUnwritable, SetupCancelled } from './errors.ts';
+import { appSteps, missingPermissions, permissionSteps } from './app-steps.ts';
+import { AppLacksPermission, AppNotInstalled, SettingsInvalid, SettingsUnwritable, SetupCancelled } from './errors.ts';
 import { startSession } from './github-app.ts';
 import type { Logger } from './log.ts';
 import { BotField, botFor, readSettings, saveBot, settingsPath } from './settings.ts';
@@ -94,6 +94,14 @@ export async function setup(input: Readable, suggestedRepo: string | undefined, 
       if (AppNotInstalled.is(session.error))
         log.info(`Install it on ${repo} at https://github.com/apps/${name}/installations/new, then run setup again.`);
       return Result.err(session.error);
+    }
+    const { permissions, url } = session.value.installation;
+    const missing = missingPermissions(permissions);
+    if (missing.length > 0) {
+      const message = `${name} needs "Read and write" permission for ${missing.join(' and ')} on ${repo}`;
+      checking.error(message);
+      log.message(permissionSteps(name, missing, url));
+      return Result.err(new AppLacksPermission({ bot: name, message }));
     }
     checking.stop(`${name} can work on ${repo} as ${session.value.author.name}`);
     yield* Result.await(saveBot(bot, repo));
