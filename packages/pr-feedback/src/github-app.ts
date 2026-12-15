@@ -73,18 +73,19 @@ export async function startSession(
     );
     const tokenFailed = (cause: unknown) =>
       new GitHubRequestFailed({ cause, message: `Couldn't get a token for ${bot.name} on ${repo}` });
-    // Octokit remembers the token for 59 minutes, so this asks GitHub for a new one only when the last is about to
-    // expire. It types `auth()`'s answer as unknown, so check it has the token.
-    const currentToken = async () =>
+    // Octokit keeps the token in memory for 59 minutes. Calling this again before then returns the same token, without
+    // asking GitHub. (It types `auth()`'s answer as unknown, so check it has the token.)
+    const cachedOrNewToken = async () =>
       InstallationTokenSchema.assert(
         await app.auth({ type: 'installation', installationId: installation.data.id, repositoryNames: [name] }),
       ).token;
-    const token = yield* Result.await(Result.tryPromise({ try: currentToken, catch: tokenFailed }));
-    // `watch` runs for longer than the hour a token lasts, so each request uses the current one. Octokit can renew
+    // For the `gh`, `git` and `token` commands, which pass it to another program. Also stops here if GitHub refuses one.
+    const token = yield* Result.await(Result.tryPromise({ try: cachedOrNewToken, catch: tokenFailed }));
+    // `watch` runs for longer than the hour a token lasts, so each request asks for the token again. Octokit can renew
     // tokens by itself (`authStrategy: createAppAuth`), but those would work on every repo the app is installed on.
     const github = new GitHubClient();
     github.hook.before('request', async (options) => {
-      options.headers.authorization = `token ${await currentToken()}`;
+      options.headers.authorization = `token ${await cachedOrNewToken()}`;
     });
     log.info(`Working on ${repo} as ${bot.name}[bot]`);
     const login = `${bot.name}[bot]`;
