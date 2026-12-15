@@ -11,7 +11,15 @@ const lastCommitAt = '2026-12-01T10:00:00Z';
 const page = <T>(nodes: T[]) => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes });
 
 type Comment = { databaseId: number; author: { login: string; kind: string }; body: string };
-type Pull = { number: number; author: string; updatedAt: string; threads: Comment[][]; comments: Comment[] };
+type Pull = {
+  number: number;
+  author: string;
+  updatedAt: string;
+  threads: Comment[][];
+  /** Whether the lines its threads are on have changed since. */
+  outdated: boolean;
+  comments: Comment[];
+};
 
 /** The fake GitHub's open pull requests; tests change them between checks. */
 let pulls: Pull[] = [];
@@ -35,6 +43,7 @@ const botPull = (number: number, parts: Partial<Pull> = {}): Pull => ({
   author: 'example-bot[bot]',
   updatedAt: '2026-12-01T11:00:00Z',
   threads: [],
+  outdated: false,
   comments: [],
   ...parts,
 });
@@ -90,7 +99,7 @@ beforeEach(() => {
                 pull.threads.map((comments, index) => ({
                   id: `thread-${index}`,
                   isResolved: false,
-                  isOutdated: false,
+                  isOutdated: pull.outdated,
                   path: 'src/a.ts',
                   line: 3,
                   comments: { nodes: comments.map((c) => ({ ...fields(c), diffHunk: '@@ -1 +1 @@' })) },
@@ -180,6 +189,38 @@ describe('pr-feedback watch', () => {
       ],
     ]);
     expect(await watch()).toMatchObject({ pullRequest: { number: 9 }, comments: [6] });
+  });
+
+  test('the first time it reads a pull request, skips the threads where the bot replied last', async () => {
+    pulls = [
+      botPull(7, {
+        threads: [
+          [reviewer(1), botReply(2)],
+          [reviewer(3), botReply(4), reviewer(5)],
+        ],
+      }),
+    ];
+    expect(await watch()).toMatchObject({ pullRequest: { number: 7 }, comments: [3, 5] });
+  });
+
+  test('reports a reply to a thread it skipped', async () => {
+    pulls = [botPull(7, { threads: [[reviewer(1), botReply(2)]] })];
+    changesAt.set(2, () => {
+      pulls = [botPull(7, { threads: [[reviewer(1), botReply(2), reviewer(3)]], updatedAt: '2026-12-01T12:00:00Z' })];
+    });
+    expect(await watch()).toMatchObject({ pullRequest: { number: 7 }, comments: [3] });
+  });
+
+  test('skips answered threads on a pull request it had to leave until the next check', async () => {
+    const answered = [reviewer(2), botReply(3)];
+    pulls = [botPull(7, { threads: [[reviewer(1)]] }), botPull(9, { threads: [answered, [reviewer(4)]] })];
+    expect(await watch()).toMatchObject({ pullRequest: { number: 7 }, comments: [1] });
+    expect(await watch()).toMatchObject({ pullRequest: { number: 9 }, comments: [4] });
+  });
+
+  test('reports an outdated thread nobody has answered', async () => {
+    pulls = [botPull(7, { threads: [[reviewer(1)]], outdated: true })];
+    expect(await watch()).toMatchObject({ pullRequest: { number: 7 }, comments: [1] });
   });
 
   test('keeps what it reported in a file only you can read', async () => {

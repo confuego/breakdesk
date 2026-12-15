@@ -10,6 +10,9 @@
 // comment is reported once, even across restarts. It's marked as reported when it's printed: if the session
 // that printed it stops before planning, run `/pr-feedback <pr>` by hand.
 //
+// The first time it reads a pull request, it has no record of what was dealt with before. So it doesn't report the
+// comments in a review thread where the bot replied last: those have their answer. A later reply there is new.
+//
 // Only one watcher runs per repo on a computer: a second one fails straight away (see watch-lock.ts).
 import { type } from 'arktype';
 import { Result } from 'better-result';
@@ -43,9 +46,15 @@ const OpenPullRequestSchema = type({ number: 'number', title: 'string', html_url
 
 /** One open pull request, as of the watcher's last look at it. */
 const SeenPullRequestSchema = type({
-  /** GitHub's `updated_at` when the watcher last read its feedback. If it hasn't changed, there's nothing new. */
+  /**
+   * GitHub's `updated_at` when the watcher last read its feedback. If it hasn't changed, there's nothing new. Empty
+   * when the watcher hasn't read it yet.
+   */
   updatedAt: 'string',
-  /** IDs of the comments already printed (in review threads, reviews and conversation comments), so each prints once. */
+  /**
+   * IDs of the comments not to print again (in review threads, reviews and conversation comments): the ones already
+   * printed, and the ones the bot had answered before the watcher first read the pull request.
+   */
   reportedCommentIds: 'number[]',
 });
 type SeenPullRequest = typeof SeenPullRequestSchema.infer;
@@ -166,9 +175,14 @@ async function checkPullRequest(
     // Changed: read its feedback. New comments are the ones not in `reportedCommentIds` yet. They're recorded as
     // reported now, because the watcher prints them as soon as this check ends.
     const feedback = yield* Result.await(readFeedback(session, pull.number));
-    const reported = new Set(seen.reportedCommentIds);
+    const answered = seen.updatedAt === '' ? answeredCommentIds(feedback) : [];
+    if (answered.length > 0) {
+      log.info(`Skipping ${count(answered.length, 'comment')} on #${pull.number} that the bot already answered`);
+    }
+    const before = [...seen.reportedCommentIds, ...answered];
+    const reported = new Set(before);
     const fresh = commentIds(feedback).filter((id) => !reported.has(id));
-    const now = { updatedAt: pull.updated_at, reportedCommentIds: [...seen.reportedCommentIds, ...fresh] };
+    const now = { updatedAt: pull.updated_at, reportedCommentIds: [...before, ...fresh] };
     // A change with no new comment from a person, such as a new commit or the bot's own reply.
     if (fresh.length === 0) return Result.ok({ seen: now });
     log.info(`New feedback on ${repo}#${pull.number}: ${count(fresh.length, 'new comment')}`);
@@ -183,6 +197,13 @@ async function checkPullRequest(
 function commentIds(feedback: Feedback): number[] {
   const inThreads = feedback.threads.flatMap((thread) => thread.comments.filter((c) => !c.byBot));
   return [...inThreads, ...feedback.reviews, ...feedback.comments].map((comment) => comment.id);
+}
+
+/** The IDs of people's comments in the review threads where the bot replied last. */
+function answeredCommentIds(feedback: Feedback): number[] {
+  return feedback.threads
+    .filter((thread) => thread.comments.at(-1)?.byBot === true)
+    .flatMap((thread) => thread.comments.filter((comment) => !comment.byBot).map((comment) => comment.id));
 }
 
 /** The saved watch.json; a missing or unreadable file starts afresh (it only means comments may be reported again). */
