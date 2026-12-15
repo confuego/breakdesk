@@ -10,38 +10,46 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Command } from 'commander';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { setMigrationTimeouts } from '../src/migrate.ts';
 
-const [folder = '', outDir = ''] = process.argv.slice(2);
-if (folder === '' || outDir === '') throw new Error('usage: to-migration-sql.ts <migrations-folder> <out-dir>');
 const IGNORE_COMMENT = /^\s*\/\/ squawk-ignore ([a-z-]+(?:, *[a-z-]+)*):/gmu;
 
-await mkdir(outDir, { recursive: true });
-for (const file of (await readdir(folder)).filter((f) => f.endsWith('.ts')).toSorted()) {
-  const source = path.join(folder, file);
-  const ignores = [...(await readFile(source, 'utf8')).matchAll(IGNORE_COMMENT)].map(
-    (m) => `-- squawk-ignore-file ${m[1]}`,
-  );
+await new Command('to-migration-sql.ts')
+  .description('write the SQL each migration in a folder runs, one file per migration')
+  .argument('<migrations-folder>', 'the folder of migrations, such as packages/oms-data/src/migrations')
+  .argument('<out-dir>', 'where to write the .sql files; made if missing')
+  .action(writeSql)
+  .parseAsync();
 
-  const statements: string[] = [];
-  const db = new Kysely<unknown>({
-    dialect: {
-      createAdapter: () => new PostgresAdapter(),
-      createDriver: () => new DummyDriver(),
-      createIntrospector: (k) => new PostgresIntrospector(k),
-      createQueryCompiler: () => new PostgresQueryCompiler(),
-    },
-    log: (event) => {
-      if (event.level === 'query') statements.push(`${event.query.sql};`);
-    },
-  });
-  const migration: unknown = await import(pathToFileURL(source).href);
-  if (!isMigration(migration)) throw new Error(`${file} has no exported up function`);
-  // migrate() runs these before every migration; include them so Squawk sees the same SQL.
-  await setMigrationTimeouts(db);
-  await migration.up(db);
-  await writeFile(path.join(outDir, file.replace(/\.ts$/u, '.sql')), [...ignores, ...statements].join('\n\n') + '\n');
+async function writeSql(folder: string, outDir: string): Promise<void> {
+  await mkdir(outDir, { recursive: true });
+  for (const file of (await readdir(folder)).filter((f) => f.endsWith('.ts')).toSorted()) {
+    const source = path.join(folder, file);
+    const ignores = [...(await readFile(source, 'utf8')).matchAll(IGNORE_COMMENT)].map(
+      (m) => `-- squawk-ignore-file ${m[1]}`,
+    );
+
+    const statements: string[] = [];
+    const db = new Kysely<unknown>({
+      dialect: {
+        createAdapter: () => new PostgresAdapter(),
+        createDriver: () => new DummyDriver(),
+        createIntrospector: (k) => new PostgresIntrospector(k),
+        createQueryCompiler: () => new PostgresQueryCompiler(),
+      },
+      log: (event) => {
+        if (event.level === 'query') statements.push(`${event.query.sql};`);
+      },
+    });
+    const migration: unknown = await import(pathToFileURL(source).href);
+    if (!isMigration(migration)) throw new Error(`${file} has no exported up function`);
+    // migrate() runs these before every migration; include them so Squawk sees the same SQL.
+    await setMigrationTimeouts(db);
+    await migration.up(db);
+    await writeFile(path.join(outDir, file.replace(/\.ts$/u, '.sql')), [...ignores, ...statements].join('\n\n') + '\n');
+  }
 }
 
 /** Whether a migration file's exports include the `up` function every migration has. */
