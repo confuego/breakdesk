@@ -6,7 +6,15 @@ argument-hint: <pr> [chat|pr|inbox]
 
 # /pr-feedback
 
-To start this by itself whenever a bot PR gets feedback, use [the `pr-feedback-watch` skill](../pr-feedback-watch/SKILL.md).
+To start this by itself whenever one of the bot's PRs gets feedback, type `/pr-watch [inbox|chat|pr]` in a Claude Code
+terminal session, and `/pr-watch stop` to stop. It comes from the repo's `pr-feedback-watch` plugin
+(`.claude/plugins/`), which each person installs once:
+
+```
+/plugin install pr-feedback-watch --marketplace confuego/breakdesk
+```
+
+Each comment starts this skill once. If the session ended before the plan was sent, run `/pr-feedback <pr>` by hand.
 
 Arguments: the pull request number, then where the plan is reviewed:
 
@@ -84,7 +92,8 @@ One plan item per request, in the order they appear. Each item says:
 ## 4. Get the plan approved
 
 Nothing is changed until the person approves. Silence isn't approval: wait for an explicit yes, per item or for
-all. Revise and re-send the plan until it's approved. Before sending each version, run the plain-language skill
+all. Revise and re-send the plan until it's approved. If new feedback arrives while a plan is still waiting, add it to
+that plan, in the same place, rather than sending a second one. Before sending each version, run the plain-language skill
 over it: the person reads it without your context, often away from the code.
 
 - **inbox:** send the plan with the Inbox's `send_message` in a thread named `PR #<pr> feedback`. Each item that
