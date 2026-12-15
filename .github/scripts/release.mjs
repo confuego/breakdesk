@@ -38,7 +38,8 @@ export async function release({ dryRun, commit = !dryRun, tag = commit }) {
   if (lastCommit.startsWith(releaseCommitPrefix)) return {};
   // Before the first release there are no tags to compare against. After it, a package that has never been
   // released still has no tag of its own: nx.json's fallbackCurrentVersionResolver "disk" makes Nx start that
-  // package from the version in its package.json instead of failing.
+  // package from the version in its package.json, and automaticFromRef starts its changelog from the commit that
+  // added it. Without either, Nx fails.
   const firstRelease = (await git.tags(['--list', '*@*'])).all.length === 0;
   const { workspaceVersion, projectsVersionData } = await releaseVersion({ dryRun, firstRelease, verbose: false });
   const { projectChangelogs = {} } = await releaseChangelog({
