@@ -20,6 +20,9 @@ export type GitHub = InstanceType<typeof GitHubClient>;
 
 const InstallationTokenSchema = type({ token: 'string' });
 
+/** What an app may do on a repo, by GitHub's names. A permission it doesn't have is missing. */
+export type AppPermissions = { contents?: 'read' | 'write'; pull_requests?: 'read' | 'write' };
+
 export type BotSession = {
   /** The repo the session works on, `owner/repo`, and its two halves for GitHub's API. */
   repo: string;
@@ -31,6 +34,8 @@ export type BotSession = {
   github: GitHub;
   /** For commits: `<name>[bot] <id+name[bot]@users.noreply.github.com>`, which GitHub links to the app. */
   author: { name: string; email: string };
+  /** The app's installation on the repo: what it's allowed to do there, and the installation's page on GitHub. */
+  installation: { permissions: AppPermissions; url: string };
   /** Where each step is logged (see log.ts). */
   log: Logger;
 };
@@ -102,6 +107,7 @@ export async function startSession(
       token,
       github,
       author: { name: login, email: `${user.data.id}+${login}@users.noreply.github.com` },
+      installation: { permissions: installation.data.permissions, url: installation.data.html_url },
       log,
     });
   });
