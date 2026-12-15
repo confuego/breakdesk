@@ -38,25 +38,11 @@ export class MigrationFailed extends Error {
  *   await migrate(db, join(import.meta.dirname, 'migrations'));
  */
 export async function migrate<DB>(db: Kysely<DB>, folder: string): Promise<Result<string[], MigrationFailed>> {
-  const notMigrations: string[] = [];
-  const provider = new FileMigrationProvider({
-    fs,
-    path,
-    migrationFolder: folder,
-    import: (file) => import(pathToFileURL(file).href),
-    onFileIgnored: (file, reason) => {
-      if (reason === 'NotMigration') notMigrations.push(file);
-    },
-  });
-  // A file in the folder that isn't a migration would be skipped silently, so refuse to run at all.
-  const migrations = await provider.getMigrations();
-  if (notMigrations.length > 0) {
-    const message = `Not a migration (no exported up function): ${notMigrations.join(', ')}`;
-    return { ok: false, error: new MigrationFailed(message, undefined) };
-  }
+  const migrations = await readMigrations(folder);
+  if (!migrations.ok) return migrations;
 
   const withTimeouts = Object.fromEntries(
-    Object.entries(migrations).map(([name, migration]): [string, Migration] => [
+    Object.entries(migrations.value).map(([name, migration]): [string, Migration] => [
       name,
       {
         up: async (tx) => {
@@ -74,4 +60,28 @@ export async function migrate<DB>(db: Kysely<DB>, folder: string): Promise<Resul
     return { ok: false, error: new MigrationFailed(message, failed, error) };
   }
   return { ok: true, value: results.map((r) => r.migrationName) };
+}
+
+/**
+ * The migrations in `folder`, by name (the file name without its extension). A code file with no `up` function is an
+ * error, because skipping it would hide that it never runs.
+ */
+export async function readMigrations(folder: string): Promise<Result<Record<string, Migration>, MigrationFailed>> {
+  const notMigrations: string[] = [];
+  const provider = new FileMigrationProvider({
+    fs,
+    path,
+    migrationFolder: folder,
+    import: (file) => import(pathToFileURL(file).href),
+    onFileIgnored: (file, reason) => {
+      if (reason === 'NotMigration') notMigrations.push(file);
+    },
+  });
+  // A file in the folder that isn't a migration would be skipped silently, so refuse to run at all.
+  const migrations = await provider.getMigrations();
+  if (notMigrations.length > 0) {
+    const message = `Not a migration (no exported up function): ${notMigrations.join(', ')}`;
+    return { ok: false, error: new MigrationFailed(message, undefined) };
+  }
+  return { ok: true, value: migrations };
 }
