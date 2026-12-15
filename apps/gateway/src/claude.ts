@@ -55,10 +55,11 @@ function bearerToken(authorization: string | undefined): string | undefined {
 const PASSED_ON = ['content-type', 'accept', 'anthropic-version'];
 
 /**
- * The largest call the gateway takes: 32 MB, because it holds the call in memory while it checks it. Anthropic itself
- * takes up to 128 MB.
+ * The largest call the gateway takes: 8 MB, because it holds the call in memory while it checks it. The most text
+ * Claude reads in one call, 1 million tokens, is about 4 MB. Anthropic itself takes up to 128 MB, which leaves room for
+ * images and PDFs.
  */
-const MAX_CALL_BYTES = 32 * 1024 * 1024;
+const MAX_CALL_BYTES = 8 * 1024 * 1024;
 
 /**
  * The response headers passed back to the agent: what the answer is, and how long to wait before trying again.
@@ -111,7 +112,7 @@ export function claudeRoutes(agents: Agents, prices: Prices, anthropic: Anthropi
 
   const limitSize = bodyLimit({
     maxSize: MAX_CALL_BYTES,
-    onError: (c) => refuse(c, 413, 'request_too_large', 'The call is over 32 MB, the most the gateway takes'),
+    onError: (c) => refuse(c, 413, 'request_too_large', 'The call is over 8 MB, the most the gateway takes'),
   });
 
   const checkPrice = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {

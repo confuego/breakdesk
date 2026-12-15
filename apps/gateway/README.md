@@ -58,7 +58,8 @@ The gateway only makes a call if it can work out what the call costs. It refuses
 - **uses one of Anthropic's own tools,** such as web search. Tools the agent runs itself are fine.
 - **uses a beta feature** (the `anthropic-beta` header), because those can add options that cost extra.
 
-It also refuses a call over 32 MB, with status 413.
+It also refuses a call over 8 MB, with status 413, because it holds each call in memory while it checks it. That's
+twice the most text Claude can read in one call.
 
 When Anthropic changes a price, change it in `budget.yaml` too, or the gateway counts the wrong cost.
 

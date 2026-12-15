@@ -77,8 +77,8 @@ Feature: The gateway only makes calls it can price
     And Claude was not called
     And the gateway's log doesn't show what the agent asked
 
-  Scenario: A call over 32 MB is refused, because the gateway holds each call in memory
+  Scenario: A call over 8 MB is refused, because the gateway holds each call in memory
     Given the gateway is running
-    When an agent sends a call of 33 MB
-    Then the agent is refused with status 413: The call is over 32 MB
+    When an agent sends a call of 9 MB
+    Then the agent is refused with status 413: The call is over 8 MB
     And Claude was not called
