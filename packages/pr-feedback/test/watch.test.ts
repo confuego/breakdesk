@@ -255,7 +255,8 @@ describe('pr-feedback watch', () => {
     await firstIsWatching.promise;
 
     const second = await pr('watch', '--every', '0.01');
-    expect(second).toMatchObject({ stdout: '', exitCode: 1 });
+    expect(second.exitCode).toBe(1);
+    expect(JSON.parse(second.stdout)).toMatchObject({ error: { code: 'WatcherAlreadyRunning' } });
     expect(second.stderr).toContain(
       "Another pr-feedback watch is already running for example-owner/example-repo on this computer, so this one didn't start",
     );

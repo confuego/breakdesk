@@ -9,7 +9,8 @@ argument-hint: <pr> [chat|pr|inbox]
 To start this by itself whenever one of the bot's PRs gets feedback, use the repo's `pr-feedback-watch` plugin
 (`.claude/plugins/`). Each person sets it up once on their computer:
 
-1. In the repo, run `pnpm pr-feedback setup`. It connects a GitHub App you already have, which becomes the bot.
+1. In the repo, run `pnpm pr-feedback setup`. It connects a GitHub App, which becomes the bot, and shows how to create
+   one if you don't have one yet.
 2. In a Claude Code terminal session, install the plugin:
 
    ```
