@@ -23,8 +23,6 @@ export interface ParameterTypes {
   dollars: number;
   /** Below: an ISO 8601 day or time such as "2027-02-20T09:00Z", checked and passed on as written. */
   time: string;
-  /** Below: a length of time such as "15 days" or "1 month, 2 days and 3 hours", passed on as written. */
-  duration: string;
 }
 
 // "10,000" reads naturally to the analyst; {shares} turns it into 10000.
@@ -46,15 +44,6 @@ defineParameterType({
 // into what it needs (time.steps.ts reads it into a moment).
 const IsoSchema = type('string.date.iso');
 defineParameterType({ name: 'time', regexp: /\S+/u, transformer: (text: string) => IsoSchema.assert(text) });
-
-// {duration}: one or more counts of a unit, joined by commas or "and": "15 days", "1 month, 2 days and 3 hours". Handed
-// to the step as written (time.steps.ts reads it into a Temporal.Duration).
-const COUNT_OF_UNIT = String.raw`\d+ (?:second|minute|hour|day|week|month|year)s?`;
-defineParameterType({
-  name: 'duration',
-  regexp: new RegExp(`${COUNT_OF_UNIT}(?:(?:, and |, | and )${COUNT_OF_UNIT})*`, 'u'),
-  transformer: (s: string) => s,
-});
 
 // The rest of the line, as written: for text that has its own quotes and apostrophes, such as an error message.
 // It must come last in a step's text.

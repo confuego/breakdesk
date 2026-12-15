@@ -77,12 +77,17 @@ The time is any ISO 8601 day or time: `2027-02-20` (the start of that day, UTC),
 at the real time, and "When 15 days pass" counts from now.
 
 Time can pass in seconds, minutes, hours, days, weeks, months or years: "When 90 minutes pass", "When 1 month passes".
-Join several with commas or "and": "When 1 month, 2 days and 3 hours pass". The largest unit is added first, whatever
-order they're in, and naming a unit twice fails.
+To move by several units in one step, name all seven, with 0 for the ones that don't change:
 
-Months and years follow the calendar, in UTC, so they aren't always the same length: 1 month after 31 January is
-28 February (29 in a leap year), and 1 year after 29 February 2028 is 28 February 2029.
+```gherkin
+When 0 years, 1 month, 0 weeks, 2 days, 3 hours, 0 minutes and 0 seconds pass
+```
 
+- **Moves build on each other:** each "When … pass" counts from the time the scenario is at. "The time is …" starts
+  over: it jumps to exactly that time.
+- **Months and years follow the calendar**, in UTC, so they aren't always the same length: 1 month after 31 January is
+  28 February (29 in a leap year). So from 31 January, "When 1 month passes" twice gives 28 March, but "When 2 months
+  pass" gives 31 March.
 - **What sees it:** everything in the test process: `Temporal.Now`, `Date.now()`, and the gateway, which runs there.
   Vitest fakes `Date` and `Temporal` (`vi.useFakeTimers`), and `vi.setSystemTime` sets the time.
 - **What doesn't:** Postgres's own clock. Code passes times to the database instead (AGENTS.md, Code).

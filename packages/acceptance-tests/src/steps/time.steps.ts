@@ -30,20 +30,6 @@ function instantOf(text: string): Temporal.Instant {
   }
 }
 
-/**
- * The length of time a {duration} stands for: "1 month, 2 days and 3 hours" → P1M2DT3H. A unit named twice fails: it's
- * more likely a typing mistake than a sum.
- */
-function durationOf(text: string): Temporal.Duration {
-  const parts = new Map<string, number>();
-  for (const [, count, unit] of text.matchAll(/(\d+) ([a-z]+?)s?\b/gu)) {
-    const name = `${unit}s`;
-    if (parts.has(name)) throw new TypeError(`"${text}" names ${name} more than once`);
-    parts.set(name, Number(count));
-  }
-  return Temporal.Duration.from(Object.fromEntries(parts));
-}
-
 function setClock(world: BreakdeskWorld, at: Temporal.Instant): void {
   if (world.info.tags.includes('@concurrent')) {
     throw new Error("A @concurrent scenario can't set the time: the clock is shared by every scenario in its file");
@@ -52,16 +38,62 @@ function setClock(world: BreakdeskWorld, at: Temporal.Instant): void {
   vi.setSystemTime(at.epochMilliseconds);
 }
 
+/**
+ * Moves the clock forward from the time the scenario is at: the one it set or last moved to, or the real time if it
+ * has done neither. Counted on the UTC calendar, because months and years differ in length: a month after 31 January
+ * is 28 February (29 in a leap year).
+ */
+function moveClock(world: BreakdeskWorld, by: Temporal.DurationLike): void {
+  const duration = Temporal.Duration.from(by);
+  if (duration.sign < 0) throw new RangeError('Time can only pass forwards; to go back, use "the time is"');
+  setClock(world, Temporal.Now.zonedDateTimeISO('UTC').add(duration).toInstant());
+}
+
+// Sets the clock to exactly this time, whatever it was before. Use it at the start of a scenario or partway through:
+//   Given the time is 2027-02-20                   → 2027-02-20 00:00 UTC
+//   Given the time is 2027-02-20T09:00Z            → 2027-02-20 09:00 UTC
+//   When the time is 2027-02-20T09:00:30+05:00     → 2027-02-20 04:00:30 UTC
 Given('the time is {time}', (world, time) => {
   setClock(world, instantOf(time));
 });
 
-// From the time the scenario set, or from the real time if it set none. Counted on the UTC calendar, because months and
-// years differ in length: a month after 31 January is 28 February (29 in a leap year). Temporal adds the largest unit
-// first, whatever order they're written in.
-When('{duration} pass(es)', (world, duration) => {
-  setClock(world, Temporal.Now.zonedDateTimeISO('UTC').add(durationOf(duration)).toInstant());
+// Moves the clock by one unit. Each step counts from where the one before left it:
+//   Given the time is 2027-01-31T09:00Z
+//   When 1 month passes                            → 2027-02-28 09:00 UTC
+//   And 2 days pass                                → 2027-03-02 09:00 UTC
+//   And 90 minutes pass                            → 2027-03-02 10:30 UTC
+When('{int} second(s) pass(es)', (world, seconds) => {
+  moveClock(world, { seconds });
 });
+When('{int} minute(s) pass(es)', (world, minutes) => {
+  moveClock(world, { minutes });
+});
+When('{int} hour(s) pass(es)', (world, hours) => {
+  moveClock(world, { hours });
+});
+When('{int} day(s) pass(es)', (world, days) => {
+  moveClock(world, { days });
+});
+When('{int} week(s) pass(es)', (world, weeks) => {
+  moveClock(world, { weeks });
+});
+When('{int} month(s) pass(es)', (world, months) => {
+  moveClock(world, { months });
+});
+When('{int} year(s) pass(es)', (world, years) => {
+  moveClock(world, { years });
+});
+
+// Moves the clock by every unit at once, the largest first. All seven are needed, so write 0 for the ones that don't
+// change:
+//   Given the time is 2027-01-31T09:00Z
+//   When 0 years, 1 month, 0 weeks, 2 days, 3 hours, 0 minutes and 0 seconds pass   → 2027-03-02 12:00 UTC
+When(
+  '{int} year(s), {int} month(s), {int} week(s), {int} day(s), {int} hour(s), {int} minute(s) and {int} second(s) pass',
+  (world, years, months, weeks, days, hours, minutes, seconds) => {
+    moveClock(world, { years, months, weeks, days, hours, minutes, seconds });
+  },
+);
 
 // Every scenario starts on the real clock, whatever the one before it set. vi.useRealTimers undoes only the fake
 // clock, nothing else a scenario mocked. Vitest's afterEach, not QuickPickle's After: QuickPickle stops at the first
