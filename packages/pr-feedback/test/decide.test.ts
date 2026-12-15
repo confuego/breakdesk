@@ -1,15 +1,9 @@
 // The cleanup rules on their own: `decide` takes facts and returns actions, so these tests need no git or GitHub.
 import { type } from 'arktype';
 import { describe, expect, test } from 'vitest';
-import {
-  BranchNameSchema,
-  ShaSchema,
-  type BranchName,
-  type Facts,
-  type GoneBranch,
-  type PullRequest,
-} from '../src/cleanup-types.ts';
+import type { Facts, GoneBranch, PullRequest } from '../src/cleanup-types.ts';
 import { decide } from '../src/cleanup.ts';
+import { BranchNameSchema, ShaSchema, type BranchName } from '../src/git.ts';
 
 function checked<T>(value: T | type.errors): T {
   if (value instanceof type.errors) throw new TypeError(value.summary);
