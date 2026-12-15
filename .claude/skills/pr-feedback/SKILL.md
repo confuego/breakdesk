@@ -20,10 +20,11 @@ Then type `/pr-watch [inbox|chat|pr]` to start watching, and `/pr-watch stop` to
 start a watcher. Each time the watcher starts, it first deletes the local branches and worktrees of finished PRs,
 and keeps any with work not yet pushed.
 
-**The first time the watcher reads a PR, it skips review threads where the bot replied last:** those have their answer.
-It reports every other unresolved comment, even on lines that have changed since, one PR at a time. After that, each
-new comment starts this skill once, including a reply in a thread it skipped. If the session ended before the plan was
-sent, run `/pr-feedback <pr>` by hand.
+**The first time the watcher reads a PR, it skips the review threads that look dealt with:** the bot replied last, or
+the thread is outdated (see Terms). An outdated thread may still need an answer: to see every unresolved thread, run
+`/pr-feedback <pr>` by hand. It reports the other unresolved comments, one PR at a time. After that, each new comment
+starts this skill once, including a reply in a thread it skipped. If the session ended before the plan was sent, run
+`/pr-feedback <pr>` by hand.
 
 Arguments: the pull request number, then where the plan is reviewed:
 

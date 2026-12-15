@@ -218,9 +218,13 @@ describe('pr-feedback watch', () => {
     expect(await watch()).toMatchObject({ pullRequest: { number: 9 }, comments: [4] });
   });
 
-  test('reports an outdated thread nobody has answered', async () => {
+  test('the first time, skips threads on lines that have changed since, and reports a later reply there', async () => {
     pulls = [botPull(7, { threads: [[reviewer(1)]], outdated: true })];
-    expect(await watch()).toMatchObject({ pullRequest: { number: 7 }, comments: [1] });
+    changesAt.set(2, () => {
+      const threads = [[reviewer(1), reviewer(2)]];
+      pulls = [botPull(7, { threads, outdated: true, updatedAt: '2026-12-01T12:00:00Z' })];
+    });
+    expect(await watch()).toMatchObject({ pullRequest: { number: 7 }, comments: [2] });
   });
 
   test('keeps what it reported in a file only you can read', async () => {
