@@ -154,10 +154,7 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
       stdout += text;
       continue;
     }
-    const step = text
-      .split('\n')
-      .filter((line) => line.trim() !== '')
-      .at(-1);
+    const step = latestStep(text);
     if (step !== undefined) $.ui.status(step);
   }
   if (run.stopped) return { kind: 'failed', reason: 'stopped' };
@@ -168,6 +165,42 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
       reason: `it ended with ${signal ?? `code ${code}`} and didn't say why. Its log is ${LOG}.`,
     }
   );
+}
+
+/**
+ * The newest progress line in `text`, which is what the watcher just wrote to stderr: one or more lines such as
+ * "pr-feedback: Working on confuego/breakdesk as confuego-bot[bot]". Undefined if every line is blank.
+ */
+function latestStep(text: string): string | undefined {
+  return text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .at(-1);
+}
+
+/** What the watcher prints when it finds new feedback, as far as the plugin needs it. */
+type Found = { pullRequest: { number: number } };
+
+/** What the watcher prints when it fails. There's no `fix` when there's nothing the person can do. */
+type Failure = { error: { message: string; fix?: string } };
+
+// A plugin can only import its own files, so these checks are written by hand instead of with ArkType.
+
+function isFound(printed: unknown): printed is Found {
+  return (
+    has(printed, 'pullRequest') && has(printed.pullRequest, 'number') && typeof printed.pullRequest.number === 'number'
+  );
+}
+
+function isFailure(printed: unknown): printed is Failure {
+  if (!has(printed, 'error') || !has(printed.error, 'message')) return false;
+  const { error } = printed;
+  return typeof error.message === 'string' && (!has(error, 'fix') || typeof error.fix === 'string');
+}
+
+/** Whether `value` is an object with a field called `name`. */
+function has<Name extends string>(value: unknown, name: Name): value is Record<Name, unknown> {
+  return typeof value === 'object' && value !== null && name in value;
 }
 
 /**
@@ -184,20 +217,10 @@ function reported(stdout: string): Ended | undefined {
     // Not JSON: the caller says the watcher ended without a reason, and where its log is.
     return undefined;
   }
-  const number = field(field(printed, 'pullRequest'), 'number');
-  if (typeof number === 'number') return { kind: 'found', number };
-  const error = field(printed, 'error');
-  const why = field(error, 'message');
-  if (typeof why !== 'string') return undefined;
-  const fix = field(error, 'fix');
-  return { kind: 'failed', reason: typeof fix === 'string' ? `${why}. ${fix}` : `${why}.` };
-}
-
-/** `value[name]`, or undefined if `value` isn't an object with that field. */
-function field(value: unknown, name: string): unknown {
-  return typeof value === 'object' && value !== null
-    ? Object.entries(value).find(([key]) => key === name)?.[1]
-    : undefined;
+  if (isFound(printed)) return { kind: 'found', number: printed.pullRequest.number };
+  if (!isFailure(printed)) return undefined;
+  const { message: why, fix } = printed.error;
+  return { kind: 'failed', reason: fix === undefined ? `${why}.` : `${why}. ${fix}` };
 }
 
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
