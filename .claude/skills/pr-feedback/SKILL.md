@@ -6,7 +6,23 @@ argument-hint: <pr> [chat|pr|inbox]
 
 # /pr-feedback
 
-To start this by itself whenever a bot PR gets feedback, use [the `pr-feedback-watch` skill](../pr-feedback-watch/SKILL.md).
+To start this by itself whenever one of the bot's PRs gets feedback, use the repo's `pr-feedback-watch` plugin
+(`.claude/plugins/`). Each person sets it up once on their computer:
+
+1. In the repo, run `pnpm pr-feedback setup`. It connects a GitHub App you already have, which becomes the bot.
+2. In a Claude Code terminal session, install the plugin:
+
+   ```
+   /plugin install pr-feedback-watch --marketplace confuego/breakdesk
+   ```
+
+Then type `/pr-watch [inbox|chat|pr]` to start watching, and `/pr-watch stop` to stop. Installing the plugin doesn't
+start a watcher. Each time the watcher starts, it first deletes the local branches and worktrees of finished PRs,
+and keeps any with work not yet pushed.
+
+**The first time, old comments count as new.** The watcher has no record yet of what it has reported, so it reports
+every unresolved comment on the bot's open PRs, one PR at a time. After that, each comment starts this skill once. If
+the session ended before the plan was sent, run `/pr-feedback <pr>` by hand.
 
 Arguments: the pull request number, then where the plan is reviewed:
 
@@ -81,10 +97,15 @@ One plan item per request, in the order they appear. Each item says:
 - **Checks it needs:** the library-or-custom skill if the fix adds a helper or dependency; the pr-scope skill
   if it's an unrelated change that belongs in its own PR (say so, and plan that PR separately).
 
+When a plan or reply says what a file, doc or PR contains ("the README says…", "a scenario already covers…", "#12
+brings this in"), quote it, from a read done for that answer: `grep` the file, or `git diff --stat` the PR. Writing
+it from memory gives the person a wrong fact they'll rely on.
+
 ## 4. Get the plan approved
 
 Nothing is changed until the person approves. Silence isn't approval: wait for an explicit yes, per item or for
-all. Revise and re-send the plan until it's approved. Before sending each version, run the plain-language skill
+all. Revise and re-send the plan until it's approved. If new feedback arrives while a plan is still waiting, add it to
+that plan, in the same place, rather than sending a second one. Before sending each version, run the plain-language skill
 over it: the person reads it without your context, often away from the code.
 
 - **inbox:** send the plan with the Inbox's `send_message` in a thread named `PR #<pr> feedback`. Each item that

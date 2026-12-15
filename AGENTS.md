@@ -68,6 +68,14 @@ Rules for anyone changing this repo, people and AI agents alike.
   check with a `Schema` ending, apart from the type it produces: `SettingsSchema` checks a `Settings`.
 - Use `Temporal` for dates and times, never `Date`: `Date` turns a wrong day such as 2027-02-31 into 3 March
   without an error, and mixes up time zones. oxlint blocks `Date` (`no-restricted-globals`, `no-restricted-types`).
+- Times in the database come from the program, never from Postgres's own clock: a time column is
+  `timestamptz NOT NULL` with no default, and code passes the value in (`Temporal.Now.instant()`). Don't use `now()`,
+  `CURRENT_TIMESTAMP` or plain `timestamp`. That way a scenario's time reaches what's stored, and every time is kept
+  in UTC: Postgres stores a `timestamptz` as UTC.
+- `timestamptz` keeps the moment but drops the zone it was written in. Where local time matters (a trade's market
+  day, a person's working hours), keep the zone's name in a column beside it, `<column>_zone text`, holding a name
+  such as `America/New_York` (not an offset like `-05:00`, which doesn't say which daylight-saving rules apply).
+  Read the pair back as a `Temporal.ZonedDateTime`. Machine events (a token expired, a call was made) store UTC only.
 - Expected failures (not found, over budget, a migration failing) are returned as a `Result`, not thrown
   ([ADR 0004](docs/adr/0004-expected-failures-are-returned-as-results.md)). Throw only for bugs and broken infrastructure.
 - Database access goes through a data package (e.g. `packages/oms-data`): schema types, Kysely migrations and
@@ -86,6 +94,10 @@ Rules for anyone changing this repo, people and AI agents alike.
   plugin before writing a new one. [The `library-or-custom` skill](.claude/skills/library-or-custom/SKILL.md)
   has the checks; AI agents run it before writing a helper, adding a dependency or writing a skill.
 - Keep related files together: a script lives in the package it serves.
+- A file holds at most 300 lines of code (comments and blank lines don't count; oxlint's `max-lines`). When one
+  goes over, first move its types and schemas into a file beside it named `<name>-types.ts`
+  (`cleanup.ts` → `cleanup-types.ts`): types are easy to find there, and the code keeps its order. Split the code
+  itself only if that isn't enough.
 
 ## Tests
 
@@ -106,6 +118,9 @@ Rules for anyone changing this repo, people and AI agents alike.
   `PATH`). It's still versioned and gets a changelog (its new commands are `feat`), but a release of it never
   triggers a deployment.
 - Shared steps live in `packages/acceptance-tests/src/steps/`, one file per domain.
+- A scenario sets the time with "Given the time is 2027-02-20T09:00Z" and moves it with "When 15 days pass" (any unit
+  from seconds to years). Everything in the test process sees it (`Temporal.Now`, `Date.now()`, the gateway), so code
+  reads the time as usual. Postgres keeps its own clock, which scenarios can't set (see Code).
 
 ## Data
 

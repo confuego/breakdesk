@@ -1,11 +1,10 @@
-// The pr-feedback-watch plugin: `/pr-watch` runs `pnpm -s pr-feedback watch` for this session, the same command the
-// pr-feedback-watch skill runs (.claude/skills/pr-feedback-watch/SKILL.md). The plugin does what that skill asks
-// Claude to do, so Claude doesn't have to:
+// The pr-feedback-watch plugin: `/pr-watch` runs `pnpm -s pr-feedback watch` for this session, so each new piece of
+// review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows the watcher's latest step line in Claude Code's status line, which costs no tokens;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
-// - when the watcher fails, it starts it once more after a minute; a second failure in a row stops watching.
+// - when the watcher fails, it asks the person whether to try again or stop watching.
 //
 // `/pr-watch stop` stops it, and so does the session ending.
 import type { EngineInterface, Register } from 'claude-code';

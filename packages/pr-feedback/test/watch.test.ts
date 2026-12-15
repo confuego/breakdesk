@@ -202,6 +202,25 @@ describe('pr-feedback watch', () => {
     expect(JSON.parse(stdout)).toMatchObject({ comments: [1] });
   });
 
+  test('refuses to start while another watcher is running for the repo, and starts once it has ended', async () => {
+    const firstIsWatching = Promise.withResolvers<void>();
+    changesAt = new Map([[0, firstIsWatching.resolve]]);
+    const first = pr('watch', '--every', '0.01');
+    await firstIsWatching.promise;
+
+    const second = await pr('watch', '--every', '0.01');
+    expect(second).toMatchObject({ stdout: '', exitCode: 1 });
+    expect(second.stderr).toContain(
+      "Another pr-feedback watch is already running for example-owner/example-repo on this computer, so this one didn't start",
+    );
+
+    // The first is still watching: it ends by finding this comment, and the next watcher reports only the one after.
+    pulls = [botPull(7, { comments: [reviewer(1)] })];
+    await first;
+    pulls = [botPull(7, { comments: [reviewer(1), reviewer(2)], updatedAt: '2026-12-01T12:00:00Z' })];
+    expect(await watch()).toMatchObject({ comments: [2] });
+  });
+
   test('refuses an interval that isn’t a positive number of seconds', async () => {
     const { stderr, exitCode } = await pr('watch', '--every', 'soon');
     expect({ stderr, exitCode }).toEqual({

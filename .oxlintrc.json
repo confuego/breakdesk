@@ -7,14 +7,16 @@
     "pedantic": "error"
   },
   "rules": {
-    // off until each gets its own PR, which fixes what it flags and turns it on: readonly parameters (232 places),
-    // long functions (6 outside tests) and long files (1);
+    // off until each gets its own PR, which fixes what it flags and turns it on: readonly parameters (232 places)
+    // and long functions (6 outside tests);
     "typescript/prefer-readonly-parameter-types": "off",
     "max-lines-per-function": "off",
-    "max-lines": "off",
     // counting a file's imports says little that its length (max-lines) doesn't, and splitting a file only to drop
     // an import makes it harder to read;
     "import/max-dependencies": "off",
+    // at most 300 lines of code in a file, not counting comments and blank lines, so explaining code never counts
+    // against it. Over the limit, first move the file's types and schemas into <name>-types.ts (AGENTS.md, Code);
+    "max-lines": ["error", { "skipComments": true, "skipBlankLines": true }],
     // typescript-eslint says to turn this base JavaScript rule off in TypeScript: typescript/require-await replaces it;
     "require-await": "off",
     // typed code passes undefined on purpose (unwrapOr(undefined), vi.stubEnv(name, undefined)), so only flag it
