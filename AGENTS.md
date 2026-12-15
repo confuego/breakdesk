@@ -81,7 +81,8 @@ Rules for anyone changing this repo, people and AI agents alike.
 - Database access goes through a data package (e.g. `packages/oms-data`): schema types, Kysely migrations and
   one repository class per aggregate (`OrderRepository`, `AllocationRepository`). Other code connects with the
   package's entry class (`OmsData.connect(...)`) and calls repositories; it never imports Kysely or writes SQL.
-  oxlint blocks `kysely` imports outside `packages/*-data`. A new query is a new repository method.
+  oxlint blocks `kysely` imports outside `packages/*-data` and `packages/migrations`, which runs every data
+  package's migrations. A new query is a new repository method.
 - Migrations are forward-only ([ADR 0002](docs/adr/0002-forward-only-migrations.md)): no `down()`, and a
   migration on `main` is never edited, renamed or deleted; fix it with a new one. Keep the previous release
   working on the new schema: rename or remove over several releases (expand, then contract; see the ADR's

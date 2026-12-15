@@ -4,10 +4,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sql, type Kysely } from 'kysely';
 import { FileMigrationProvider, Migrator, type Migration } from 'kysely/migration';
 import type { Result } from './result.ts';
-import type { Database } from './schema.ts';
-
-/** Every file in this folder is a migration, named by its file name and applied in name order. */
-const MIGRATIONS_FOLDER = fileURLToPath(new URL('./migrations', import.meta.url));
 
 /**
  * Run at the start of every migration, inside its transaction, so no migration can freeze the app:
@@ -35,15 +31,18 @@ export class MigrationFailed extends Error {
 }
 
 /**
- * Applies every pending migration, in one transaction: on failure nothing is applied.
+ * Applies every pending migration in `folder`, in one transaction: on failure nothing is applied.
  * Returns the names of the migrations it applied (none if the database was up to date).
+ * Every file in the folder is a migration, named by its file name and applied in name order.
+ *
+ *   await migrate(db, new URL('./migrations', import.meta.url));
  */
-export async function migrate(db: Kysely<Database>): Promise<Result<string[], MigrationFailed>> {
+export async function migrate<DB>(db: Kysely<DB>, folder: URL): Promise<Result<string[], MigrationFailed>> {
   const notMigrations: string[] = [];
   const provider = new FileMigrationProvider({
     fs,
     path,
-    migrationFolder: MIGRATIONS_FOLDER,
+    migrationFolder: fileURLToPath(folder),
     import: (file) => import(pathToFileURL(file).href),
     onFileIgnored: (file, reason) => {
       if (reason === 'NotMigration') notMigrations.push(file);

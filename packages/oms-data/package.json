@@ -9,11 +9,11 @@
   "scripts": {
     "lint": "oxlint --type-aware --config ../../.oxlintrc.json .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "migrations:sql": "node scripts/to-migration-sql.ts",
     "migrate": "node scripts/migrate.ts",
     "sample-data": "node scripts/sample-data.ts"
   },
   "dependencies": {
+    "@breakdesk/migrations": "workspace:*",
     "kysely": "0.29.9",
     "pg": "8.23.1"
   },

@@ -100,5 +100,5 @@ answer, and ours, is to use each for what it's good at, and to close the visibil
   used where failures are handled.
 - Library calls that throw on expected failures (e.g. a unique-constraint violation from pg) are caught at the
   boundary and turned into results.
-- `Result` lives in `packages/oms-data/src/result.ts` for now; when a second package needs it (or the library
-  replaces it), it moves to a shared package.
+- `Result` lives in `packages/migrations/src/result.ts`, next to `migrate()`, the only function that returns it,
+  until the library replaces it.
