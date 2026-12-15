@@ -99,7 +99,7 @@ describe('without a GitHub App yet', () => {
         pull_requests: 'write',
       });
     }
-    expect(stdout).toContain(`chmod 600 ${dirname(fresh)}/*.pem`);
+    expect(stdout).toContain(`mv -i <the downloaded file> ${dirname(fresh)}/`);
     expect(stdout).toContain(`pick ${repo}`);
     expect(stdout).toContain(`Saved to ${fresh}`);
   });
