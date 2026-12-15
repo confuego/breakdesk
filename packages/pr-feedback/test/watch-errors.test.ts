@@ -15,12 +15,15 @@ describe('when pr-feedback watch fails', () => {
     expect(stderr).toContain(`${message}\n${fix}`);
   });
 
-  test("prints no fix for a failure the person can't do anything about", async () => {
+  test("gives GitHub's reason, and no fix when there's nothing the person can do", async () => {
     github.use(
-      http.get('https://api.github.com/repos/:owner/:repo/pulls', () => new HttpResponse(null, { status: 401 })),
+      http.get('https://api.github.com/repos/:owner/:repo/pulls', () =>
+        HttpResponse.json({ message: 'Bad credentials' }, { status: 401 }),
+      ),
     );
     const { stdout, exitCode } = await pr('watch');
-    const message = `Couldn't read the open pull requests on example-owner/example-repo from GitHub`;
+    const message =
+      "Couldn't read the open pull requests on example-owner/example-repo from GitHub: 401 Bad credentials";
     expect(exitCode).toBe(1);
     expect(JSON.parse(stdout)).toEqual({ error: { code: 'GitHubRequestFailed', message } });
   });
