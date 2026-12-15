@@ -1,6 +1,6 @@
-// The gateway's budget: the monthly and daily limits on spending with Claude. They're read from the budget file
-// (YAML) when the gateway starts. BUDGET_MONTHLY_USD and BUDGET_DAILY_USD in the environment replace the file's
-// limits, so a deployment can change a limit without changing the file.
+// The gateway's budget: the monthly and daily limits on spending with Claude, and what each model costs. They're read
+// from the budget file (YAML) when the gateway starts. BUDGET_MONTHLY_USD and BUDGET_DAILY_USD in the environment
+// replace the file's limits, so a deployment can change a limit without changing the file.
 //
 // Amounts are whole millionths of a dollar ("micros"), never fractions of a dollar, so adding them up is exact:
 // $0.10 + $0.20 is 300_000 micros, where in dollars it would be 0.30000000000000004.
@@ -9,19 +9,6 @@ import { Result } from 'better-result';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { BudgetFileUnreadable, BudgetInvalid } from './errors.ts';
-
-/** The limits in force. Each is a whole number of micros, and the daily limit is never more than the monthly. */
-export type Budget = Readonly<{ monthlyLimitMicros: number; dailyLimitMicros: number }>;
-
-/**
- * The budget file's shape. The limits' values are checked one by one below, to say exactly what's wrong.
- *
- * A key the shape doesn't list is refused, at every level, so a misspelt setting isn't silently ignored. For
- * example, `limits: { monthly_usd: 50, weekly_usd: 1 }` is refused with "limits.weekly_usd must be removed".
- */
-const BudgetFileSchema = type({
-  'limits?': { 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' },
-}).onDeepUndeclaredKey('reject');
 
 /**
  * A number of dollars, as micros: 5, 5.5 or "5.00" become 5_000_000, 5_500_000 and 5_000_000. It refuses, with
@@ -35,6 +22,43 @@ const DollarsSchema = type('number | string.numeric.parse')
   .to(type('number >= 0').describe("a number of dollars that isn't negative"))
   .pipe((amount) => Math.round(amount * 1_000_000))
   .to(type('number.safe').describe('a number of dollars small enough to count exactly'));
+
+/**
+ * A price in dollars per million tokens, as micros per million tokens: 0.125 becomes 125_000. Zero is refused, so a
+ * price nobody filled in can't make a call look free.
+ */
+const PriceSchema = DollarsSchema.to(type('number > 0').describe('a price above zero'));
+
+/** What each kind of token costs, in micros per million tokens. The budget file explains each kind. */
+const TokenPricesSchema = type({
+  input: PriceSchema,
+  cache_write_5m: PriceSchema,
+  cache_write_1h: PriceSchema,
+  cache_read: PriceSchema,
+  output: PriceSchema,
+});
+
+/** One model's prices. `long_prompt` replaces them all for a call whose question is over `over_tokens`. */
+const ModelPricesSchema = TokenPricesSchema.and({
+  'long_prompt?': TokenPricesSchema.and({ over_tokens: 'number.integer > 0' }),
+});
+
+/** Each model's prices, by the model's ID, such as claude-opus-5-5. */
+export type Prices = ReadonlyMap<string, typeof ModelPricesSchema.infer>;
+
+/** The limits in force, and the prices. The limits are whole micros, and the daily one is never above the monthly. */
+export type Budget = Readonly<{ monthlyLimitMicros: number; dailyLimitMicros: number; prices: Prices }>;
+
+/**
+ * The budget file's shape. The limits' values are checked one by one below, to say exactly what's wrong.
+ *
+ * A key the shape doesn't list is refused, at every level, so a misspelt setting isn't silently ignored. For
+ * example, `limits: { monthly_usd: 50, weekly_usd: 1 }` is refused with "limits.weekly_usd must be removed".
+ */
+const BudgetFileSchema = type({
+  'limits?': { 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' },
+  'prices_usd_per_million_tokens?': { '[string]': ModelPricesSchema },
+}).onDeepUndeclaredKey('reject');
 
 /** Reads the budget from the file at `path`, with any limits set in `env` replacing the file's. */
 export async function readBudget(
@@ -63,7 +87,9 @@ export async function readBudget(
     const monthly = yield* limit('monthly', env['BUDGET_MONTHLY_USD'], file.limits?.monthly_usd).mapError(invalid);
     const daily = yield* limit('daily', env['BUDGET_DAILY_USD'], file.limits?.daily_usd).mapError(invalid);
     if (daily > monthly) return Result.err(invalid("the daily limit can't be more than the monthly limit"));
-    return Result.ok({ monthlyLimitMicros: monthly, dailyLimitMicros: daily });
+    const prices = new Map(Object.entries(file.prices_usd_per_million_tokens ?? {}));
+    if (prices.size === 0) return Result.err(invalid("the budget file must list at least one model's prices"));
+    return Result.ok({ monthlyLimitMicros: monthly, dailyLimitMicros: daily, prices });
   });
 }
 
