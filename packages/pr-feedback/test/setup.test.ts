@@ -99,6 +99,8 @@ describe('without a GitHub App yet', () => {
         pull_requests: 'write',
       });
     }
+    expect(stdout).toContain('⚠️ You need a GitHub App first');
+    expect(stdout).toContain('⚠️ Anyone who has this key can act as the bot');
     expect(stdout).toContain(`mv -i <the downloaded file> ${dirname(fresh)}/`);
     expect(stdout).toContain(`pick ${repo}`);
     expect(stdout).toContain(`Saved to ${fresh}`);
@@ -117,7 +119,7 @@ describe('without a GitHub App yet', () => {
     answerAll({ hasApp: 'y' });
     const { stdout, exitCode } = await pr('setup');
     expect(exitCode).toBe(0);
-    expect(stdout).not.toContain('Create a GitHub App');
+    expect(stdout).not.toContain('You need a GitHub App first');
   });
 });
 

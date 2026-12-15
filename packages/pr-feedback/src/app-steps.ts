@@ -30,7 +30,7 @@ export function appSteps(repo: string): string {
   const [owner = ''] = repo.split('/');
   const folder = dirname(settingsPath());
   return [
-    'Create a GitHub App, then come back here:',
+    '⚠️ You need a GitHub App first. Follow these steps, then come back here:',
     '',
     '1. Open this link. The settings are filled in, so the app can change code and pull requests, and nothing else.',
     `   ${newAppUrl('https://github.com/settings/apps/new', owner, repo)}`,
@@ -40,7 +40,8 @@ export function appSteps(repo: string): string {
     '   Workflows permission to "Read and write". Then click "Create GitHub App".',
     '3. On the app\'s settings page, note the App ID. Then, under "Credentials" and "Key pairs", click "New key".',
     '   GitHub downloads the private key, a .pem file.',
-    '4. Move the key to where only you can read it. Anyone who has it can act as the bot, so never commit it:',
+    '4. Move the key to where only you can read it.',
+    '   ⚠️ Anyone who has this key can act as the bot. Never commit it or share it.',
     '   chmod 600 <the downloaded file>',
     `   mkdir -p ${folder}`,
     `   mv -i <the downloaded file> ${folder}/`,
