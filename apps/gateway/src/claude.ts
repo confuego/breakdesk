@@ -3,17 +3,21 @@
 //
 //   new Anthropic({ baseURL: gatewayUrl, apiKey: agentToken, defaultHeaders: { 'breakdesk-case': caseId } })
 //
-// Each call goes through three steps, in order, and stops at the first that refuses it:
+// Each call goes through four steps, in order, and stops at the first that refuses it:
 // 1. `checkToken`: the agent's token is one the gateway knows, and it hasn't expired;
 // 2. `checkCase`: the call names its case;
-// 3. `passOn`: the call goes to Anthropic with the gateway's own API key, and Claude's answer comes back.
+// 3. `checkPrice`: the gateway can work out what the call will cost (priced-call.ts);
+// 4. `passOn`: the call goes to Anthropic with the gateway's own API key, and Claude's answer comes back.
 import { type } from 'arktype';
 import { Result } from 'better-result';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { defineMiddleware } from 'hono/handler';
 import { proxy } from 'hono/proxy';
 import type { Agent, Agents } from './agents.ts';
+import type { Prices } from './budget.ts';
 import type { Logger } from './log.ts';
+import { pricedCall } from './priced-call.ts';
 
 /** Where the gateway sends calls, and the key it sends them with. */
 export type Anthropic = Readonly<{ url: URL; apiKey: string }>;
@@ -24,6 +28,8 @@ type CallVariables = {
   /** True when the agent sent its token as `Authorization: Bearer`, false for `x-api-key`. */
   bearer: boolean;
   caseId: string;
+  /** The call to send to Claude, as JSON text, once `checkPrice` has checked it. Never sent back to the agent. */
+  checkedCall: string;
 };
 
 /** A case ID: letters, digits, dots, dashes and underscores, so it's safe to write in a log line. */
@@ -46,7 +52,14 @@ function bearerToken(authorization: string | undefined): string | undefined {
  * The request headers passed on to Anthropic. Every other header is dropped, so the agent's token, its case and
  * anything else it sends never leave the gateway.
  */
-const PASSED_ON = ['content-type', 'accept', 'anthropic-version', 'anthropic-beta'];
+const PASSED_ON = ['content-type', 'accept', 'anthropic-version'];
+
+/**
+ * The largest call the gateway takes: 8 MB, because it holds the call in memory while it checks it. The most text
+ * Claude reads in one call, 1 million tokens, is about 4 MB. Anthropic itself takes up to 128 MB, which leaves room for
+ * images and PDFs.
+ */
+const MAX_CALL_BYTES = 8 * 1024 * 1024;
 
 /**
  * The response headers passed back to the agent: what the answer is, and how long to wait before trying again.
@@ -61,7 +74,7 @@ const WARN_BEFORE = Temporal.Duration.from({ hours: 14 * 24 });
 const ClaudeErrorSchema = type({ error: { type: 'string', message: 'string' } });
 
 /** The route agents call Claude through. */
-export function claudeRoutes(agents: Agents, anthropic: Anthropic, log: Logger) {
+export function claudeRoutes(agents: Agents, prices: Prices, anthropic: Anthropic, log: Logger) {
   const checkToken = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
     const bearer = bearerToken(c.req.header('authorization'));
     const agent = agents.named(bearer ?? c.req.header('x-api-key'));
@@ -94,6 +107,24 @@ export function claudeRoutes(agents: Agents, anthropic: Anthropic, log: Logger) 
       );
     }
     c.set('caseId', caseId);
+    return next();
+  });
+
+  const limitSize = bodyLimit({
+    maxSize: MAX_CALL_BYTES,
+    onError: (c) => refuse(c, 413, 'request_too_large', 'The call is over 8 MB, the most the gateway takes'),
+  });
+
+  const checkPrice = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
+    const call = pricedCall(await c.req.text(), c.req.header('anthropic-beta'), prices);
+    if (call.isErr()) {
+      log.warn(
+        { 'breakdesk.agent.name': c.var.agent.name, 'breakdesk.case.id': c.var.caseId, 'error.message': call.error },
+        "Refused a call the gateway can't price",
+      );
+      return refuse(c, 400, 'invalid_request_error', call.error);
+    }
+    c.set('checkedCall', call.value);
     return next();
   });
 
@@ -134,10 +165,9 @@ export function claudeRoutes(agents: Agents, anthropic: Anthropic, log: Logger) 
     // comes from the agent, so a call can't be sent anywhere else.
     const target = new URL(`/v1/messages${new URL(c.req.url).search}`, anthropic.url);
     const started = performance.now();
-    // `raw` passes on the method, the body (as a stream, not read into memory) and the agent hanging up; `headers`
-    // replaces the agent's headers entirely.
+    // `raw` passes on the method and the agent hanging up; `headers` and `body` replace the agent's entirely.
     const answer = await Result.tryPromise({
-      try: () => proxy(target, { raw: c.req.raw, headers }),
+      try: () => proxy(target, { raw: c.req.raw, headers, body: c.var.checkedCall }),
       catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
     });
     const duration_ms = Math.round(performance.now() - started);
@@ -157,10 +187,17 @@ export function claudeRoutes(agents: Agents, anthropic: Anthropic, log: Logger) 
     return new Response(answer.value.body, { status, headers: passedBack });
   };
 
-  return new Hono<{ Variables: CallVariables }>().post('/v1/messages', checkToken, checkCase, passOn);
+  return new Hono<{ Variables: CallVariables }>().post(
+    '/v1/messages',
+    checkToken,
+    checkCase,
+    limitSize,
+    checkPrice,
+    passOn,
+  );
 }
 
 /** Refuses a call with an error in Anthropic's format, so the agent's SDK reports it like one of Claude's own. */
-function refuse(c: Context, status: 400 | 401 | 502, errorType: string, message: string) {
+function refuse(c: Context, status: 400 | 401 | 413 | 502, errorType: string, message: string) {
   return c.json({ type: 'error', error: { type: errorType, message } }, status);
 }
