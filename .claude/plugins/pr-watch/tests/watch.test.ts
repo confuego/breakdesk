@@ -229,7 +229,9 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
     return h(Text, null, 'nothing from the plugin');
   });
   on('process.run', async () => {
-    await new Promise<void>((finish) => (finishCleanup = finish));
+    await new Promise<void>((finish) => {
+      finishCleanup = finish;
+    });
     return { value: { exitCode: 0, stdout: '', stderr: '' } };
   });
   on('process.spawn', async function* (_$, _e, _next) {
@@ -247,12 +249,12 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
 
   await $.command.run({ command: 'pr-watch', args: '' });
   await clock.advance(0);
-  expect(await row()).toBe('pr-watch: cleaning up old branches');
+  expect(await row()).toBe('pr-watch cleaning up old branches');
 
   finishCleanup();
   await clock.advance(0);
   const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now() + 120_000);
-  expect(await row()).toBe(`pr-watch: 2 open PRs, next check ${time}`);
+  expect(await row()).toBe(`pr-watch 2 open PRs, next check ${time}`);
 
   const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
   release();
@@ -275,11 +277,15 @@ test("the row doesn't promise another check after the watcher finds feedback or 
     return { value: { code: 1, signal: null } };
   });
   on('prompt.submit', async (_, e) => {
-    await new Promise<void>((start) => (startTurn = start));
+    await new Promise<void>((start) => {
+      startTurn = start;
+    });
     return { text: e.text };
   });
   on('tool.call', { tool: 'AskUserQuestion' }, async (_, e) => {
-    await new Promise<void>((answered) => (answer = answered));
+    await new Promise<void>((answered) => {
+      answer = answered;
+    });
     return { result: { questions: e.questions, answers: { [e.questions[0]?.question ?? '']: 'Stop watching' } } };
   });
 
@@ -288,11 +294,13 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await clock.settle();
   const ui = await $.ui.mount(ROW);
   const row = async () => (await ui.find({ type: 'Text' }))?.text;
-  expect(await row()).toBe('pr-watch: new feedback on #45, waiting for Claude');
+  expect(await row()).toBe('pr-watch new feedback on #45, waiting for Claude');
+  expect((await ui.find({ type: 'Text', text: /^new feedback/u }))?.props.color).toBe('suggestion');
 
   startTurn();
   await clock.settle();
-  expect(await row()).toBe('pr-watch: stopped, waiting for your answer');
+  expect(await row()).toBe('pr-watch stopped, waiting for your answer');
+  expect((await ui.find({ type: 'Text', text: /^stopped, waiting/u }))?.props.color).toBe('error');
 
   answer();
   await clock.settle();

@@ -1,7 +1,7 @@
 // The pr-watch plugin: `/pr-watch` runs `pnpm exec pr-feedback watch` for this session, so each new piece of
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
-// - it shows what the watcher is doing in a dim row above the prompt, such as "pr-watch: 2 open PRs, next check
+// - it shows what the watcher is doing in a row above the prompt, such as "pr-watch 2 open PRs, next check
 //   10:33 PM", which costs no tokens. The full steps are in the watcher's log;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
@@ -10,6 +10,7 @@
 // `/pr-watch stop` stops it, and so does the session ending.
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register } from 'claude-code';
+import type { Status } from '../types';
 
 /** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
@@ -17,7 +18,7 @@ const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
 /** Where pr-feedback keeps its log, unless XDG_STATE_HOME says otherwise (packages/pr-feedback/src/log.ts). */
 const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
 
-/** What the row above the prompt says after "pr-watch:". Null draws no row. */
+/** What the row above the prompt shows. Null draws no row. */
 const status = atom({ plugin: 'pr-watch', key: 'status' } as const, null);
 
 /** One run of the watcher, until it's stopped. */
@@ -47,13 +48,41 @@ export const register: Register = (on) => {
   });
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const text = await read($, status);
+    const now = await read($, status);
     // Claude Code's own surveys use the same row.
-    if (text === null || e.props.hasSurvey) return next(e);
+    if (now === null || e.props.hasSurvey) return next(e);
     const { Text } = $.ui.resolve(e);
+    // Bold marks what the person looks for, and colour what needs their attention. The colours are the theme's own.
+    const details = () => {
+      switch (now.kind) {
+        case 'working':
+          return <Text dimColor>{now.doing}</Text>;
+        case 'waiting':
+          return (
+            <Text>
+              <Text dimColor>
+                {now.openPullRequests} open {now.openPullRequests === 1 ? 'PR' : 'PRs'}, next check{' '}
+              </Text>
+              <Text weight="bold">{now.nextCheck}</Text>
+            </Text>
+          );
+        case 'found':
+          return (
+            <Text color="suggestion">
+              new feedback on <Text weight="bold">#{now.number}</Text>, waiting for Claude
+            </Text>
+          );
+        case 'failed':
+          return (
+            <Text color="error">
+              <Text weight="bold">stopped</Text>, waiting for your answer
+            </Text>
+          );
+      }
+    };
     return (
-      <Text dimColor wrap="truncate-end">
-        pr-watch: {text}
+      <Text wrap="truncate-end">
+        <Text weight="bold">pr-watch</Text> {details()}
       </Text>
     );
   });
@@ -126,11 +155,11 @@ function start($: EngineInterface, where: string) {
 }
 
 /**
- * Changes what the row above the prompt says; null removes it. It never fails: the row only informs, so a problem with
+ * Changes what the row above the prompt shows; null removes it. It never fails: the row only informs, so a problem with
  * it, such as the plugin being unloaded, mustn't stop the watching or lose feedback the watcher has found.
  */
-async function show($: EngineInterface, text: string | null): Promise<void> {
-  await update($, status, () => text).catch(() => undefined);
+async function show($: EngineInterface, now: Status): Promise<void> {
+  await update($, status, () => now).catch(() => undefined);
 }
 
 /** Runs the watcher again and again until it's stopped. After a failure it asks the person whether to try again. */
@@ -141,12 +170,12 @@ async function watch($: EngineInterface, run: Watching): Promise<void> {
     const ended = await watchOnce($, run);
     if (run.stopped) break;
     if (ended.kind === 'failed') {
-      await show($, 'stopped, waiting for your answer');
+      await show($, { kind: 'failed' });
       if (await tryAgain($, ended.reason)) continue;
       return;
     }
     // The prompt waits for Claude to finish what it's doing, and nothing is checked until then.
-    await show($, `new feedback on #${ended.number}, waiting for Claude`);
+    await show($, { kind: 'found', number: ended.number });
     await $.prompt.submit({
       text:
         // Only the number goes in the prompt: a title is text from GitHub, and the session reads it as untrusted data.
@@ -181,7 +210,7 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   // the stream reports as its result; nothing reads it.
   run.stopChild = () => child.return({ code: null, signal: null });
   // Only now, because waiting for anything before `stopChild` is set would let a stop miss this watcher.
-  await show($, 'checking GitHub');
+  await show($, { kind: 'working', doing: 'checking GitHub' });
   // With `--progress` the watcher prints one JSON value a line, and a line can arrive in pieces. `rest` is the line
   // still arriving, and `last` the newest whole one, which ends up being what it found or why it failed.
   let rest = '';
@@ -209,9 +238,8 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
 /** Says in the row above the prompt how many pull requests are open, and the time of the next check. */
 async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<void> {
   const at = (await $.clock.now()) + checked.nextCheckInSeconds * 1000;
-  const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
-  const count = checked.openPullRequests;
-  await show($, `${count} open ${count === 1 ? 'PR' : 'PRs'}, next check ${time}`);
+  const nextCheck = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
+  await show($, { kind: 'waiting', openPullRequests: checked.openPullRequests, nextCheck });
 }
 
 /** What the watcher prints after a check that found nothing new. */
@@ -278,7 +306,7 @@ function reported(printed: unknown): Ended | undefined {
 
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
 async function cleanup($: EngineInterface): Promise<void> {
-  await show($, 'cleaning up old branches');
+  await show($, { kind: 'working', doing: 'cleaning up old branches' });
   const { exitCode, stdout } = await $.process.run([...PR_FEEDBACK, 'cleanup'], { timeoutMs: 120_000 });
   if (exitCode !== 0) {
     // Cleanup only tidies up: watching goes on without it, and the toast says it failed.
