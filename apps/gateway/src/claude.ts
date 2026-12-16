@@ -6,7 +6,8 @@
 // Each call goes through four steps, in order, and stops at the first that refuses it:
 // 1. `checkToken`: the agent's token is one the gateway knows, and it hasn't expired;
 // 2. `checkCase`: the call names its case;
-// 3. `checkPrice`: the gateway can work out what the call will cost (priced-call.ts);
+// 3. `limitSize` and `checkPrice`: the call isn't too large, and the gateway can work out what it will cost
+//    (priced-call.ts);
 // 4. `passOn`: the call goes to Anthropic with the gateway's own API key, and Claude's answer comes back.
 import { type } from 'arktype';
 import { Result } from 'better-result';
@@ -15,7 +16,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { defineMiddleware } from 'hono/handler';
 import { proxy } from 'hono/proxy';
 import type { Agent, Agents } from './agents.ts';
-import type { Prices } from './budget.ts';
+import type { Models } from './budget.ts';
 import type { Logger } from './log.ts';
 import { pricedCall } from './priced-call.ts';
 
@@ -54,12 +55,7 @@ function bearerToken(authorization: string | undefined): string | undefined {
  */
 const PASSED_ON = ['content-type', 'accept', 'anthropic-version'];
 
-/**
- * The largest call the gateway takes: 8 MB, because it holds the call in memory while it checks it. The most text
- * Claude reads in one call, 1 million tokens, is about 4 MB. Anthropic itself takes up to 128 MB, which leaves room for
- * images and PDFs.
- */
-const MAX_CALL_BYTES = 8 * 1024 * 1024;
+const BYTES_PER_MB = 1024 * 1024;
 
 /**
  * The response headers passed back to the agent: what the answer is, and how long to wait before trying again.
@@ -74,7 +70,7 @@ const WARN_BEFORE = Temporal.Duration.from({ hours: 14 * 24 });
 const ClaudeErrorSchema = type({ error: { type: 'string', message: 'string' } });
 
 /** The route agents call Claude through. */
-export function claudeRoutes(agents: Agents, prices: Prices, anthropic: Anthropic, log: Logger) {
+export function claudeRoutes(agents: Agents, models: Models, anthropic: Anthropic, log: Logger) {
   const checkToken = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
     const bearer = bearerToken(c.req.header('authorization'));
     const agent = agents.named(bearer ?? c.req.header('x-api-key'));
@@ -110,21 +106,39 @@ export function claudeRoutes(agents: Agents, prices: Prices, anthropic: Anthropi
     return next();
   });
 
-  const limitSize = bodyLimit({
-    maxSize: MAX_CALL_BYTES,
-    onError: (c) => refuse(c, 413, 'request_too_large', 'The call is over 8 MB, the most the gateway takes'),
-  });
+  const refuseTooLarge = (c: Context<{ Variables: CallVariables }>, problem: string) => {
+    const fields = { 'breakdesk.agent.name': c.var.agent.name, 'breakdesk.case.id': c.var.caseId };
+    log.warn({ ...fields, 'error.message': problem }, "Refused a call that's too large");
+    return refuse(c, 413, 'request_too_large', problem);
+  };
+
+  // Which model a call is for is only known once it's read, so this stops reading at the largest limit any model has.
+  // `checkPrice` then applies the model's own. Every model has a limit here: if the budget file doesn't give it one,
+  // `readBudget` gave it the file's `max_call_mb`.
+  const largestMb = Math.max(...Array.from(models.values(), ({ maxCallMb }) => maxCallMb));
+  const limitSize = defineMiddleware<{ Variables: CallVariables }>((c, next) =>
+    bodyLimit({
+      maxSize: largestMb * BYTES_PER_MB,
+      onError: () => refuseTooLarge(c, `The call is over ${largestMb} MB, the most the gateway takes`),
+    })(c, next),
+  );
 
   const checkPrice = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
-    const call = pricedCall(await c.req.text(), c.req.header('anthropic-beta'), prices);
+    const body = await c.req.text();
+    const call = pricedCall(body, c.req.header('anthropic-beta'), models);
     if (call.isErr()) {
+      const { answer, logged } = call.error;
       log.warn(
-        { 'breakdesk.agent.name': c.var.agent.name, 'breakdesk.case.id': c.var.caseId, 'error.message': call.error },
+        { 'breakdesk.agent.name': c.var.agent.name, 'breakdesk.case.id': c.var.caseId, 'error.message': logged },
         "Refused a call the gateway can't price",
       );
-      return refuse(c, 400, 'invalid_request_error', call.error);
+      return refuse(c, 400, 'invalid_request_error', answer);
     }
-    c.set('checkedCall', call.value);
+    const { model, text } = call.value;
+    if (Buffer.byteLength(body) > model.maxCallMb * BYTES_PER_MB) {
+      return refuseTooLarge(c, `The call is over ${model.maxCallMb} MB, the most the gateway takes for this model`);
+    }
+    c.set('checkedCall', text);
     return next();
   });
 
