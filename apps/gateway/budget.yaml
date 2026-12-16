@@ -5,7 +5,12 @@ limits:
   monthly_usd: 50.00
   daily_usd: 5.00
 
-# What each model costs, in US dollars per million tokens. Agents can only call the models listed here. Copied on
+# The largest call the gateway takes, in MB: a whole number from 1 to 128, the most Anthropic takes. The gateway holds
+# each call in memory while it checks it. The most text Claude reads in one call, 1 million tokens, is about 4 MB; the
+# rest is room for images and PDFs. A model can have its own `max_call_mb`, beside its prices, which replaces this one.
+max_call_mb: 8
+
+# The models agents can call, and what each costs in US dollars per million tokens. Copied on
 # 2026-12-15 from https://platform.claude.com/docs/en/about-claude/pricing: when Anthropic changes a price, change it
 # here too, or the gateway counts the wrong cost.
 #
@@ -15,29 +20,33 @@ limits:
 # - output: tokens in Claude's answer, its thinking included.
 # - long_prompt: the prices for a whole call whose question, cached tokens included, is longer than `threshold_tokens`.
 #   A longer question isn't refused; it only costs more.
-prices_usd_per_million_tokens:
-  claude-opus-5-5:
-    input: 4.00
-    cache_write_5m: 5.00
-    cache_write_1h: 8.00
-    cache_read: 0.20
-    output: 20.00
-  claude-sonnet-5-5:
-    input: 2.00
-    cache_write_5m: 2.50
-    cache_write_1h: 4.00
-    cache_read: 0.10
-    output: 10.00
-  claude-haiku-5-5:
-    input: 0.10
-    cache_write_5m: 0.125
-    cache_write_1h: 0.20
-    cache_read: 0.01
-    output: 0.50
-    long_prompt:
-      threshold_tokens: 100000
-      input: 0.50
-      cache_write_5m: 0.625
-      cache_write_1h: 1.00
-      cache_read: 0.05
-      output: 2.50
+anthropic:
+  models:
+    claude-opus-5-5:
+      prices_usd_per_million_tokens:
+        input: 4.00
+        cache_write_5m: 5.00
+        cache_write_1h: 8.00
+        cache_read: 0.20
+        output: 20.00
+    claude-sonnet-5-5:
+      prices_usd_per_million_tokens:
+        input: 2.00
+        cache_write_5m: 2.50
+        cache_write_1h: 4.00
+        cache_read: 0.10
+        output: 10.00
+    claude-haiku-5-5:
+      prices_usd_per_million_tokens:
+        input: 0.10
+        cache_write_5m: 0.125
+        cache_write_1h: 0.20
+        cache_read: 0.01
+        output: 0.50
+        long_prompt:
+          threshold_tokens: 100000
+          input: 0.50
+          cache_write_5m: 0.625
+          cache_write_1h: 1.00
+          cache_read: 0.05
+          output: 2.50

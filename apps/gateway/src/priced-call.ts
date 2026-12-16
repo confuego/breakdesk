@@ -3,7 +3,7 @@
 // gateway would count it as cheaper than it is.
 import { type } from 'arktype';
 import { Result } from 'better-result';
-import type { Prices } from './budget.ts';
+import type { Model, Models } from './budget.ts';
 
 /**
  * The options of Anthropic's Messages API that are charged only by the token, at the model's price. An option that
@@ -39,32 +39,43 @@ const CallSchema = type('string.json.parse').to({
 /** The most problems a refusal lists. A call can have any number of made-up options, and the refusal is logged too. */
 const MOST_PROBLEMS = 5;
 
+/** A call the gateway can price: its model, and the text to send to Claude. */
+export type PricedCall = Readonly<{ model: Model; text: string }>;
+
 /**
- * The call in `body`, as text to send to Claude, or everything that stops the gateway pricing it. `beta` is the call's
+ * The call in `body`, with its model, or everything that stops the gateway pricing it. `beta` is the call's
  * anthropic-beta header, if it has one. The text is written from what was checked, not copied from `body`: JSON can
  * repeat a key, and Claude might read the one the gateway didn't check.
  */
-export function pricedCall(body: string, beta: string | undefined, prices: Prices): Result<string, string> {
+export function pricedCall(body: string, beta: string | undefined, models: Models): Result<PricedCall, string> {
   const call = CallSchema(body);
-  if (call instanceof type.errors) return Result.err(`The call isn't a request Claude understands: ${call.summary}`);
+  if (call instanceof type.errors) {
+    // ArkType's summary has one problem on each line.
+    return Result.err(`The call isn't a request Claude understands: ${list(call.summary.split('\n'))}`);
+  }
+  const model = models.get(call.model);
   const problems = [
-    ...unpricedModel(call.model, prices),
+    ...(model === undefined ? [unpricedModel(call.model, models)] : []),
     ...unpricedOptions(call),
     ...unpricedTools(call.tools ?? []),
     ...unpricedBeta(beta),
   ];
-  if (problems.length === 0) return Result.ok(JSON.stringify(call));
+  if (model === undefined || problems.length > 0) return Result.err(list(problems));
+  return Result.ok({ model, text: JSON.stringify(call) });
+}
+
+/** The first few problems, and how many more there are. */
+function list(problems: readonly string[]): string {
   const more = problems.length - MOST_PROBLEMS;
-  return Result.err(problems.slice(0, MOST_PROBLEMS).join('; ') + (more > 0 ? `; and ${more} more` : ''));
+  return problems.slice(0, MOST_PROBLEMS).join('; ') + (more > 0 ? `; and ${more} more` : '');
+}
+
+function unpricedModel(model: string, models: Models): string {
+  const known = [...models.keys()].join(', ');
+  return `The gateway has no price for the model ${JSON.stringify(model)} (it has prices for ${known})`;
 }
 
 // Each of these returns what's wrong with one part of a call: an empty list if the gateway can price it.
-
-function unpricedModel(model: string, prices: Prices): string[] {
-  if (prices.has(model)) return [];
-  const known = [...prices.keys()].join(', ');
-  return [`The gateway has no price for the model ${JSON.stringify(model)} (it has prices for ${known})`];
-}
 
 function unpricedOptions(call: object): string[] {
   return Object.keys(call)

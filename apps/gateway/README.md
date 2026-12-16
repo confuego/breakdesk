@@ -30,16 +30,16 @@ const claude = new Anthropic({
 
 All come from the environment.
 
-| Setting                                  | Required | What it is                                                                                                       |
-| ---------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`                      | yes      | The key the gateway calls Anthropic with.                                                                        |
-| `AGENTS_FILE`                            | yes      | The agents file: who may call, and when each token expires (see below).                                          |
-| `ANTHROPIC_API_URL`                      | no       | Where Anthropic's API is. `https://api.anthropic.com` by default.                                                |
-| `BUDGET_FILE`                            | no       | The spending limits and each model's prices (see below). [`budget.yaml`](budget.yaml) in this folder by default. |
-| `BUDGET_MONTHLY_USD`, `BUDGET_DAILY_USD` | no       | Limits that replace the budget file's, such as `25.00`.                                                          |
-| `PORT`                                   | no       | Where to listen. 8080 by default.                                                                                |
-| `LOG_LEVEL`                              | no       | `trace`, `debug`, `info` (the default), `warn`, `error` or `fatal`.                                              |
-| `DEPLOYMENT_ENVIRONMENT`                 | no       | Where it runs, written on every log line. `local` by default.                                                    |
+| Setting                                  | Required | What it is                                                                                                                         |
+| ---------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                      | yes      | The key the gateway calls Anthropic with.                                                                                          |
+| `AGENTS_FILE`                            | yes      | The agents file: who may call, and when each token expires (see below).                                                            |
+| `ANTHROPIC_API_URL`                      | no       | Where Anthropic's API is. `https://api.anthropic.com` by default.                                                                  |
+| `BUDGET_FILE`                            | no       | The spending limits, each model's prices and the largest call (see below). [`budget.yaml`](budget.yaml) in this folder by default. |
+| `BUDGET_MONTHLY_USD`, `BUDGET_DAILY_USD` | no       | Limits that replace the budget file's, such as `25.00`.                                                                            |
+| `PORT`                                   | no       | Where to listen. 8080 by default.                                                                                                  |
+| `LOG_LEVEL`                              | no       | `trace`, `debug`, `info` (the default), `warn`, `error` or `fatal`.                                                                |
+| `DEPLOYMENT_ENVIRONMENT`                 | no       | Where it runs, written on every log line. `local` by default.                                                                      |
 
 If a required setting is missing, or a file makes no sense, the gateway logs why and doesn't start. A typo is found
 when it starts, not by the first agent's call.
@@ -60,8 +60,20 @@ The gateway only makes a call if it can work out what the call costs. It refuses
 
 The refusal lists everything that's wrong with the call, up to five problems, so it can be fixed in one go.
 
-It also refuses a call over 8 MB, with status 413, because it holds each call in memory while it checks it. That's
-twice the most text Claude can read in one call.
+It also refuses a call that's too large, with status 413, because it holds each call in memory while it checks it. The
+largest size is `max_call_mb` in `budget.yaml`: 8 MB, twice the most text Claude can read in one call. To let one
+model take larger calls, such as ones with images, give it its own:
+
+```yaml
+max_call_mb: 8
+anthropic:
+  models:
+    claude-opus-5-5:
+      max_call_mb: 16 # replaces the 8 above, for this model
+      prices_usd_per_million_tokens:
+        input: 4.00
+        # and its other prices
+```
 
 When Anthropic changes a price, change it in `budget.yaml` too, or the gateway counts the wrong cost.
 

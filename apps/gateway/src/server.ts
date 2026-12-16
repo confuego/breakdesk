@@ -54,7 +54,7 @@ export async function startGateway(options: StartOptions): Promise<Result<Gatewa
     const anthropic = yield* anthropicSettings(env);
     // Last of the checks, because it starts watching the agents file, which must stop if the gateway doesn't start.
     const agents = yield* Result.await(watchAgents(agentsFile, log));
-    const app = routes(budget).route('/', claudeRoutes(agents, budget.prices, anthropic, log));
+    const app = routes(budget).route('/', claudeRoutes(agents, budget.models, anthropic, log));
     const server = createAdaptorServer({ fetch: app.fetch });
     server.listen(port);
     // Rejects if the port can't be used (e.g. it's taken): broken infrastructure, so it's thrown (ADR 0004), after
