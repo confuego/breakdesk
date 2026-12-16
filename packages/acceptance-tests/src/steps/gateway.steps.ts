@@ -19,7 +19,12 @@ const MessageSchema = type({ content: type({ type: "'text'", text: 'string' }).a
 /** An error answer, as Anthropic's SDK reads it. */
 const ErrorAnswerSchema = type({ type: "'error'", error: { type: 'string', message: 'string' } });
 /** One log line, with the fields the steps check. */
-const LogLineSchema = type('string.json.parse').to({ level: 'number', msg: 'string', '+': 'ignore' });
+const LogLineSchema = type('string.json.parse').to({
+  level: 'number',
+  msg: 'string',
+  'error.message?': 'string',
+  '+': 'ignore',
+});
 
 Given('the budget file sets the monthly limit to {dollars}', (world, monthly) => {
   world.gateway.budgetFile.setIn(['limits', 'monthly_usd'], monthly / 1_000_000);
@@ -329,6 +334,12 @@ Then("the agent's answer has only the content-type header from Claude", (world) 
 
 /** Pino's levels: 40 is warn, 50 is error. */
 const LEVELS = { warning: 40, error: 50 } as const;
+
+Then('the gateway logs the reason: {text}', (world, reason) => {
+  const lines = world.gateway.log.map((line) => LogLineSchema.assert(line));
+  const reasons = lines.filter((line) => line.level === LEVELS.warning).map((line) => line['error.message']);
+  expect(reasons.join(' | ')).toContain(reason);
+});
 
 Then('the gateway logs a(n) {word}: {text}', (world, levelName, message) => {
   const level = levelName === 'warning' || levelName === 'error' ? LEVELS[levelName] : undefined;
