@@ -19,6 +19,7 @@ import { glob } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, matchesGlob, relative } from 'node:path';
 import { DiffNameStatus, simpleGit } from 'simple-git';
+import { runOrder } from '../../packages/migrations/scripts/run-order.ts';
 
 // Each data package keeps its migrations in one folder; Kysely runs every file in it, in name order.
 const MIGRATION_FOLDERS = 'packages/*-data/src/migrations';
@@ -53,7 +54,7 @@ for (const folder of await migrationFolders()) {
   if (added.length === 0) continue;
 
   const onMain = await migrationsOnMain(folder);
-  const order = runOrder([...onMain, ...added]);
+  const order = await runOrder([...onMain, ...added]);
   const lastOnMain = order.findLastIndex((name) => onMain.includes(name));
   const tooEarly = added.filter((name) => order.indexOf(name) < lastOnMain);
   for (const name of tooEarly) {
@@ -92,13 +93,6 @@ async function migrationsOnMain(folder) {
     .split('\n')
     .filter((file) => file.endsWith('.ts'))
     .map((file) => basename(file, '.ts'));
-}
-
-/** Migration names in the order Kysely runs them, from Kysely itself. */
-function runOrder(names) {
-  return JSON.parse(
-    execFileSync('node', ['packages/migrations/scripts/run-order.ts', '--', ...names], { encoding: 'utf8' }),
-  );
 }
 
 /** Writes the package's migrations as SQL, and runs Squawk on the new ones. Squawk prints what it finds. */

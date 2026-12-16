@@ -16,7 +16,7 @@
       "ignoreDependencies": ["quickpickle", "@nx/js"],
     },
     "packages/migrations": {
-      // CI runs these scripts by their paths, so no package.json command leads knip to them.
+      // CI runs to-migration-sql.ts by its path, so no package.json command leads knip to it.
       "entry": ["scripts/*.ts"],
     },
   },
