@@ -98,7 +98,7 @@ export const register: Register = (on) => {
     };
     const { symbol, color } = ICONS[now.kind];
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" alignSelf="flex-start" borderStyle="bold" borderColor={color} paddingX={1}>
         <Box gap={1}>
           <Text wrap="truncate-end">
             <Text color={color}>{symbol}</Text> <Text weight="bold">pr-watch</Text> {words()}

@@ -314,6 +314,7 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await clock.settle();
   expect(await row()).toBe('✗ pr-watch stopped, waiting for your answer');
   expect((await ui.find({ type: 'Text', text: /^stopped, waiting/u }))?.props.color).toBe('error');
+  expect((await ui.find({ type: 'Box' }))?.props).toMatchObject({ borderStyle: 'bold', borderColor: 'error' });
 
   answer();
   await clock.settle();
