@@ -43,14 +43,15 @@ for (const folder of await migrationFolders()) {
   const newMigrations = [];
 
   for (const { file, status } of files) {
+    const name = basename(file, '.ts');
     if (status !== DiffNameStatus.ADDED) {
       problems.push(`${file} is on main and was changed (${status}). Add a new migration instead.`);
     } else if (!MIGRATION_NAME.test(relative(folder, file))) {
       problems.push(`${file} must be directly in ${folder}, with a name like 002-add-notes.ts.`);
-    } else if (latestOnMain !== undefined && basename(file) <= latestOnMain) {
-      problems.push(`${file} sorts before ${latestOnMain}, which main already has. Rename it to come after.`);
+    } else if (latestOnMain !== undefined && name <= latestOnMain) {
+      problems.push(`${file} sorts before ${latestOnMain}.ts, which main already has. Rename it to come after.`);
     } else {
-      newMigrations.push(basename(file, '.ts'));
+      newMigrations.push(name);
     }
   }
 
@@ -76,10 +77,16 @@ async function migrationFolders() {
   return new Set([...onMain, ...(await Array.fromAsync(glob(MIGRATION_FOLDERS)))]);
 }
 
-/** File names of the migrations in this folder on main; none if the package is new in this PR. */
+/**
+ * Names of the migrations in this folder on main; none if the package is new in this PR. They're without `.ts`, as in
+ * Kysely, because it changes the order: Kysely runs `002-a` before `002-a-b`, but `002-a-b.ts` sorts before `002-a.ts`.
+ */
 async function migrationsOnMain(folder) {
   const listing = await git.raw(['ls-tree', '--name-only', `${base}:${folder}`]).catch(() => '');
-  return listing.split('\n').filter((name) => name.endsWith('.ts'));
+  return listing
+    .split('\n')
+    .filter((file) => file.endsWith('.ts'))
+    .map((file) => basename(file, '.ts'));
 }
 
 /** Writes the package's migrations as SQL, and runs Squawk on the new ones. Squawk prints what it finds. */
