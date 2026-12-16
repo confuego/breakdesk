@@ -65,7 +65,8 @@ that reshapes the schema or the data.
 
 **Migrations run in order, once.**
 
-- Names start with a sequence number (`002-...`) and Kysely applies them in name order.
+- Names are a sequence number and lowercase words (`002-add-notes.ts`), and Kysely applies them in name order. CI
+  refuses other names and files in subfolders, because some of them got past its checks.
 - Kysely refuses to run a migration whose name sorts before one already applied, so an out-of-order deploy
   fails before it changes anything.
 - Kysely takes a lock in the database before migrating (a Postgres advisory lock), so two deploys starting

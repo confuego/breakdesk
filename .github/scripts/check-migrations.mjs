@@ -6,7 +6,9 @@
 //   2. A new migration's name sorts after every migration on main. Kysely refuses to run a migration
 //      that sorts before one it already ran, so a PR that falls behind would fail its deploy.
 //      Rebase and renumber instead.
-//   3. A new migration passes Squawk (.squawk.toml), which flags changes that lock busy tables, lose data
+//   3. A new migration sits directly in its folder, with a name like 002-add-notes.ts. Kysely never runs one in a
+//      subfolder, and one with characters such as [ or é in its name could get past Squawk unchecked.
+//   4. A new migration passes Squawk (.squawk.toml), which flags changes that lock busy tables, lose data
 //      or break the running app. Its SQL comes from packages/migrations/scripts/to-migration-sql.ts.
 //
 //   node .github/scripts/check-migrations.mjs origin/main
@@ -14,11 +16,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { glob } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { DiffNameStatus, simpleGit } from 'simple-git';
 
 // Each data package keeps its migrations in one folder; Kysely runs every file in it, in name order.
 const MIGRATION_FOLDERS = 'packages/*-data/src/migrations';
+
+/** A new migration's path inside its folder: a number of three digits, then lowercase words joined by dashes. */
+const MIGRATION_NAME = /^\d{3}-[a-z0-9]+(?:-[a-z0-9]+)*\.ts$/u;
 
 const base = process.argv[2];
 if (!base) throw new Error('usage: check-migrations.mjs <base-ref>');
@@ -35,6 +40,8 @@ for await (const folder of glob(MIGRATION_FOLDERS)) {
   for (const { file, status } of files) {
     if (status !== DiffNameStatus.ADDED) {
       problems.push(`${file} is on main and was changed (${status}). Add a new migration instead.`);
+    } else if (!MIGRATION_NAME.test(relative(folder, file))) {
+      problems.push(`${file} must be directly in ${folder}, with a name like 002-add-notes.ts.`);
     } else if (latestOnMain !== undefined && basename(file) <= latestOnMain) {
       problems.push(`${file} sorts before ${latestOnMain}, which main already has. Rename it to come after.`);
     } else {
