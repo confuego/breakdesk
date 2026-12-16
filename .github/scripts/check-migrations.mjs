@@ -19,6 +19,7 @@ import { glob } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, matchesGlob, relative } from 'node:path';
 import { DiffNameStatus, simpleGit } from 'simple-git';
+import { runOrder } from '../../packages/migrations/scripts/run-order.ts';
 
 // Each data package keeps its migrations in one folder; Kysely runs every file in it, in name order.
 const MIGRATION_FOLDERS = 'packages/*-data/src/migrations';
@@ -35,36 +36,45 @@ if (!base) throw new Error('usage: check-migrations.mjs <base-ref>');
 
 const git = simpleGit();
 const problems = [];
-let added = 0;
+let checked = 0;
 
 for (const folder of await migrationFolders()) {
-  const latestOnMain = (await migrationsOnMain(folder)).toSorted().at(-1);
   const { files } = await git.diffSummary(['--name-status', base, '--', folder]);
-  const newMigrations = [];
+  const added = [];
 
   for (const { file, status } of files) {
     if (status !== DiffNameStatus.ADDED) {
       problems.push(`${file} is on main and was changed (${status}). Add a new migration instead.`);
     } else if (!MIGRATION_NAME.test(relative(folder, file))) {
       problems.push(`${file} must be directly in ${folder}, with a name like 002-add-notes.ts.`);
-    } else if (latestOnMain !== undefined && basename(file) <= latestOnMain) {
-      problems.push(`${file} sorts before ${latestOnMain}, which main already has. Rename it to come after.`);
     } else {
-      newMigrations.push(basename(file, '.ts'));
+      added.push(basename(file, '.ts'));
     }
   }
+  if (added.length === 0) continue;
+
+  const onMain = await migrationsOnMain(folder);
+  const order = await runOrder([...onMain, ...added]);
+  const lastOnMain = order.findLastIndex((name) => onMain.includes(name));
+  const tooEarly = added.filter((name) => order.indexOf(name) < lastOnMain);
+  for (const name of tooEarly) {
+    problems.push(
+      `${join(folder, name)}.ts sorts before ${order[lastOnMain]}.ts, which main already has. Rename it to come after.`,
+    );
+  }
+  const newMigrations = added.filter((name) => !tooEarly.includes(name));
 
   if (newMigrations.length > 0 && !squawkPasses(folder, newMigrations)) {
     problems.push(`Squawk found problems in ${newMigrations.join(', ')} (above).`);
   }
-  added += newMigrations.length;
+  checked += newMigrations.length;
 }
 
 if (problems.length > 0) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
-console.log(`Migrations OK: ${added} new, all passing Squawk; none on main changed.`);
+console.log(`Migrations OK: ${checked} new, all passing Squawk; none on main changed.`);
 
 /**
  * The migration folders on main and on this branch. Main's are included because a folder this branch moved or deleted
@@ -76,10 +86,13 @@ async function migrationFolders() {
   return new Set([...onMain, ...(await Array.fromAsync(glob(MIGRATION_FOLDERS)))]);
 }
 
-/** File names of the migrations in this folder on main; none if the package is new in this PR. */
+/** Names of the migrations in this folder on main, without `.ts`; none if the package is new in this PR. */
 async function migrationsOnMain(folder) {
   const listing = await git.raw(['ls-tree', '--name-only', `${base}:${folder}`]).catch(() => '');
-  return listing.split('\n').filter((name) => name.endsWith('.ts'));
+  return listing
+    .split('\n')
+    .filter((file) => file.endsWith('.ts'))
+    .map((file) => basename(file, '.ts'));
 }
 
 /** Writes the package's migrations as SQL, and runs Squawk on the new ones. Squawk prints what it finds. */
