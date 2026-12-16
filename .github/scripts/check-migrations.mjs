@@ -3,6 +3,7 @@
 //
 //   1. A migration on main is never edited, renamed or deleted: production has already run it,
 //      and Kysely never runs a migration twice, so the edit would only reach fresh databases.
+//      Moving the folder they're in counts too.
 //   2. A new migration's name sorts after every migration on main. Kysely refuses to run a migration
 //      that sorts before one it already ran, so a PR that falls behind would fail its deploy.
 //      Rebase and renumber instead.
@@ -16,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { glob } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, relative } from 'node:path';
+import { basename, dirname, join, matchesGlob, relative } from 'node:path';
 import { DiffNameStatus, simpleGit } from 'simple-git';
 
 // Each data package keeps its migrations in one folder; Kysely runs every file in it, in name order.
@@ -36,7 +37,7 @@ const git = simpleGit();
 const problems = [];
 let added = 0;
 
-for await (const folder of glob(MIGRATION_FOLDERS)) {
+for (const folder of await migrationFolders()) {
   const latestOnMain = (await migrationsOnMain(folder)).toSorted().at(-1);
   const { files } = await git.diffSummary(['--name-status', base, '--', folder]);
   const newMigrations = [];
@@ -64,6 +65,16 @@ if (problems.length > 0) {
   process.exit(1);
 }
 console.log(`Migrations OK: ${added} new, all passing Squawk; none on main changed.`);
+
+/**
+ * The migration folders on main and on this branch. Main's are included because a folder this branch moved or deleted
+ * is only there, and every migration in it needs refusing.
+ */
+async function migrationFolders() {
+  const filesOnMain = (await git.raw(['ls-tree', '-r', '-z', '--name-only', base])).split('\0');
+  const onMain = filesOnMain.map((file) => dirname(file)).filter((folder) => matchesGlob(folder, MIGRATION_FOLDERS));
+  return new Set([...onMain, ...(await Array.fromAsync(glob(MIGRATION_FOLDERS)))]);
+}
 
 /** File names of the migrations in this folder on main; none if the package is new in this PR. */
 async function migrationsOnMain(folder) {
