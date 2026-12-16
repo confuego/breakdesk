@@ -7,12 +7,12 @@ const FOUND = JSON.stringify({
   comments: [1],
 });
 
-/** The row above the prompt, as Claude Code draws it. */
+/** The row under the prompt, as Claude Code draws it. */
 const ROW = {
   plugin: 'pr-watch',
   surface: 'terminal',
-  component: 'AbovePrompt',
-  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80 },
+  component: 'StatusLine',
+  props: { text: 'my status line', isManaged: false, isWorking: false, maxRows: 5, columns: 80 },
 } as const;
 
 test('when the watcher finds feedback, the session is asked to run /pr-feedback', async ($, on) => {
@@ -218,7 +218,7 @@ test('when the watcher fails, "Try again" starts it again', async ($, on) => {
   expect((await stopping).text).toBe('Stopped watching for review feedback.');
 });
 
-test("the row above the prompt says what the watcher is doing, and goes when it's stopped", async ($, on) => {
+test("the row under the prompt says what the watcher is doing, and goes when it's stopped", async ($, on) => {
   const clock = mock.clock(on);
   let release: () => void = () => undefined;
   let finishCleanup: () => void = () => undefined;
@@ -226,7 +226,7 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
   on('session.start', (_, e) => ({ cwd: e.cwd }));
   on('ui.render', ($$, e) => {
     const { Text } = $$.ui.resolve(e);
-    return h(Text, null, 'nothing from the plugin');
+    return h(Text, null, 'my status line');
   });
   on('process.run', async () => {
     await new Promise<void>((finish) => {
@@ -244,12 +244,20 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
   const ui = await $.ui.mount(ROW);
-  const row = async () => (await ui.find({ type: 'Text' }))?.text;
-  expect(await row()).toBe('nothing from the plugin');
+  const row = async () => (await ui.find({ type: 'Text', text: /^pr-watch/u }))?.text;
+  expect(await row()).toBeUndefined();
 
   await $.command.run({ command: 'pr-watch', args: '' });
   await clock.advance(0);
   expect(await row()).toBe('pr-watch cleaning up old branches');
+  // The person's own status line stays, with the row under it.
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('my status line');
+
+  // Three lines of their own in a window with room for three: the row gives way.
+  const small = await $.ui.mount({ ...ROW, props: { ...ROW.props, text: 'one\ntwo\nthree', maxRows: 3 } });
+  expect(await small.find({ type: 'Text', text: /^pr-watch/u })).toBeUndefined();
+  expect(await small.find({ type: 'Text', text: 'my status line' })).toBeDefined();
+  await small.unmount();
 
   finishCleanup();
   await clock.advance(0);
@@ -259,7 +267,7 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
   const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
   release();
   await stopping;
-  expect(await row()).toBe('nothing from the plugin');
+  expect(await row()).toBeUndefined();
   await ui.unmount();
 });
 
@@ -293,7 +301,7 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await $.command.run({ command: 'pr-watch', args: '' });
   await clock.settle();
   const ui = await $.ui.mount(ROW);
-  const row = async () => (await ui.find({ type: 'Text' }))?.text;
+  const row = async () => (await ui.find({ type: 'Text', text: /^pr-watch/u }))?.text;
   expect(await row()).toBe('pr-watch new feedback on #45, waiting for Claude');
   expect((await ui.find({ type: 'Text', text: /^new feedback/u }))?.props.color).toBe('suggestion');
 
