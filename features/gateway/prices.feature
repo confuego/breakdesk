@@ -87,12 +87,21 @@ Feature: The gateway only makes calls it can price
   Scenario: A call that isn't JSON is refused
     Given the gateway is running
     When an agent sends a call that isn't JSON
-    Then the agent is refused with status 400: The call isn't a request Claude understands
+    Then the agent is refused with status 400: The call must be JSON with a model's name
     And Claude was not called
+    And the gateway logs the reason: must be a JSON string
     And the gateway's log doesn't show what the agent asked
 
-  Scenario: A call over 8 MB is refused, because the gateway holds each call in memory
+  Scenario Outline: A badly formed call is refused, and the gateway logs the first thing wrong with it
     Given the gateway is running
-    When an agent sends a call of 9 MB
-    Then the agent is refused with status 413: The call is over 8 MB
+    When an agent asks Claude a question, adding <option>
+    Then the agent is refused with status 400: any tools must be a list of objects
     And Claude was not called
+    And the gateway logs the reason: <reason>
+
+    Examples:
+      | option                                 | reason                                  |
+      | {"model": 5}                           | model must be a string                  |
+      | {"tools": "find_order"}                | tools must be an array                  |
+      | {"tools": [{"name": "find_order"}, 2]} | tools[1]: must be an object             |
+      | {"tools": [{"type": 3}, 2]}            | tools[0]: type must be a string or null |

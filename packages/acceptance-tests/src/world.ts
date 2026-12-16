@@ -10,8 +10,19 @@ import type { Seed } from './seed.ts';
 /** The budget a scenario's gateway has, unless its steps change it. */
 const BUDGET: BudgetFile = {
   limits: { monthly_usd: 50, daily_usd: 5 },
-  prices_usd_per_million_tokens: {
-    'claude-haiku-5-5': { input: 0.1, cache_write_5m: 0.125, cache_write_1h: 0.2, cache_read: 0.01, output: 0.5 },
+  max_call_mb: 8,
+  anthropic: {
+    models: {
+      'claude-haiku-5-5': {
+        prices_usd_per_million_tokens: {
+          input: 0.1,
+          cache_write_5m: 0.125,
+          cache_write_1h: 0.2,
+          cache_read: 0.01,
+          output: 0.5,
+        },
+      },
+    },
   },
 };
 
