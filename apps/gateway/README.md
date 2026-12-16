@@ -58,7 +58,9 @@ The gateway only makes a call if it can work out what the call costs. It refuses
 - **uses one of Anthropic's own tools,** such as web search. Tools the agent runs itself are fine.
 - **uses a beta feature** (the `anthropic-beta` header), because those can add options that cost extra.
 
-The refusal lists everything that's wrong with the call, up to five problems, so it can be fixed in one go.
+The refusal lists everything that's wrong with the call, up to five problems, so it can be fixed in one go. A call
+that's badly formed, such as one that isn't JSON, gets one fixed message instead. The gateway's log says exactly what
+was wrong with it.
 
 It also refuses a call that's too large, with status 413, because it holds each call in memory while it checks it. The
 largest size is `max_call_mb` in `budget.yaml`: 8 MB, twice the most text Claude can read in one call. To let one

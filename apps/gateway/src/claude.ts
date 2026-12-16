@@ -113,7 +113,8 @@ export function claudeRoutes(agents: Agents, models: Models, anthropic: Anthropi
   };
 
   // Which model a call is for is only known once it's read, so this stops reading at the largest limit any model has.
-  // `checkPrice` then applies the model's own.
+  // `checkPrice` then applies the model's own. Every model has a limit here: if the budget file doesn't give it one,
+  // `readBudget` gave it the file's `max_call_mb`.
   const largestMb = Math.max(...Array.from(models.values(), ({ maxCallMb }) => maxCallMb));
   const limitSize = defineMiddleware<{ Variables: CallVariables }>((c, next) =>
     bodyLimit({
@@ -126,11 +127,12 @@ export function claudeRoutes(agents: Agents, models: Models, anthropic: Anthropi
     const body = await c.req.text();
     const call = pricedCall(body, c.req.header('anthropic-beta'), models);
     if (call.isErr()) {
+      const { answer, logged } = call.error;
       log.warn(
-        { 'breakdesk.agent.name': c.var.agent.name, 'breakdesk.case.id': c.var.caseId, 'error.message': call.error },
+        { 'breakdesk.agent.name': c.var.agent.name, 'breakdesk.case.id': c.var.caseId, 'error.message': logged },
         "Refused a call the gateway can't price",
       );
-      return refuse(c, 400, 'invalid_request_error', call.error);
+      return refuse(c, 400, 'invalid_request_error', answer);
     }
     const { model, text } = call.value;
     if (Buffer.byteLength(body) > model.maxCallMb * BYTES_PER_MB) {
