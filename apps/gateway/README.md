@@ -30,22 +30,40 @@ const claude = new Anthropic({
 
 All come from the environment.
 
-| Setting                                  | Required | What it is                                                                   |
-| ---------------------------------------- | -------- | ---------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`                      | yes      | The key the gateway calls Anthropic with.                                    |
-| `AGENTS_FILE`                            | yes      | The agents file: who may call, and when each token expires (see below).      |
-| `ANTHROPIC_API_URL`                      | no       | Where Anthropic's API is. `https://api.anthropic.com` by default.            |
-| `BUDGET_FILE`                            | no       | The spending limits. [`budget.yaml`](budget.yaml) in this folder by default. |
-| `BUDGET_MONTHLY_USD`, `BUDGET_DAILY_USD` | no       | Limits that replace the budget file's, such as `25.00`.                      |
-| `PORT`                                   | no       | Where to listen. 8080 by default.                                            |
-| `LOG_LEVEL`                              | no       | `trace`, `debug`, `info` (the default), `warn`, `error` or `fatal`.          |
-| `DEPLOYMENT_ENVIRONMENT`                 | no       | Where it runs, written on every log line. `local` by default.                |
+| Setting                                  | Required | What it is                                                                                                       |
+| ---------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                      | yes      | The key the gateway calls Anthropic with.                                                                        |
+| `AGENTS_FILE`                            | yes      | The agents file: who may call, and when each token expires (see below).                                          |
+| `ANTHROPIC_API_URL`                      | no       | Where Anthropic's API is. `https://api.anthropic.com` by default.                                                |
+| `BUDGET_FILE`                            | no       | The spending limits and each model's prices (see below). [`budget.yaml`](budget.yaml) in this folder by default. |
+| `BUDGET_MONTHLY_USD`, `BUDGET_DAILY_USD` | no       | Limits that replace the budget file's, such as `25.00`.                                                          |
+| `PORT`                                   | no       | Where to listen. 8080 by default.                                                                                |
+| `LOG_LEVEL`                              | no       | `trace`, `debug`, `info` (the default), `warn`, `error` or `fatal`.                                              |
+| `DEPLOYMENT_ENVIRONMENT`                 | no       | Where it runs, written on every log line. `local` by default.                                                    |
 
 If a required setting is missing, or a file makes no sense, the gateway logs why and doesn't start. A typo is found
 when it starts, not by the first agent's call.
 
 The gateway reads these settings once, when it starts: to change one, change it and restart the gateway. Only the
 agents file is re-read while it runs (see below).
+
+## Which calls it refuses
+
+The gateway only makes a call if it can work out what the call costs. It refuses, with status 400, a call that:
+
+- **uses a model with no price.** [`budget.yaml`](budget.yaml) lists each model's prices. To let agents use another
+  model, add its prices from [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing).
+- **uses an option that can cost extra,** such as fast mode (`speed`) or running only in the US (`inference_geo`). The
+  options it allows are listed in [`priced-call.ts`](src/priced-call.ts).
+- **uses one of Anthropic's own tools,** such as web search. Tools the agent runs itself are fine.
+- **uses a beta feature** (the `anthropic-beta` header), because those can add options that cost extra.
+
+The refusal lists everything that's wrong with the call, up to five problems, so it can be fixed in one go.
+
+It also refuses a call over 8 MB, with status 413, because it holds each call in memory while it checks it. That's
+twice the most text Claude can read in one call.
+
+When Anthropic changes a price, change it in `budget.yaml` too, or the gateway counts the wrong cost.
 
 ## The agents file
 

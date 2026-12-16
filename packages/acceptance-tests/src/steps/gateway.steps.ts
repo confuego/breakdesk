@@ -6,7 +6,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import { parse, stringify } from 'yaml';
+import { parse } from 'yaml';
 import { createLogger, startGateway as gatewayStarted } from '@breakdesk/gateway';
 import { agentsFileText, mountSecret } from '../agents-file.ts';
 import { startFakeClaude } from '../fake-claude.ts';
@@ -22,13 +22,14 @@ const ErrorAnswerSchema = type({ type: "'error'", error: { type: 'string', messa
 const LogLineSchema = type('string.json.parse').to({ level: 'number', msg: 'string', '+': 'ignore' });
 
 Given('the budget file sets the monthly limit to {dollars}', (world, monthly) => {
-  world.gateway.budgetFile.limits.monthly_usd = monthly / 1_000_000;
+  world.gateway.budgetFile.setIn(['limits', 'monthly_usd'], monthly / 1_000_000);
 });
 
 // Each value is read as YAML, the way it would be if typed into the file: "fifty" is text, "-1.00" a number, and an
 // empty value means "not set".
 Given('the budget file sets the monthly limit to {string} and the daily limit to {string}', (world, monthly, daily) => {
-  world.gateway.budgetFile.limits = { monthly_usd: parse(monthly), daily_usd: parse(daily) };
+  world.gateway.budgetFile.setIn(['limits', 'monthly_usd'], parse(monthly));
+  world.gateway.budgetFile.setIn(['limits', 'daily_usd'], parse(daily));
 });
 
 Given('there is no budget file', (world) => {
@@ -67,7 +68,7 @@ async function startGateway(world: BreakdeskWorld) {
   gateway.tempDir ??= await mkdtemp(join(tmpdir(), 'breakdesk-gateway-'));
   const budgetFile = join(gateway.tempDir, 'budget.yaml');
   if (gateway.budgetFileText !== null) {
-    await writeFile(budgetFile, gateway.budgetFileText ?? stringify(gateway.budgetFile));
+    await writeFile(budgetFile, gateway.budgetFileText ?? gateway.budgetFile.toString());
   }
   const agentsFile =
     gateway.agentsFileMount === 'secret'

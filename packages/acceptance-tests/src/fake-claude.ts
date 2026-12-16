@@ -6,7 +6,13 @@ import { streamSSE } from 'hono/streaming';
 import { once } from 'node:events';
 
 /** What the fake Claude got: one entry per call, in order. */
-export type ReceivedCall = Readonly<{ headers: Readonly<Record<string, string>>; query: string; body: unknown }>;
+export type ReceivedCall = Readonly<{
+  headers: Readonly<Record<string, string>>;
+  query: string;
+  /** The call's JSON exactly as it was sent. */
+  text: string;
+  body: unknown;
+}>;
 
 /** How the fake Claude answers: with a message, or with an error such as Anthropic's 529 "overloaded". */
 export type FakeAnswer = { kind: 'message' } | { kind: 'error'; status: 500 | 529; type: string; message: string };
@@ -40,8 +46,9 @@ export async function startFakeClaude(): Promise<FakeClaude> {
   // Read by each call, so a step can change how the fake answers after it has started.
   let answerWith: FakeAnswer = { kind: 'message' };
   const app = new Hono().post('/v1/messages', async (c) => {
-    const body: unknown = await c.req.json();
-    calls.push({ headers: c.req.header(), query: new URL(c.req.url).search, body });
+    const text = await c.req.text();
+    const body: unknown = JSON.parse(text);
+    calls.push({ headers: c.req.header(), query: new URL(c.req.url).search, text, body });
     const answer = answerWith;
     if (answer.kind === 'error') {
       // A plain Response, because Hono's types don't list Anthropic's own 529 status.
@@ -65,9 +72,9 @@ export async function startFakeClaude(): Promise<FakeClaude> {
     const events: [string, unknown][] = [
       ['message_start', { type: 'message_start', message: { ...message, content: [], stop_reason: null, usage } }],
       ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
-      ...[TEXT.slice(0, 20), TEXT.slice(20)].map((text): [string, unknown] => [
+      ...[TEXT.slice(0, 20), TEXT.slice(20)].map((piece): [string, unknown] => [
         'content_block_delta',
-        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } },
       ]),
       ['content_block_stop', { type: 'content_block_stop', index: 0 }],
       [

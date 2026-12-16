@@ -4,3 +4,40 @@
 limits:
   monthly_usd: 50.00
   daily_usd: 5.00
+
+# What each model costs, in US dollars per million tokens. Agents can only call the models listed here. Copied on
+# 2026-12-15 from https://platform.claude.com/docs/en/about-claude/pricing: when Anthropic changes a price, change it
+# here too, or the gateway counts the wrong cost.
+#
+# - input: tokens in the question that aren't cached.
+# - cache_write_5m, cache_write_1h: tokens Claude stores so later calls can reuse them, for 5 minutes or 1 hour.
+# - cache_read: tokens reused from that store.
+# - output: tokens in Claude's answer, its thinking included.
+# - long_prompt: the prices for a whole call whose question, cached tokens included, is longer than `threshold_tokens`.
+#   A longer question isn't refused; it only costs more.
+prices_usd_per_million_tokens:
+  claude-opus-5-5:
+    input: 4.00
+    cache_write_5m: 5.00
+    cache_write_1h: 8.00
+    cache_read: 0.20
+    output: 20.00
+  claude-sonnet-5-5:
+    input: 2.00
+    cache_write_5m: 2.50
+    cache_write_1h: 4.00
+    cache_read: 0.10
+    output: 10.00
+  claude-haiku-5-5:
+    input: 0.10
+    cache_write_5m: 0.125
+    cache_write_1h: 0.20
+    cache_read: 0.01
+    output: 0.50
+    long_prompt:
+      threshold_tokens: 100000
+      input: 0.50
+      cache_write_5m: 0.625
+      cache_write_1h: 1.00
+      cache_read: 0.05
+      output: 2.50
