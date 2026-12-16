@@ -1,7 +1,7 @@
 // The pr-watch plugin: `/pr-watch` runs `pnpm exec pr-feedback watch` for this session, so each new piece of
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
-// - it shows what the watcher is doing in a row above the prompt, such as "pr-watch 2 open PRs, next check
+// - it shows what the watcher is doing in a row above the prompt, such as "✓ pr-watch 2 open PRs, next check
 //   10:33 PM", which costs no tokens. The full steps are in the watcher's log;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
@@ -20,6 +20,14 @@ const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
 
 /** What the row above the prompt shows. Null draws no row. */
 const status = atom({ plugin: 'pr-watch', key: 'status' } as const, null);
+
+/** The symbol at the start of the row for each state, in one of the theme's colours. */
+const ICONS = {
+  working: { symbol: '↻', color: 'inactive' },
+  waiting: { symbol: '✓', color: 'success' },
+  found: { symbol: '●', color: 'suggestion' },
+  failed: { symbol: '✗', color: 'error' },
+} as const;
 
 /** One run of the watcher, until it's stopped. */
 type Watching = {
@@ -80,9 +88,10 @@ export const register: Register = (on) => {
           );
       }
     };
+    const { symbol, color } = ICONS[now.kind];
     return (
       <Text wrap="truncate-end">
-        <Text weight="bold">pr-watch</Text> {details()}
+        <Text color={color}>{symbol}</Text> <Text weight="bold">pr-watch</Text> {details()}
       </Text>
     );
   });
