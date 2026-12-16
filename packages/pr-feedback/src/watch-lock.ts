@@ -1,5 +1,5 @@
 // Keeps `pr-feedback watch` to one run per repo on this computer, whoever starts it: a Claude session, the
-// pr-feedback-watch plugin or a person. Two would each report the same comment, because each keeps its own copy of
+// pr-watch plugin or a person. Two would each report the same comment, because each keeps its own copy of
 // what has been reported (watch.json) while it runs.
 //
 // The lock is an open SQLite transaction on an empty file. SQLite locks the file through the operating system, which

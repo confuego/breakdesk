@@ -1,4 +1,0 @@
-{
-  "name": "pr-feedback-watch",
-  "description": "Runs `pr-feedback watch` for the session: its progress in the status line, and /pr-feedback started when a pull request gets review feedback."
-}

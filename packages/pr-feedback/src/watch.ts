@@ -38,6 +38,11 @@ export type NewFeedback = {
   comments: number[];
 };
 
+/** A check that found nothing new, for a program that shows the watcher's progress. */
+export type Checked = { openPullRequests: number; nextCheckInSeconds: number };
+
+type WatchOptions = { intervalSeconds: number; path?: string; onNothingNew?: (checked: Checked) => void };
+
 type WatchError = FeedbackError | GitHubRequestFailed | WatchFileNotSaved;
 
 const OpenPullRequestSchema = type({ number: 'number', title: 'string', html_url: 'string', updated_at: 'string' })
@@ -85,7 +90,7 @@ export function watchFilePath(env: NodeJS.ProcessEnv = process.env): string {
  */
 export async function watch(
   session: BotSession,
-  options: { intervalSeconds: number; path?: string },
+  options: WatchOptions,
 ): Promise<Result<NewFeedback, WatchError | WatcherAlreadyRunning | WatchLockFailed>> {
   const lock = await lockWatching(session.repo);
   if (lock.isErr()) return Result.err(lock.error);
@@ -98,7 +103,7 @@ export async function watch(
 
 async function waitForFeedback(
   session: BotSession,
-  { intervalSeconds, path = watchFilePath() }: { intervalSeconds: number; path?: string },
+  { intervalSeconds, path = watchFilePath(), onNothingNew }: WatchOptions,
 ): Promise<Result<NewFeedback, WatchError>> {
   const { log, repo } = session;
   log.info(`Watching ${repo} for new feedback on ${session.author.name}'s pull requests, every ${intervalSeconds}s`);
@@ -111,6 +116,9 @@ async function waitForFeedback(
       const newFeedback = yield* found;
       yield* saved;
       if (newFeedback !== undefined) return Result.ok(newFeedback);
+      // After a check, the file lists every open pull request the bot opened in this repo.
+      const openPullRequests = Object.keys(watchFile[repo] ?? {}).length;
+      onNothingNew?.({ openPullRequests, nextCheckInSeconds: intervalSeconds });
       await sleep(intervalSeconds * 1000);
     }
   });
