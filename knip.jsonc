@@ -15,5 +15,9 @@
       // Nx Release loads @nx/js by path to version the TypeScript packages; nothing imports it.
       "ignoreDependencies": ["quickpickle", "@nx/js"],
     },
+    "packages/migrations": {
+      // CI runs to-migration-sql.ts by its path, so no package.json command leads knip to it.
+      "entry": ["scripts/*.ts"],
+    },
   },
 }

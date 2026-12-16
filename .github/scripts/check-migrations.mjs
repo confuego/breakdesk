@@ -7,7 +7,7 @@
 //      that sorts before one it already ran, so a PR that falls behind would fail its deploy.
 //      Rebase and renumber instead.
 //   3. A new migration passes Squawk (.squawk.toml), which flags changes that lock busy tables, lose data
-//      or break the running app. Its SQL comes from the package's scripts/to-migration-sql.ts.
+//      or break the running app. Its SQL comes from packages/migrations/scripts/to-migration-sql.ts.
 //
 //   node .github/scripts/check-migrations.mjs origin/main
 import { execFileSync } from 'node:child_process';
@@ -62,9 +62,8 @@ async function migrationsOnMain(folder) {
 
 /** Writes the package's migrations as SQL, and runs Squawk on the new ones. Squawk prints what it finds. */
 function squawkPasses(folder, names) {
-  const packageDir = folder.replace(/\/src\/migrations$/, '');
   const sqlDir = mkdtempSync(join(tmpdir(), 'migration-sql-'));
-  execFileSync('node', [join(packageDir, 'scripts/to-migration-sql.ts'), sqlDir], { stdio: 'inherit' });
+  execFileSync('node', ['packages/migrations/scripts/to-migration-sql.ts', folder, sqlDir], { stdio: 'inherit' });
   try {
     execFileSync(
       'squawk',

@@ -110,7 +110,7 @@ exit 1''' % script]
 local_resource(
     'oms-migrations',
     cmd=as_db_owner('migrate'),
-    deps=['packages/oms-data/src/migrations', 'packages/oms-data/src/migrate.ts'],
+    deps=['packages/oms-data/src/migrations', 'packages/migrations/src/migrate.ts'],
     resource_deps=['breakdesk-pg'],
     labels=['data'],
 )

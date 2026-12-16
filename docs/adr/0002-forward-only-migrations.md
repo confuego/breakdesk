@@ -202,9 +202,9 @@ On every PR, CI runs these checks besides the normal tests:
   (`.github/scripts/check-migrations.mjs`).
 - **New migrations pass [Squawk](https://squawkhq.com)**, a linter for Postgres migrations. It flags statements
   that break the running app or lock busy tables: dropping or renaming a column, adding a required column or a
-  constraint the wrong way, a missing timeout, a blocking index. Squawk reads SQL, so each data package's
-  `scripts/to-migration-sql.ts` compiles its TypeScript migrations to SQL first, without a database. A
-  contract step that has to drop a column says so in the migration, with the reason:
+  constraint the wrong way, a missing timeout, a blocking index. Squawk reads SQL, so
+  `packages/migrations/scripts/to-migration-sql.ts` compiles the TypeScript migrations to SQL first, without a
+  database. A contract step that has to drop a column says so in the migration, with the reason:
   `// squawk-ignore ban-drop-column: no running version reads symbol any more`.
 - **`main`'s code still works on this PR's schema.** CI checks out `main`, copies in the PR's migrations and
   chart values, and runs `main`'s business scenarios. This is the rollback: last release's code on the new

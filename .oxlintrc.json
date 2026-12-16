@@ -77,7 +77,7 @@
   "ignorePatterns": ["node_modules", "dist", "coverage", "study", "python"],
   "overrides": [
     {
-      "files": ["packages/*-data/**"],
+      "files": ["packages/*-data/**", "packages/migrations/**"],
       "rules": {
         "no-restricted-imports": "off"
       }

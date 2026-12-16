@@ -1,13 +1,9 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { sql, type Kysely } from 'kysely';
 import { FileMigrationProvider, Migrator, type Migration } from 'kysely/migration';
 import type { Result } from './result.ts';
-import type { Database } from './schema.ts';
-
-/** Every file in this folder is a migration, named by its file name and applied in name order. */
-const MIGRATIONS_FOLDER = fileURLToPath(new URL('./migrations', import.meta.url));
 
 /**
  * Run at the start of every migration, inside its transaction, so no migration can freeze the app:
@@ -35,29 +31,18 @@ export class MigrationFailed extends Error {
 }
 
 /**
- * Applies every pending migration, in one transaction: on failure nothing is applied.
+ * Applies every pending migration in `folder`, in one transaction: on failure nothing is applied.
  * Returns the names of the migrations it applied (none if the database was up to date).
+ * Every file in the folder is a migration, named by its file name and applied in name order.
+ *
+ *   await migrate(db, join(import.meta.dirname, 'migrations'));
  */
-export async function migrate(db: Kysely<Database>): Promise<Result<string[], MigrationFailed>> {
-  const notMigrations: string[] = [];
-  const provider = new FileMigrationProvider({
-    fs,
-    path,
-    migrationFolder: MIGRATIONS_FOLDER,
-    import: (file) => import(pathToFileURL(file).href),
-    onFileIgnored: (file, reason) => {
-      if (reason === 'NotMigration') notMigrations.push(file);
-    },
-  });
-  // A file in the folder that isn't a migration would be skipped silently, so refuse to run at all.
-  const migrations = await provider.getMigrations();
-  if (notMigrations.length > 0) {
-    const message = `Not a migration (no exported up function): ${notMigrations.join(', ')}`;
-    return { ok: false, error: new MigrationFailed(message, undefined) };
-  }
+export async function migrate<DB>(db: Kysely<DB>, folder: string): Promise<Result<string[], MigrationFailed>> {
+  const migrations = await readMigrations(folder);
+  if (!migrations.ok) return migrations;
 
   const withTimeouts = Object.fromEntries(
-    Object.entries(migrations).map(([name, migration]): [string, Migration] => [
+    Object.entries(migrations.value).map(([name, migration]): [string, Migration] => [
       name,
       {
         up: async (tx) => {
@@ -75,4 +60,28 @@ export async function migrate(db: Kysely<Database>): Promise<Result<string[], Mi
     return { ok: false, error: new MigrationFailed(message, failed, error) };
   }
   return { ok: true, value: results.map((r) => r.migrationName) };
+}
+
+/**
+ * The migrations in `folder`, by name (the file name without its extension). A code file with no `up` function is an
+ * error, because skipping it would hide that it never runs.
+ */
+export async function readMigrations(folder: string): Promise<Result<Record<string, Migration>, MigrationFailed>> {
+  const notMigrations: string[] = [];
+  const provider = new FileMigrationProvider({
+    fs,
+    path,
+    migrationFolder: folder,
+    import: (file) => import(pathToFileURL(file).href),
+    onFileIgnored: (file, reason) => {
+      if (reason === 'NotMigration') notMigrations.push(file);
+    },
+  });
+  // A file in the folder that isn't a migration would be skipped silently, so refuse to run at all.
+  const migrations = await provider.getMigrations();
+  if (notMigrations.length > 0) {
+    const message = `Not a migration (no exported up function): ${notMigrations.join(', ')}`;
+    return { ok: false, error: new MigrationFailed(message, undefined) };
+  }
+  return { ok: true, value: migrations };
 }

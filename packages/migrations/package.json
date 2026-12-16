@@ -1,0 +1,25 @@
+{
+  "name": "@breakdesk/migrations",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "oxlint --type-aware --config ../../.oxlintrc.json .",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "kysely": "0.29.9"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "commander": "15.1.0"
+  },
+  "nx": {
+    "tags": [
+      "type:library"
+    ]
+  }
+}

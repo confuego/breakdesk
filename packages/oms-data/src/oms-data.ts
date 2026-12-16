@@ -1,9 +1,9 @@
+import { migrate, type MigrationFailed, type Result } from '@breakdesk/migrations';
 import { Kysely, PostgresDialect } from 'kysely';
+import { join } from 'node:path';
 import { Pool, type CustomTypesConfig, type PoolConfig, types } from 'pg';
-import { migrate, type MigrationFailed } from './migrate.ts';
 import { AllocationRepository } from './repositories/allocation-repository.ts';
 import { OrderRepository } from './repositories/order-repository.ts';
-import type { Result } from './result.ts';
 import type { Database } from './schema.ts';
 
 /**
@@ -35,7 +35,8 @@ export class OmsData {
    * Run by the deploy step and by the tests' global setup.
    */
   migrate(): Promise<Result<string[], MigrationFailed>> {
-    return migrate(this.#db);
+    // `import.meta.dirname` is the folder this file is in, wherever the program was started from.
+    return migrate(this.#db, join(import.meta.dirname, 'migrations'));
   }
 
   async close(): Promise<void> {
