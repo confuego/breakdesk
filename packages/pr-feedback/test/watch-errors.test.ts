@@ -1,4 +1,4 @@
-// What `pr-feedback watch` prints for the pr-feedback-watch plugin, as JSON on stdout: why it failed (people read the
+// What `pr-feedback watch` prints for the pr-watch plugin, as JSON on stdout: why it failed (people read the
 // same error on stderr), and its progress.
 import { http, HttpResponse } from 'msw';
 import { describe, expect, test, vi } from 'vitest';

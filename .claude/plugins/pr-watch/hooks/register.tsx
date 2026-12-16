@@ -1,4 +1,4 @@
-// The pr-feedback-watch plugin: `/pr-watch` runs `pnpm exec pr-feedback watch` for this session, so each new piece of
+// The pr-watch plugin: `/pr-watch` runs `pnpm exec pr-feedback watch` for this session, so each new piece of
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows what the watcher is doing in a dim row above the prompt, such as "pr-watch: 2 open PRs, next check
@@ -18,7 +18,7 @@ const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
 const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
 
 /** What the row above the prompt says after "pr-watch:". Null draws no row. */
-const status = atom({ plugin: 'pr-feedback-watch', key: 'status' } as const, null);
+const status = atom({ plugin: 'pr-watch', key: 'status' } as const, null);
 
 /** One run of the watcher, until it's stopped. */
 type Watching = {

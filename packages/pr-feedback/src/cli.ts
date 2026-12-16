@@ -120,7 +120,7 @@ async function botSession(
 type CommandError = Error & { readonly _tag: string };
 
 /**
- * Prints why `watch` failed as JSON, for the program that started it (the pr-feedback-watch plugin), e.g.
+ * Prints why `watch` failed as JSON, for the program that started it (the pr-watch plugin), e.g.
  * `{ "error": { "code": "SettingsMissing", "message": "No settings file at …", "fix": "Run `pnpm pr-feedback setup` …" } }`.
  * There's no `fix` when there's nothing the person can do. People read the same error on stderr.
  */

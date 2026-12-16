@@ -6,7 +6,7 @@ argument-hint: <pr> [chat|pr|inbox]
 
 # /pr-feedback
 
-To start this by itself whenever one of the bot's PRs gets feedback, use the repo's `pr-feedback-watch` plugin
+To start this by itself whenever one of the bot's PRs gets feedback, use the repo's `pr-watch` plugin
 (`.claude/plugins/`). Each person sets it up once on their computer:
 
 1. In the repo, run `pnpm pr-feedback setup`. It connects a GitHub App, which becomes the bot, and shows how to create
@@ -14,7 +14,7 @@ To start this by itself whenever one of the bot's PRs gets feedback, use the rep
 2. In a Claude Code terminal session, install the plugin:
 
    ```
-   /plugin install pr-feedback-watch --marketplace confuego/breakdesk
+   /plugin install pr-watch --marketplace confuego/breakdesk
    ```
 
 Then type `/pr-watch [inbox|chat|pr]` to start watching, and `/pr-watch stop` to stop. Installing the plugin doesn't

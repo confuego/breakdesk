@@ -1,4 +1,4 @@
-// Run with `claude plugin test .claude/plugins/pr-feedback-watch`. The hooks below stand for Claude Code and for
+// Run with `claude plugin test .claude/plugins/pr-watch`. The hooks below stand for Claude Code and for
 // the commands the plugin runs: `pr-feedback cleanup` and `pr-feedback watch` are faked, never run.
 import { expect, mock, test } from 'claude-code/testing';
 
@@ -9,7 +9,7 @@ const FOUND = JSON.stringify({
 
 /** The row above the prompt, as Claude Code draws it. */
 const ROW = {
-  plugin: 'pr-feedback-watch',
+  plugin: 'pr-watch',
   surface: 'terminal',
   component: 'AbovePrompt',
   props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80 },

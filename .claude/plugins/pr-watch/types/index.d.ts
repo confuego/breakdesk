@@ -5,6 +5,6 @@ export type Status = string | null;
 
 declare module 'claude-code' {
   interface PluginState {
-    'pr-feedback-watch': { status: Status };
+    'pr-watch': { status: Status };
   }
 }

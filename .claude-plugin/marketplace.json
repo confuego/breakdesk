@@ -1,5 +1,6 @@
 {
   "name": "breakdesk",
   "owner": { "name": "confuego" },
-  "plugins": [{ "name": "pr-feedback-watch", "source": "./.claude/plugins/pr-feedback-watch" }]
+  "plugins": [{ "name": "pr-watch", "source": "./.claude/plugins/pr-watch" }],
+  "renames": { "pr-feedback-watch": "pr-watch" }
 }
