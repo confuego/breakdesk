@@ -10,9 +10,10 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Command } from 'commander';
-import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
+import { Kysely } from 'kysely';
 import type { Migration } from 'kysely/migration';
 import { readMigrations, setMigrationTimeouts } from '../src/migrate.ts';
+import { noDatabase } from './no-database.ts';
 
 await new Command('to-migration-sql.ts')
   .description('write the SQL each migration in a folder runs, one file per migration')
@@ -46,12 +47,7 @@ function squawkIgnores(source: string): string[] {
 async function sqlOf(migration: Migration): Promise<string[]> {
   const statements: string[] = [];
   const db = new Kysely<unknown>({
-    dialect: {
-      createAdapter: () => new PostgresAdapter(),
-      createDriver: () => new DummyDriver(),
-      createIntrospector: (k) => new PostgresIntrospector(k),
-      createQueryCompiler: () => new PostgresQueryCompiler(),
-    },
+    dialect: noDatabase,
     // Not for logging: this is how Kysely hands over each statement it runs. A failure is also thrown.
     log: (event) => {
       if (event.level === 'query') statements.push(`${event.query.sql};`);
