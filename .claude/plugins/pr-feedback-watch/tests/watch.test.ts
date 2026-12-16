@@ -7,8 +7,15 @@ const FOUND = JSON.stringify({
   comments: [1],
 });
 
+/** The row above the prompt, as Claude Code draws it. */
+const ROW = {
+  plugin: 'pr-feedback-watch',
+  surface: 'terminal',
+  component: 'AbovePrompt',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80 },
+} as const;
+
 test('when the watcher finds feedback, the session is asked to run /pr-feedback', async ($, on) => {
-  const statuses: (string | undefined)[] = [];
   const toasts: string[] = [];
   const prompts: string[] = [];
   let watches = 0;
@@ -17,7 +24,6 @@ test('when the watcher finds feedback, the session is asked to run /pr-feedback'
   const secondStarted = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('ui.status', (_, e) => (statuses.push(e.text), { value: undefined }));
     on('ui.toast', (_, e) => (toasts.push(e.text ?? ''), { value: undefined }));
     on('prompt.submit', (_, e) => (prompts.push(e.text), { text: e.text }));
     on('process.run', () => ({ value: { exitCode: 0, stdout: 'Deleted branch feat/old (PR #40)\n', stderr: '' } }));
@@ -25,7 +31,7 @@ test('when the watcher finds feedback, the session is asked to run /pr-feedback'
       watches += 1;
       yield { stream: 'stderr', text: 'pr-feedback: Reading the review threads on confuego/breakdesk#45\n' };
       if (watches === 1) {
-        yield { stream: 'stdout', text: FOUND };
+        yield { stream: 'stdout', text: `${FOUND}\n` };
         return { value: { code: 0, signal: null } };
       }
       resolve();
@@ -40,7 +46,6 @@ test('when the watcher finds feedback, the session is asked to run /pr-feedback'
 
   await secondStarted;
   expect(prompts).toEqual([expect.stringContaining('Run /pr-feedback 45 inbox')]);
-  expect(statuses).toContain('pr-feedback: Reading the review threads on confuego/breakdesk#45');
   expect(toasts).toContain('Deleted branch feat/old (PR #40)');
 
   // Stop answers once the watcher has ended, so the test lets the fake watcher end first.
@@ -64,7 +69,6 @@ test("when the watcher can't run at all, a toast says why, and it stops", async 
   const toasted = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('ui.status', () => ({ value: undefined }));
     on('ui.toast', (_, e) => (toasts.push(e.text ?? ''), resolve(), { value: undefined }));
     on('process.run', () => ({ deny: 'pnpm is not installed' }));
   });
@@ -73,7 +77,7 @@ test("when the watcher can't run at all, a toast says why, and it stops", async 
   await $.command.run({ command: 'pr-watch', args: '' });
   await toasted;
 
-  expect(toasts).toEqual([expect.stringContaining('pr-feedback watch stopped:')]);
+  expect(toasts).toEqual([expect.stringContaining('The watcher stopped:')]);
   const again = await $.command.run({ command: 'pr-watch', args: 'stop' });
   expect(again.text).toBe("The watcher isn't running.");
 });
@@ -86,12 +90,11 @@ test('when the watcher fails it asks, and "Stop watching" stops it', async ($, o
   const asked = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('ui.status', () => ({ value: undefined }));
     on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
     on('process.spawn', async function* (_$, _e, _next) {
       watches += 1;
       // An error with nothing the person can do about it has no `fix`.
-      yield { stream: 'stdout', text: '{"error":{"code":"GitHubRequestFailed","message":"No answer from GitHub"}}' };
+      yield { stream: 'stdout', text: '{"error":{"code":"GitHubRequestFailed","message":"No answer from GitHub"}}\n' };
       return { value: { code: 1, signal: null } };
     });
     on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
@@ -108,7 +111,7 @@ test('when the watcher fails it asks, and "Stop watching" stops it', async ($, o
   await clock.advance(0);
 
   expect(watches).toBe(1);
-  expect(questions).toEqual(['pr-feedback watch failed: No answer from GitHub. What now?']);
+  expect(questions).toEqual(['pr-watch failed: No answer from GitHub. What now?']);
   expect((await $.command.run({ command: 'pr-watch', args: 'stop' })).text).toBe("The watcher isn't running.");
 });
 
@@ -118,7 +121,6 @@ test("when the watcher fails, the question shows pr-feedback's error and how to 
   const asked = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('ui.status', () => ({ value: undefined }));
     on('process.run', (_, e) => (commands.push(e.argv), { value: { exitCode: 0, stdout: '', stderr: '' } }));
     on('process.spawn', async function* (_$, e, _next) {
       commands.push(e.argv);
@@ -132,7 +134,7 @@ test("when the watcher fails, the question shows pr-feedback's error and how to 
       });
       // The JSON can arrive in more than one piece.
       yield { stream: 'stdout', text: printed.slice(0, 30) };
-      yield { stream: 'stdout', text: printed.slice(30) };
+      yield { stream: 'stdout', text: `${printed.slice(30)}\n` };
       return { value: { code: 1, signal: null } };
     });
     on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
@@ -148,13 +150,13 @@ test("when the watcher fails, the question shows pr-feedback's error and how to 
   await asked;
 
   expect(questions).toEqual([
-    'pr-feedback watch failed: No settings file at /config.json. ' +
+    'pr-watch failed: No settings file at /config.json. ' +
       'Run `pnpm pr-feedback setup` to connect a bot to this repo. What now?',
   ]);
   // Run with `pnpm exec`: as a script, pnpm would add its own lines to what pr-feedback prints.
   expect(commands).toEqual([
     ['pnpm', 'exec', 'pr-feedback', 'cleanup'],
-    ['pnpm', 'exec', 'pr-feedback', 'watch'],
+    ['pnpm', 'exec', 'pr-feedback', 'watch', '--progress'],
   ]);
 });
 
@@ -163,7 +165,6 @@ test('when the watcher ends without saying why, the question says where its log 
   const asked = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('ui.status', () => ({ value: undefined }));
     on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
     on('process.spawn', async function* (_$, _e, _next) {
       yield { stream: 'stderr', text: 'TypeError: something broke\n    at watch.ts:1:1\n' };
@@ -182,7 +183,7 @@ test('when the watcher ends without saying why, the question says where its log 
   await asked;
 
   expect(questions).toEqual([
-    "pr-feedback watch failed: it ended with code 1 and didn't say why. " +
+    "pr-watch failed: it ended with code 1 and didn't say why. " +
       'Its log is ~/.local/state/pr-feedback/pr-feedback.log. What now?',
   ]);
 });
@@ -193,7 +194,6 @@ test('when the watcher fails, "Try again" starts it again', async ($, on) => {
   const secondStarted = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('ui.status', () => ({ value: undefined }));
     on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
     on('process.spawn', async function* (_$, _e, _next) {
       watches += 1;
@@ -216,4 +216,85 @@ test('when the watcher fails, "Try again" starts it again', async ($, on) => {
   const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
   releaseSecond();
   expect((await stopping).text).toBe('Stopped watching for review feedback.');
+});
+
+test("the row above the prompt says what the watcher is doing, and goes when it's stopped", async ($, on) => {
+  const clock = mock.clock(on);
+  let release: () => void = () => undefined;
+  let finishCleanup: () => void = () => undefined;
+  on('command.register', () => ({ value: { command: 'pr-watch' } }));
+  on('session.start', (_, e) => ({ cwd: e.cwd }));
+  on('ui.render', ($$, e) => {
+    const { Text } = $$.ui.resolve(e);
+    return h(Text, null, 'nothing from the plugin');
+  });
+  on('process.run', async () => {
+    await new Promise<void>((finish) => (finishCleanup = finish));
+    return { value: { exitCode: 0, stdout: '', stderr: '' } };
+  });
+  on('process.spawn', async function* (_$, _e, _next) {
+    // A step for the log, which the row leaves out.
+    yield { stream: 'stderr', text: 'pr-feedback: Reading the review threads on confuego/breakdesk#45\n' };
+    yield { stream: 'stdout', text: '{"checked":{"openPullRequests":2,"nextCheckInSeconds":120}}\n' };
+    await new Promise<void>((end) => (release = end));
+    return { value: { code: null, signal: 'SIGTERM' } };
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  const ui = await $.ui.mount(ROW);
+  const row = async () => (await ui.find({ type: 'Text' }))?.text;
+  expect(await row()).toBe('nothing from the plugin');
+
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.advance(0);
+  expect(await row()).toBe('pr-watch: cleaning up old branches');
+
+  finishCleanup();
+  await clock.advance(0);
+  const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now() + 120_000);
+  expect(await row()).toBe(`pr-watch: 2 open PRs, next check ${time}`);
+
+  const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
+  release();
+  await stopping;
+  expect(await row()).toBe('nothing from the plugin');
+  await ui.unmount();
+});
+
+test("the row doesn't promise another check after the watcher finds feedback or fails", async ($, on) => {
+  const clock = mock.clock(on);
+  const checked = '{"checked":{"openPullRequests":2,"nextCheckInSeconds":120}}\n';
+  const ends = [`${checked}${FOUND}\n`, `${checked}{"error":{"code":"GitHubRequestFailed","message":"No answer"}}\n`];
+  let startTurn: () => void = () => undefined;
+  let answer: () => void = () => undefined;
+  on('command.register', () => ({ value: { command: 'pr-watch' } }));
+  on('session.start', (_, e) => ({ cwd: e.cwd }));
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+  on('process.spawn', async function* (_$, _e, _next) {
+    yield { stream: 'stdout', text: ends.shift() ?? '' };
+    return { value: { code: 1, signal: null } };
+  });
+  on('prompt.submit', async (_, e) => {
+    await new Promise<void>((start) => (startTurn = start));
+    return { text: e.text };
+  });
+  on('tool.call', { tool: 'AskUserQuestion' }, async (_, e) => {
+    await new Promise<void>((answered) => (answer = answered));
+    return { result: { questions: e.questions, answers: { [e.questions[0]?.question ?? '']: 'Stop watching' } } };
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.settle();
+  const ui = await $.ui.mount(ROW);
+  const row = async () => (await ui.find({ type: 'Text' }))?.text;
+  expect(await row()).toBe('pr-watch: new feedback on #45, waiting for Claude');
+
+  startTurn();
+  await clock.settle();
+  expect(await row()).toBe('pr-watch: stopped, waiting for your answer');
+
+  answer();
+  await clock.settle();
+  await ui.unmount();
 });

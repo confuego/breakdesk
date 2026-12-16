@@ -1,5 +1,5 @@
-// What `pr-feedback watch` prints when it fails: JSON on stdout, which the pr-feedback-watch plugin reads, and the same
-// error on stderr for people.
+// What `pr-feedback watch` prints for the pr-feedback-watch plugin, as JSON on stdout: why it failed (people read the
+// same error on stderr), and its progress.
 import { http, HttpResponse } from 'msw';
 import { describe, expect, test, vi } from 'vitest';
 import { github, pr } from './harness.ts';
@@ -27,4 +27,21 @@ describe('when pr-feedback watch fails', () => {
     expect(exitCode).toBe(1);
     expect(JSON.parse(stdout)).toEqual({ error: { code: 'GitHubRequestFailed', message } });
   });
+});
+
+test('with --progress, prints one line of JSON for each check that finds nothing new, and one for the result', async () => {
+  const pulls = 'https://api.github.com/repos/:owner/:repo/pulls';
+  // Two checks find no pull requests, then GitHub refuses the third.
+  github.use(
+    http.get(pulls, () => HttpResponse.json([]), { once: true }),
+    http.get(pulls, () => HttpResponse.json([]), { once: true }),
+    http.get(pulls, () => HttpResponse.json({ message: 'Bad credentials' }, { status: 401 })),
+  );
+  const { stdout } = await pr('watch', '--every', '0.01', '--progress');
+  const lines = stdout.trimEnd().split('\n');
+  const nothingNew = { checked: { openPullRequests: 0, nextCheckInSeconds: 0.01 } };
+  const printed = lines.map((line): unknown => JSON.parse(line));
+  expect(printed).toHaveLength(3);
+  expect(printed.slice(0, 2)).toEqual([nothingNew, nothingNew]);
+  expect(printed[2]).toMatchObject({ error: { code: 'GitHubRequestFailed' } });
 });

@@ -124,10 +124,10 @@ type CommandError = Error & { readonly _tag: string };
  * `{ "error": { "code": "SettingsMissing", "message": "No settings file at …", "fix": "Run `pnpm pr-feedback setup` …" } }`.
  * There's no `fix` when there's nothing the person can do. People read the same error on stderr.
  */
-function printError(error: CommandError): void {
+function printError(error: CommandError, print: (value: object) => void): void {
   const { _tag: code } = error;
   const details = { code, message: withReason(error), fix: howToFix(error) };
-  process.stdout.write(`${JSON.stringify({ error: details }, null, 2)}\n`);
+  print({ error: details });
 }
 
 /** What to do about an error that stops the bot session starting, when there's something the person can do. */
@@ -279,16 +279,30 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
         'and exit; if it fails, print the error as JSON',
     )
     .option('--every <seconds>', 'how often to check GitHub', seconds, 120)
-    .action(async (options: { every: number }) => {
-      const session = await botSession(stderr, undefined, printError);
+    .option('--progress', 'also print a line of JSON after each check that finds nothing; the result is one line too')
+    .action(async (options: { every: number; progress?: true }) => {
+      const indent = options.progress === true ? 0 : 2;
+      const print = (value: object) => {
+        process.stdout.write(`${JSON.stringify(value, null, indent)}\n`);
+      };
+      const session = await botSession(stderr, undefined, (error) => {
+        printError(error, print);
+      });
       if (session === undefined) return;
-      const found = await watch(session, { intervalSeconds: options.every });
+      const found = await watch(session, {
+        intervalSeconds: options.every,
+        ...(options.progress === true && {
+          onNothingNew: (checked) => {
+            print({ checked });
+          },
+        }),
+      });
       if (found.isErr()) {
         fail(session.log, withReason(found.error));
-        printError(found.error);
+        printError(found.error, print);
         return;
       }
-      process.stdout.write(`${JSON.stringify(found.value, null, 2)}\n`);
+      print(found.value);
     });
   program
     .command('setup')
