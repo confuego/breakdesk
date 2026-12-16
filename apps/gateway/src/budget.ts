@@ -47,8 +47,8 @@ const TokenPricesSchema = type({
 const ModelPricesSchema = TokenPricesSchema.and({
   /** Some models cost more when the question is long. These prices then replace all the others for that call. */
   'long_prompt?': TokenPricesSchema.and({
-    /** The longest question, cached tokens included, that still gets the normal prices. A longer one isn't refused. */
-    token_limit: 'number.integer > 0',
+    /** A question with more tokens than this, cached ones included, costs these prices. It isn't refused. */
+    threshold_tokens: 'number.integer > 0',
   }),
 });
 

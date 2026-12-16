@@ -24,13 +24,13 @@ Feature: The gateway only makes calls it can price
     Then it refuses to start, saying: <problem>
 
     Examples:
-      | kind        | price              | problem                                                |
-      | output      |                    | output must be                                         |
-      | output      | 0                  | output must be a price above zero                      |
-      | output      | -1                 | output must be a number of dollars that isn't negative |
-      | cache_read  | cheap              | cache_read must be a number of dollars                 |
-      | outputs     | 5                  | outputs must be removed                                |
-      | long_prompt | {token_limit: 100} | long_prompt.input must be                              |
+      | kind        | price                   | problem                                                |
+      | output      |                         | output must be                                         |
+      | output      | 0                       | output must be a price above zero                      |
+      | output      | -1                      | output must be a number of dollars that isn't negative |
+      | cache_read  | cheap                   | cache_read must be a number of dollars                 |
+      | outputs     | 5                       | outputs must be removed                                |
+      | long_prompt | {threshold_tokens: 100} | long_prompt.input must be                              |
 
   Scenario: A call to a model with no price is refused, and Claude is never called
     Given the gateway is running
