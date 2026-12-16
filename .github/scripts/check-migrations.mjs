@@ -22,7 +22,11 @@ import { DiffNameStatus, simpleGit } from 'simple-git';
 // Each data package keeps its migrations in one folder; Kysely runs every file in it, in name order.
 const MIGRATION_FOLDERS = 'packages/*-data/src/migrations';
 
-/** A new migration's path inside its folder: a number of three digits, then lowercase words joined by dashes. */
+/**
+ * A new migration's path inside its folder: a number of three digits, then lowercase words joined by dashes. It's
+ * checked against the path, not only the file's name: `drafts/003-drop-symbol.ts` has a good name, but the `drafts/`
+ * in front means it doesn't match.
+ */
 const MIGRATION_NAME = /^\d{3}-[a-z0-9]+(?:-[a-z0-9]+)*\.ts$/u;
 
 const base = process.argv[2];

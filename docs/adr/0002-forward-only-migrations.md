@@ -66,7 +66,18 @@ that reshapes the schema or the data.
 **Migrations run in order, once.**
 
 - Names are a sequence number and lowercase words (`002-add-notes.ts`), and Kysely applies them in name order. CI
-  refuses other names and files in subfolders, because some of them got past its checks.
+  refuses other names and files in subfolders, because some of them got past its checks. If a PR added these, for
+  example:
+
+  ```
+  packages/oms-data/src/migrations/
+  ├── 001-orders-allocations.ts
+  ├── 002-add-notes.ts           accepted
+  ├── 003-drop[a].ts             refused: Squawk reads [a] as a pattern and skips the file
+  └── drafts/
+      └── 003-drop-symbol.ts     refused: Kysely doesn't look in subfolders, so it would never run
+  ```
+
 - Kysely refuses to run a migration whose name sorts before one already applied, so an out-of-order deploy
   fails before it changes anything.
 - Kysely takes a lock in the database before migrating (a Postgres advisory lock), so two deploys starting
