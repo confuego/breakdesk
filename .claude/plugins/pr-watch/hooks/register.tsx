@@ -1,7 +1,7 @@
 // The pr-watch plugin: `/pr-watch` runs `pnpm exec pr-feedback watch` for this session, so each new piece of
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
-// - it shows what the watcher is doing in a row under the prompt, such as "pr-watch 2 open PRs, next check
+// - it shows what the watcher is doing in a row above the prompt, such as "pr-watch 2 open PRs, next check
 //   10:33 PM", which costs no tokens. The full steps are in the watcher's log;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
@@ -18,7 +18,7 @@ const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
 /** Where pr-feedback keeps its log, unless XDG_STATE_HOME says otherwise (packages/pr-feedback/src/log.ts). */
 const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
 
-/** What the row under the prompt shows. Null draws no row. */
+/** What the row above the prompt shows. Null draws no row. */
 const status = atom({ plugin: 'pr-watch', key: 'status' } as const, null);
 
 /** One run of the watcher, until it's stopped. */
@@ -47,13 +47,11 @@ export const register: Register = (on) => {
     return next(e);
   });
 
-  // Drawn under the person's own status line, if they have one, which `next(e)` draws.
-  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const now = await read($, status);
-    // Claude Code cuts what's drawn here at `maxRows`, so in a small window the person's own lines come first.
-    const ownRows = e.props.text === null ? 0 : e.props.text.split('\n').length;
-    if (now === null || ownRows >= e.props.maxRows) return next(e);
-    const { Box, Text } = $.ui.resolve(e);
+    // Claude Code's own surveys use the same row.
+    if (now === null || e.props.hasSurvey) return next(e);
+    const { Text } = $.ui.resolve(e);
     // Bold marks what the person looks for, and colour what needs their attention. The colours are the theme's own.
     const details = () => {
       switch (now.kind) {
@@ -83,12 +81,9 @@ export const register: Register = (on) => {
       }
     };
     return (
-      <Box flexDirection="column">
-        {await next(e)}
-        <Text wrap="truncate-end">
-          <Text weight="bold">pr-watch</Text> {details()}
-        </Text>
-      </Box>
+      <Text wrap="truncate-end">
+        <Text weight="bold">pr-watch</Text> {details()}
+      </Text>
     );
   });
 
@@ -160,7 +155,7 @@ function start($: EngineInterface, where: string) {
 }
 
 /**
- * Changes what the row under the prompt shows; null removes it. It never fails: the row only informs, so a problem with
+ * Changes what the row above the prompt shows; null removes it. It never fails: the row only informs, so a problem with
  * it, such as the plugin being unloaded, mustn't stop the watching or lose feedback the watcher has found.
  */
 async function show($: EngineInterface, now: Status): Promise<void> {
@@ -208,7 +203,7 @@ async function tryAgain($: EngineInterface, reason: string): Promise<boolean> {
 /** How one run of the watcher ended. `reason` is one or more whole sentences. */
 type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: string };
 
-/** Runs `pr-feedback watch` until it ends, showing in the row under the prompt when it will check next. */
+/** Runs `pr-feedback watch` until it ends, showing in the row above the prompt when it will check next. */
 async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   const child = $.process.spawn({ argv: [...PR_FEEDBACK, 'watch', '--progress'] });
   // Ending the stream ends the child at once, without waiting for its next line. The value passed is only what
@@ -240,7 +235,7 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   );
 }
 
-/** Says in the row under the prompt how many pull requests are open, and the time of the next check. */
+/** Says in the row above the prompt how many pull requests are open, and the time of the next check. */
 async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<void> {
   const at = (await $.clock.now()) + checked.nextCheckInSeconds * 1000;
   const nextCheck = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);

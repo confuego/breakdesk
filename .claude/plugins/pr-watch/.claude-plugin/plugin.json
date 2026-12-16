@@ -1,5 +1,5 @@
 {
   "name": "pr-watch",
-  "description": "Runs `pr-feedback watch` for the session: what it's doing in a row under the prompt, and /pr-feedback started when a pull request gets review feedback.",
+  "description": "Runs `pr-feedback watch` for the session: what it's doing in a row above the prompt, and /pr-feedback started when a pull request gets review feedback.",
   "types": "./types/index.d.ts"
 }
