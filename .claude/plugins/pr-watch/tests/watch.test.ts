@@ -7,6 +7,17 @@ const FOUND = JSON.stringify({
   comments: [1],
 });
 
+/** What the watcher prints after a check that finds nothing new. The second title hides a terminal escape code. */
+const CHECKED = JSON.stringify({
+  checked: {
+    pullRequests: [
+      { number: 45, title: 'feat(gateway): pass calls to claude' },
+      { number: 46, title: 'fix: a \u001B[31mred title' },
+    ],
+    nextCheckInSeconds: 120,
+  },
+});
+
 /** The row above the prompt, as Claude Code draws it. */
 const ROW = {
   plugin: 'pr-watch',
@@ -237,7 +248,7 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
   on('process.spawn', async function* (_$, _e, _next) {
     // A step for the log, which the row leaves out.
     yield { stream: 'stderr', text: 'pr-feedback: Reading the review threads on confuego/breakdesk#45\n' };
-    yield { stream: 'stdout', text: '{"checked":{"openPullRequests":2,"nextCheckInSeconds":120}}\n' };
+    yield { stream: 'stdout', text: `${CHECKED}\n` };
     await new Promise<void>((end) => (release = end));
     return { value: { code: null, signal: 'SIGTERM' } };
   });
@@ -265,8 +276,10 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
 
 test("the row doesn't promise another check after the watcher finds feedback or fails", async ($, on) => {
   const clock = mock.clock(on);
-  const checked = '{"checked":{"openPullRequests":2,"nextCheckInSeconds":120}}\n';
-  const ends = [`${checked}${FOUND}\n`, `${checked}{"error":{"code":"GitHubRequestFailed","message":"No answer"}}\n`];
+  const ends = [
+    `${CHECKED}\n${FOUND}\n`,
+    `${CHECKED}\n{"error":{"code":"GitHubRequestFailed","message":"No answer"}}\n`,
+  ];
   let startTurn: () => void = () => undefined;
   let answer: () => void = () => undefined;
   on('command.register', () => ({ value: { command: 'pr-watch' } }));
@@ -304,5 +317,56 @@ test("the row doesn't promise another check after the watcher finds feedback or 
 
   answer();
   await clock.settle();
+  await ui.unmount();
+});
+
+test('the details button opens which pull requests are watched and what was found, and closes them', async ($, on) => {
+  const clock = mock.clock(on);
+  const prints = [`${CHECKED}\n${FOUND}\n`, `${CHECKED}\n`];
+  let release: () => void = () => undefined;
+  on('command.register', () => ({ value: { command: 'pr-watch' } }));
+  on('session.start', (_, e) => ({ cwd: e.cwd }));
+  on('ui.render', ($$, e) => {
+    const { Text } = $$.ui.resolve(e);
+    return h(Text, null, 'nothing from the plugin');
+  });
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+  on('prompt.submit', (_, e) => ({ text: e.text }));
+  on('process.spawn', async function* (_$, _e, _next) {
+    yield { stream: 'stdout', text: prints.shift() ?? '' };
+    // The first watcher ends with what it found; the second goes on watching.
+    if (prints.length > 0) return { value: { code: 0, signal: null } };
+    await new Promise<void>((end) => {
+      release = end;
+    });
+    return { value: { code: null, signal: 'SIGTERM' } };
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: 'chat' });
+  await clock.settle();
+  const ui = await $.ui.mount(ROW);
+  // One look at the whole row each time: every look takes half a second while a watcher runs.
+  const lines = async () => (await ui.findAll({ type: 'Text' })).map((line) => line.text);
+  const now = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now());
+  const opened = [
+    '#45 feat(gateway): pass calls to claude',
+    '#46 fix: a [31mred title',
+    `Last check with nothing new: ${now}`,
+    `Last new feedback: #45 at ${now}`,
+    'Plans go to: chat',
+    'Full log: ~/.local/state/pr-feedback/pr-feedback.log',
+  ];
+
+  await ui.press({ key: 'details' });
+  expect(await lines()).toEqual(expect.arrayContaining(opened));
+
+  await ui.press({ key: 'details' });
+  const closed = await lines();
+  expect(opened.filter((line) => closed.includes(line))).toEqual([]);
+
+  const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
+  release();
+  await stopping;
   await ui.unmount();
 });

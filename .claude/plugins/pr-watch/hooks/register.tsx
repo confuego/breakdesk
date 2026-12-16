@@ -2,7 +2,8 @@
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows what the watcher is doing in a row above the prompt, such as "✓ pr-watch 2 open PRs, next check
-//   10:33 PM", which costs no tokens. The full steps are in the watcher's log;
+//   10:33 PM", which costs no tokens. Its [details] button opens more, such as which pull requests it watches. The
+//   full steps are in the watcher's log;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
 // - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
@@ -10,7 +11,7 @@
 // `/pr-watch stop` stops it, and so does the session ending.
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register } from 'claude-code';
-import type { Status } from '../types';
+import type { Details, Status } from '../types';
 
 /** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
@@ -20,6 +21,12 @@ const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
 
 /** What the row above the prompt shows. Null draws no row. */
 const status = atom({ plugin: 'pr-watch', key: 'status' } as const, null);
+
+/** What the row's [details] button opens. Null until the watcher first starts. */
+const details = atom({ plugin: 'pr-watch', key: 'details' } as const, null);
+
+/** Whether the details are open. */
+const isOpen = atom({ plugin: 'pr-watch', key: 'isOpen' } as const, false);
 
 /** The symbol at the start of the row for each state, in one of the theme's colours. */
 const ICONS = {
@@ -59,9 +66,10 @@ export const register: Register = (on) => {
     const now = await read($, status);
     // Claude Code's own surveys use the same row.
     if (now === null || e.props.hasSurvey) return next(e);
-    const { Text } = $.ui.resolve(e);
+    const { Box, Button, Text } = $.ui.resolve(e);
+    const more = (await read($, isOpen)) ? await read($, details) : null;
     // Bold marks what the person looks for, and colour what needs their attention. The colours are the theme's own.
-    const details = () => {
+    const words = () => {
       switch (now.kind) {
         case 'working':
           return <Text dimColor>{now.doing}</Text>;
@@ -90,9 +98,41 @@ export const register: Register = (on) => {
     };
     const { symbol, color } = ICONS[now.kind];
     return (
-      <Text wrap="truncate-end">
-        <Text color={color}>{symbol}</Text> <Text weight="bold">pr-watch</Text> {details()}
-      </Text>
+      <Box flexDirection="column">
+        <Box gap={1}>
+          <Text wrap="truncate-end">
+            <Text color={color}>{symbol}</Text> <Text weight="bold">pr-watch</Text> {words()}
+          </Text>
+          <Button
+            key="details"
+            label={more === null ? 'details' : 'hide'}
+            onPress={() => update($, isOpen, (open) => !open)}
+          />
+        </Box>
+        {more !== null && (
+          <Box flexDirection="column" paddingLeft={2}>
+            {more.pullRequests.map(({ number, title }) => (
+              <Text wrap="truncate-end">
+                <Text weight="bold">#{number}</Text> {title}
+              </Text>
+            ))}
+            <Text dimColor wrap="truncate-end">
+              {more.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${more.lastCheck}`}
+            </Text>
+            {more.lastFound !== null && (
+              <Text dimColor wrap="truncate-end">
+                Last new feedback: #{more.lastFound.number} at {more.lastFound.at}
+              </Text>
+            )}
+            <Text dimColor wrap="truncate-end">
+              Plans go to: {more.where}
+            </Text>
+            <Text dimColor wrap="truncate-end">
+              Full log: {LOG}
+            </Text>
+          </Box>
+        )}
+      </Box>
     );
   });
 
@@ -171,8 +211,25 @@ async function show($: EngineInterface, now: Status): Promise<void> {
   await update($, status, () => now).catch(() => undefined);
 }
 
+/** Changes what the details say, given the time of day. Like `show`, it never fails, for the same reason. */
+async function note($: EngineInterface, change: (now: Details, time: string) => Details): Promise<void> {
+  try {
+    const time = await timeOfDay($);
+    await update($, details, (now) => change(now, time));
+  } catch {
+    // The details only inform, so the watching goes on without them.
+  }
+}
+
+/** The time of day `inSeconds` from now, as the person's computer writes it, such as "10:33 PM". */
+async function timeOfDay($: EngineInterface, inSeconds = 0): Promise<string> {
+  const at = (await $.clock.now()) + inSeconds * 1000;
+  return new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
+}
+
 /** Runs the watcher again and again until it's stopped. After a failure it asks the person whether to try again. */
 async function watch($: EngineInterface, run: Watching): Promise<void> {
+  await note($, () => ({ where: run.where, pullRequests: [], lastCheck: null, lastFound: null }));
   while (!run.stopped) {
     await cleanup($);
     if (run.stopped) break;
@@ -183,6 +240,7 @@ async function watch($: EngineInterface, run: Watching): Promise<void> {
       if (await tryAgain($, ended.reason)) continue;
       return;
     }
+    await note($, (now, at) => now && { ...now, lastFound: { number: ended.number, at } });
     // The prompt waits for Claude to finish what it's doing, and nothing is checked until then.
     await show($, { kind: 'found', number: ended.number });
     await $.prompt.submit({
@@ -246,13 +304,18 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
 
 /** Says in the row above the prompt how many pull requests are open, and the time of the next check. */
 async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<void> {
-  const at = (await $.clock.now()) + checked.nextCheckInSeconds * 1000;
-  const nextCheck = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
-  await show($, { kind: 'waiting', openPullRequests: checked.openPullRequests, nextCheck });
+  const nextCheck = await timeOfDay($, checked.nextCheckInSeconds);
+  await show($, { kind: 'waiting', openPullRequests: checked.pullRequests.length, nextCheck });
+  // A title is text from GitHub, so leave out characters that could change how the terminal draws it.
+  const pullRequests = checked.pullRequests.map(({ number, title }) => ({
+    number,
+    title: title.replaceAll(/[\p{Cc}\p{Cf}]/gu, ''),
+  }));
+  await note($, (now, lastCheck) => now && { ...now, pullRequests, lastCheck });
 }
 
 /** What the watcher prints after a check that found nothing new. */
-type Checked = { checked: { openPullRequests: number; nextCheckInSeconds: number } };
+type Checked = { checked: { pullRequests: { number: number; title: string }[]; nextCheckInSeconds: number } };
 
 /** What the watcher prints when it finds new feedback, as far as the plugin needs it. */
 type Found = { pullRequest: { number: number } };
@@ -266,8 +329,12 @@ function isChecked(printed: unknown): printed is Checked {
   if (!has(printed, 'checked')) return false;
   const { checked } = printed;
   return (
-    has(checked, 'openPullRequests') &&
-    typeof checked.openPullRequests === 'number' &&
+    has(checked, 'pullRequests') &&
+    Array.isArray(checked.pullRequests) &&
+    checked.pullRequests.every(
+      (pull: unknown) =>
+        has(pull, 'number') && typeof pull.number === 'number' && has(pull, 'title') && typeof pull.title === 'string',
+    ) &&
     has(checked, 'nextCheckInSeconds') &&
     typeof checked.nextCheckInSeconds === 'number'
   );
