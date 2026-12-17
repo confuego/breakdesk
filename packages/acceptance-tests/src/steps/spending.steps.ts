@@ -41,7 +41,7 @@ async function runAsGateway({ dbName }: BreakdeskWorld, sql: string): Promise<vo
 }
 
 Given('a call to Claude cost {dollars}', async (world, micros) => {
-  await world.requireGatewayData().requests.record(callCosting(micros));
+  await world.requireGatewayData().requests.insert(callCosting(micros));
 });
 
 Then('{dollars} has been spent today and {dollars} this month', async (world, todayMicros, thisMonthMicros) => {
@@ -50,16 +50,16 @@ Then('{dollars} has been spent today and {dollars} this month', async (world, to
 });
 
 Then('saving a call with a negative cost is refused', async (world) => {
-  await expect(world.requireGatewayData().requests.record(callCosting(-1))).rejects.toThrow(/cost_micros_check/u);
+  await expect(world.requireGatewayData().requests.insert(callCosting(-1))).rejects.toThrow(/cost_micros_check/u);
 });
 
 Then('saving a call that cost {dollars} is refused', async (world, micros) => {
-  await expect(world.requireGatewayData().requests.record(callCosting(micros))).rejects.toThrow(/cost_micros_check/u);
+  await expect(world.requireGatewayData().requests.insert(callCosting(micros))).rejects.toThrow(/cost_micros_check/u);
 });
 
 Then('saving a call with a case ID of {int} characters is refused', async (world, length) => {
   const call = { ...callCosting(100_000), case_id: 'C'.repeat(length) };
-  await expect(world.requireGatewayData().requests.record(call)).rejects.toThrow(/case_id_check/u);
+  await expect(world.requireGatewayData().requests.insert(call)).rejects.toThrow(/case_id_check/u);
 });
 
 // OVERRIDING SYSTEM VALUE is how SQL sets an ID that Postgres would otherwise generate.
@@ -91,5 +91,5 @@ Then('looking up what has been spent is refused', async (world) => {
 });
 
 Then('saving what a call cost is refused', async (world) => {
-  await expect(world.requireGatewayData().requests.record(callCosting(100_000))).rejects.toThrow(PERMISSION_DENIED);
+  await expect(world.requireGatewayData().requests.insert(callCosting(100_000))).rejects.toThrow(PERMISSION_DENIED);
 });

@@ -30,7 +30,7 @@ export class RequestRepository {
    * database can't be reached or refuses the request, for example because its cost is negative or over $1,000, or
    * its case's ID is longer than 100 characters.
    */
-  async record(request: AnsweredRequest): Promise<void> {
+  async insert(request: AnsweredRequest): Promise<void> {
     // Postgres keeps microseconds and rounds to the nearest, which could move a request made just before midnight into
     // the next day. Rounding down first keeps it in its own.
     const requestedAt = request.requested_at.round({ smallestUnit: 'microsecond', roundingMode: 'floor' });
