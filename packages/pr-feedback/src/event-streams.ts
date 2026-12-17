@@ -2,7 +2,7 @@
 // can check straight away instead of at its next regular check. They're a preview that GitHub turns on for one account
 // at a time: https://docs.github.com/en/integrations/how-tos/using-github-event-streams.
 //
-// An event only says "look now", so nothing in it is read: the watcher's check finds out what changed. The regular
+// An event only says "look now", so the watcher uses nothing in it: its check finds out what changed. The regular
 // checks go on as well, because streams miss things: conversation comments send no event, and events that happen
 // while a stream is closed are never sent again. So a stream that fails costs only time, and never stops the watcher.
 import { type } from 'arktype';
@@ -18,6 +18,9 @@ const EVENT_TYPES = ['com.github.pull_request.review.submitted.v1', 'com.github.
 /** GitHub's answers about one pull request that trying again won't change: it can't find it, or won't take the request. */
 const FINAL_STATUSES = [404, 422];
 
+/** The longest event to accept, in characters. Real ones are far shorter, and a longer one would only fill memory. */
+const LONGEST_EVENT = 1_000_000;
+
 const SubscriptionSchema = type({ id: 'string' });
 
 type Stream = {
@@ -26,6 +29,12 @@ type Stream = {
   /** `ended` streams are opened again at the next `follow`; `refused` ones never are. */
   state: 'running' | 'ended' | 'refused';
 };
+
+/** Whether GitHub refused a request because the bot has made too many. It answers 403 for that too. */
+function isRateLimit(cause: unknown): boolean {
+  const headers = cause instanceof RequestError ? cause.response?.headers : undefined;
+  return headers?.['retry-after'] !== undefined || headers?.['x-ratelimit-remaining'] === '0';
+}
 
 /** The event streams of one run of the watcher: one for each of the bot's open pull requests. */
 export class EventStreams {
@@ -84,8 +93,8 @@ export class EventStreams {
     }
     const { error } = listened;
     const status = error.cause instanceof RequestError ? error.cause.status : undefined;
-    if (status === 403) {
-      // Every pull request gets the same answer, so say it once. `err` has GitHub's reason.
+    if (status === 403 && !isRateLimit(error.cause)) {
+      // It's about the bot, not this pull request, so say it once. `err` has GitHub's reason.
       if (this.#hasAccess)
         log.info({ err: error }, 'GitHub refused this bot event streams, so only regular checks find reviews');
       this.#hasAccess = false;
@@ -125,7 +134,9 @@ export class EventStreams {
         this.#lookNow();
         // GitHub sends a comment at least every 15 seconds, which the parser leaves out. If the connection goes quiet,
         // for example because the computer slept, Node's `fetch` gives up after 5 minutes and this throws.
-        const events = body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream());
+        const events = body
+          .pipeThrough(new TextDecoderStream())
+          .pipeThrough(new EventSourceParserStream({ maxBufferSize: LONGEST_EVENT }));
         for await (const { event } of events) {
           log.debug({ event }, `GitHub sent an event for ${repo}#${number}`);
           this.#lookNow();

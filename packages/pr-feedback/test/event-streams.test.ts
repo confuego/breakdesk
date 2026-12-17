@@ -8,14 +8,15 @@ import { botToken, github, pr, repo, stateFile } from './harness.ts';
 
 const githubGraphql = graphql.link('https://api.github.com/graphql');
 const page = <T>(nodes: T[]) => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes });
-const anHour = '3600';
+/** An hour between regular checks, and almost no gap before one that an event asks for. */
+const eventsOnly = ['--every', '3600', '--gap', '0.01'];
 const review = 'event: com.github.pull_request.review.submitted.v1\nid: 1\ndata: {"specversion":"1.0"}\n\n';
 
 /** The bot's open pull requests on the fake GitHub, and whether a person has commented on them. */
 let open: number[] = [];
 let hasComment = false;
-/** How many times the watcher has checked GitHub. */
-let checks = 0;
+/** When the watcher checked GitHub, in milliseconds. */
+let checks: number[] = [];
 /** What happens on GitHub during a given check, by how many checks came before it. */
 let during = new Map<number, () => void>();
 /** The subscriptions the watcher asked for, and the streams it opened, in order. */
@@ -85,6 +86,11 @@ function endsWithItsToken(stream: FakeStream): void {
   stream.end();
 }
 
+/** GitHub sends an event on the first stream. */
+function sendsReview(): void {
+  streams[0]?.send(review);
+}
+
 /** Someone comments on the pull request. */
 function bringsFeedback(): void {
   hasComment = true;
@@ -93,7 +99,7 @@ function bringsFeedback(): void {
 beforeEach(() => {
   open = [7];
   hasComment = false;
-  checks = 0;
+  checks = [];
   during = new Map();
   subscribed = [];
   streams = [];
@@ -112,7 +118,8 @@ beforeEach(() => {
   });
   github.use(
     http.get('https://api.github.com/repos/:owner/:repo/pulls', () => {
-      during.get(checks++)?.();
+      during.get(checks.length)?.();
+      checks.push(performance.now());
       return HttpResponse.json(open.map((number) => pull(number)));
     }),
     http.get('https://api.github.com/repos/:owner/:repo/collaborators/:username/permission', () =>
@@ -136,9 +143,9 @@ describe("pr-feedback watch with GitHub's event streams", () => {
         streams[0]?.send(review);
       }, 50);
     });
-    const { stdout } = await pr('watch', '--every', anHour);
+    const { stdout } = await pr('watch', ...eventsOnly);
     expect(JSON.parse(stdout)).toMatchObject(found);
-    expect(checks).toBe(3);
+    expect(checks).toHaveLength(3);
     expect(subscribed).toEqual([
       {
         resource_url: `https://github.com/${repo}/pull/7`,
@@ -155,7 +162,7 @@ describe("pr-feedback watch with GitHub's event streams", () => {
     onStream = () => {
       hasComment = true;
     };
-    const { stdout } = await pr('watch', '--every', anHour);
+    const { stdout } = await pr('watch', ...eventsOnly);
     expect(JSON.parse(stdout)).toMatchObject(found);
   });
 
@@ -167,8 +174,33 @@ describe("pr-feedback watch with GitHub's event streams", () => {
     during.set(2, () => {
       hasComment = true;
     });
-    const { stdout } = await pr('watch', '--every', anHour);
+    const { stdout } = await pr('watch', ...eventsOnly);
     expect(JSON.parse(stdout)).toMatchObject(found);
+  });
+
+  test('when events never stop, leaves a gap between checks', async () => {
+    github.use(...eventStreamsOn());
+    for (const check of [1, 2, 3]) during.set(check, sendsReview);
+    during.set(4, bringsFeedback);
+    const { stdout } = await pr('watch', '--every', '3600', '--gap', '0.2');
+    expect(JSON.parse(stdout)).toMatchObject(found);
+    const gaps = checks.slice(1).map((at, index) => at - Number(checks[index]));
+    expect(gaps).toHaveLength(4);
+    // A little less than 200, because timers can be a millisecond early.
+    expect(Math.min(...gaps)).toBeGreaterThan(190);
+  });
+
+  test('when events never stop, still makes its regular checks, which find new pull requests to listen to', async () => {
+    github.use(...eventStreamsOn());
+    for (let check = 1; check < 1000; check++) during.set(check, sendsReview);
+    const opened = [() => (open = [7, 9]), bringsFeedback];
+    onStream = () => opened.shift()?.();
+    const { stdout } = await pr('watch', '--every', '0.5', '--gap', '0.02');
+    expect(JSON.parse(stdout)).toMatchObject(found);
+    expect(subscribed).toMatchObject([
+      { resource_url: `https://github.com/${repo}/pull/7` },
+      { resource_url: `https://github.com/${repo}/pull/9` },
+    ]);
   });
 
   test('when a stream ends, opens a new one at a later check, with a new token once the first ran out', async () => {
@@ -227,25 +259,30 @@ describe("pr-feedback watch with GitHub's event streams", () => {
   });
 
   test.each([
-    { status: 500, tries: 'again at each check', more: true },
-    { status: 422, tries: 'only once', more: false },
-  ])('when GitHub answers $status, warns once, tries $tries and keeps checking', async ({ status, more }) => {
-    let asked = 0;
-    github.use(
-      http.post('https://api.github.com/event-subscriptions', () => {
-        asked++;
-        return HttpResponse.json({ message: 'No stream for you' }, { status });
-      }),
-    );
-    during.set(8, () => {
-      hasComment = true;
-    });
-    const { stdout, stderr } = await pr('watch', '--every', '0.05');
-    expect(JSON.parse(stdout)).toMatchObject(found);
-    expect(stderr.match(/warning: Couldn't listen for events on example-owner\/example-repo#7/gu)).toHaveLength(1);
-    expect(asked > 1).toBe(more);
-    const log = await readFile(stateFile('pr-feedback.log'), 'utf8');
-    expect(log).toContain('No stream for you');
-    expect(log).not.toContain(botToken);
-  });
+    { status: 500, headers: {}, tries: 'again at each check', more: true },
+    { status: 403, headers: { 'retry-after': '1' }, tries: 'again at each check', more: true },
+    { status: 403, headers: { 'x-ratelimit-remaining': '0' }, tries: 'again at each check', more: true },
+    { status: 422, headers: {}, tries: 'only once', more: false },
+  ])(
+    'when GitHub answers $status $headers, warns once, tries $tries and keeps checking',
+    async ({ status, headers, more }) => {
+      let asked = 0;
+      github.use(
+        http.post('https://api.github.com/event-subscriptions', () => {
+          asked++;
+          return HttpResponse.json({ message: 'No stream for you' }, { status, headers });
+        }),
+      );
+      during.set(8, () => {
+        hasComment = true;
+      });
+      const { stdout, stderr } = await pr('watch', '--every', '0.05');
+      expect(JSON.parse(stdout)).toMatchObject(found);
+      expect(stderr.match(/warning: Couldn't listen for events on example-owner\/example-repo#7/gu)).toHaveLength(1);
+      expect(asked > 1).toBe(more);
+      const log = await readFile(stateFile('pr-feedback.log'), 'utf8');
+      expect(log).toContain('No stream for you');
+      expect(log).not.toContain(botToken);
+    },
+  );
 });

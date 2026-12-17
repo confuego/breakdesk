@@ -279,8 +279,9 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
         'and exit; if it fails, print the error as JSON',
     )
     .option('--every <seconds>', 'how often to check GitHub', seconds, 120)
+    .option('--gap <seconds>', 'the shortest time between a check and one that a GitHub event asks for', seconds, 30)
     .option('--progress', 'also print a line of JSON after each check that finds nothing; the result is one line too')
-    .action(async (options: { every: number; progress?: true }) => {
+    .action(async (options: { every: number; gap: number; progress?: true }) => {
       const indent = options.progress === true ? 0 : 2;
       const print = (value: object) => {
         process.stdout.write(`${JSON.stringify(value, null, indent)}\n`);
@@ -291,6 +292,7 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
       if (session === undefined) return;
       const found = await watch(session, {
         intervalSeconds: options.every,
+        gapSeconds: options.gap,
         ...(options.progress === true && {
           onNothingNew: (checked) => {
             print({ checked });
