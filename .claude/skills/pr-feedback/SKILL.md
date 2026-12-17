@@ -119,7 +119,8 @@ over it: the person reads it without your context, often away from the code.
 - **chat:** show the plan here and ask for approval.
 - **pr:** post the plan as one comment, `pnpm -s pr-feedback --pr <pr> gh pr comment <pr> --body-file <file>`, ending with
   "Reply 'approved', or say what to change." Approval is a reply from someone with write access: run
-  `feedback` again and read its `comments`. Revisions go in a new comment.
+  `feedback` again and read its `comments`. Revisions go in a new comment. A plan for a risky change comes with a list
+  of how it could be misused (pr-scope skill, step 5): leave that list out of the comment, and show it in the chat.
 
 ## 5. Apply, in a worktree
 
@@ -137,8 +138,10 @@ Then, inside the worktree:
 2. Commit each fix on its own, as the bot: `pnpm -s pr-feedback --pr <pr> git commit`, with a message chosen with the
    commit-message skill, ending with the `Co-Authored-By:` lines this session uses for commits. One commit per item
    lets each reply name its commit.
-3. Run `/verify`, then `/security-review` (AGENTS.md). Don't push until both pass. If they can't, stop and report
-   why.
+3. Run `/verify`, then start a new `security-reviewer` agent on the commits you'll push, with the model and the list its
+   `description` asks for (AGENTS.md). Tell it to read them together with the rest of the branch. Don't push until
+   `/verify` passes and each security finding is fixed, or the PR says why it doesn't apply. If you can't get there,
+   stop and report why.
 4. Push as the bot to the PR's branch: `pnpm -s pr-feedback --pr <pr> git push origin HEAD:refs/heads/<branch>` ("these
    commits, onto that branch on GitHub"). If GitHub rejects it because someone else pushed to the branch since,
    merge `origin/<branch>` and push again. Never force-push: it would erase their commits.
