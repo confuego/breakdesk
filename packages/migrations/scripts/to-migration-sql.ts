@@ -1,28 +1,22 @@
-// Writes the SQL each migration in a folder runs to <out-dir>/<migration>.sql, so Squawk can lint it (CI runs this
-// through .github/scripts/check-migrations.mjs). No database needed: Kysely compiles every statement as usual, and
-// a dummy driver records it instead of sending it.
+// Writes the SQL each migration in a folder runs, so Squawk can lint it (.github/scripts/check-migrations.mjs calls
+// this in CI). No database needed: Kysely compiles every statement as usual, and a dummy driver records it instead of
+// sending it.
 //
 // To accept a Squawk warning for one migration, add a comment to it explaining why, e.g.
 //   // squawk-ignore require-concurrent-index-creation: the table is new and empty
 // It becomes a `-- squawk-ignore-file` line at the top of that migration's SQL.
-//
-//   node packages/migrations/scripts/to-migration-sql.ts packages/oms-data/src/migrations <out-dir>
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { Command } from 'commander';
 import { Kysely } from 'kysely';
 import type { Migration } from 'kysely/migration';
 import { readMigrations, setMigrationTimeouts } from '../src/migrate.ts';
 import { noDatabase } from './no-database.ts';
 
-await new Command('to-migration-sql.ts')
-  .description('write the SQL each migration in a folder runs, one file per migration')
-  .argument('<migrations-folder>', 'the folder of migrations, such as packages/oms-data/src/migrations')
-  .argument('<out-dir>', 'where to write the .sql files; made if missing')
-  .action(writeSql)
-  .parseAsync();
-
-async function writeSql(folder: string, outDir: string): Promise<void> {
+/**
+ * Writes the SQL of each migration in `folder`, such as packages/oms-data/src/migrations, to `<outDir>/<migration>.sql`.
+ * Makes `outDir` if it's missing. Throws if it can't read the folder, a file there isn't a migration, or one fails.
+ */
+export async function writeMigrationSql(folder: string, outDir: string): Promise<void> {
   const migrations = await readMigrations(folder);
   if (!migrations.ok) throw migrations.error;
   await mkdir(outDir, { recursive: true });
