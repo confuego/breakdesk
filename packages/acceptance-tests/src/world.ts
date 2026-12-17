@@ -2,6 +2,7 @@
 import { QuickPickleWorld } from 'quickpickle';
 import type { AllocationSummary, OmsData } from '@breakdesk/oms-data';
 import type { BudgetFile, Gateway, StartRefusal } from '@breakdesk/gateway';
+import type { GatewayData } from '@breakdesk/gateway-data';
 import { randomBytes } from 'node:crypto';
 import { Document } from 'yaml';
 import type { FakeClaude } from './fake-claude.ts';
@@ -76,6 +77,8 @@ type ScenarioGateway = {
 export class BreakdeskWorld extends QuickPickleWorld {
   /** Set by the @postgres hook: the data package, connected to this scenario's own database. */
   oms: OmsData | undefined;
+  /** The same for the gateway's tables, which are in the same database. */
+  gatewayData: GatewayData | undefined;
   /** Name of this scenario's database, so the After hook can drop it. */
   dbName: string | undefined;
   /** The order the scenario is about. Generated: feature files describe orders, they don't name them. */
@@ -120,6 +123,12 @@ export class BreakdeskWorld extends QuickPickleWorld {
   requireOms(): OmsData {
     if (!this.oms) throw new Error('No database: tag the feature or scenario with @postgres');
     return this.oms;
+  }
+
+  /** The gateway's tables in the scenario's database. Fails clearly if the feature forgot the @postgres tag. */
+  requireGatewayData(): GatewayData {
+    if (!this.gatewayData) throw new Error('No database: tag the feature or scenario with @postgres');
+    return this.gatewayData;
   }
 
   requireOrderId(): string {

@@ -94,23 +94,32 @@ cmd_button(
     icon_name='key',
 )
 
-def as_db_owner(script):
-    """A command that runs a pnpm script of oms-data against the cluster's database, as its owner. Retries for up
-    to 30 s, since Tilt's port forward to Postgres can start a moment after the cluster is ready.
+def as_db_owner(package, script):
+    """A command that runs a pnpm script of a data package, such as oms-data, against the cluster's database, as its
+    owner. Retries for up to 30 s, since Tilt's port forward to Postgres can start a moment after the cluster is ready.
     (uselibpqcompat: sslmode=require means "encrypt, don't verify the certificate", as in psql.)"""
     return ['bash', '-c', '''password=$(kubectl get secret breakdesk-pg-app -o jsonpath='{.data.password}' | base64 -d)
 export DATABASE_URL="postgresql://breakdesk:$password@localhost:5432/breakdesk?sslmode=require&uselibpqcompat=true"
 for attempt in 1 2 3 4 5 6; do
-  pnpm --silent --filter @breakdesk/oms-data %s && exit 0
+  pnpm --silent --filter @breakdesk/%s %s && exit 0
   sleep 5
 done
-exit 1''' % script]
+exit 1''' % (package, script)]
 
 # Applies the oms-data migrations at start-up and whenever a migration changes.
 local_resource(
     'oms-migrations',
-    cmd=as_db_owner('migrate'),
+    cmd=as_db_owner('oms-data', 'migrate'),
     deps=['packages/oms-data/src/migrations', 'packages/migrations/src/migrate.ts'],
+    resource_deps=['breakdesk-pg'],
+    labels=['data'],
+)
+
+# The same for the gateway's tables, in the same database.
+local_resource(
+    'gateway-migrations',
+    cmd=as_db_owner('gateway-data', 'migrate'),
+    deps=['packages/gateway-data/src/migrations', 'packages/migrations/src/migrate.ts'],
     resource_deps=['breakdesk-pg'],
     labels=['data'],
 )
@@ -119,7 +128,7 @@ local_resource(
 # ones missing, so it's safe to rerun.
 local_resource(
     'oms-sample-data',
-    cmd=as_db_owner('sample-data'),
+    cmd=as_db_owner('oms-data', 'sample-data'),
     deps=['packages/oms-data/scripts/sample-data.ts'],
     resource_deps=['oms-migrations'],
     labels=['data'],

@@ -20,6 +20,7 @@
   "devDependencies": {
     "@anthropic-ai/sdk": "1.20.0",
     "@breakdesk/gateway": "workspace:*",
+    "@breakdesk/gateway-data": "workspace:*",
     "@breakdesk/oms-data": "workspace:*",
     "@hono/node-server": "2.1.11",
     "@testcontainers/postgresql": "12.2.2",
