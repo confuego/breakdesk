@@ -25,16 +25,17 @@ function callCosting(micros: number): AnsweredRequest {
 }
 
 /**
- * Runs SQL as the gateway's login, for what its data package has no method for. Someone who stole the login wouldn't
- * be limited to our methods.
+ * Runs SQL as the gateway's login and returns the rows, for what its data package has no method for. Someone who stole
+ * the login wouldn't be limited to our methods.
  */
-async function runAsGateway({ dbName }: BreakdeskWorld, sql: string): Promise<void> {
+async function runAsGateway({ dbName }: BreakdeskWorld, sql: string): Promise<unknown[]> {
   const postgres = inject('postgres');
   if (!postgres || dbName === undefined) throw new Error('No database: tag the feature @postgres');
   const client = new Client(connectionConfig(postgres, 'gateway', dbName));
   await client.connect();
   try {
-    await client.query(sql);
+    const { rows } = await client.query<Record<string, unknown>>(sql);
+    return rows;
   } finally {
     await client.end();
   }
@@ -75,6 +76,18 @@ Then('changing what the call cost is refused', async (world) => {
 
 Then('deleting the call is refused', async (world) => {
   await expect(runAsGateway(world, 'DELETE FROM gateway.requests')).rejects.toThrow(PERMISSION_DENIED);
+});
+
+// Asks Postgres about every column, so a right added to any of them fails here.
+Then('it can read only the cost and the time of a call', async (world) => {
+  const readable = await runAsGateway(
+    world,
+    `SELECT attname AS name FROM pg_attribute
+     WHERE attrelid = 'gateway.requests'::regclass AND attnum > 0 AND NOT attisdropped
+       AND has_column_privilege(attrelid, attnum, 'SELECT')
+     ORDER BY attname`,
+  );
+  expect(readable).toEqual([{ name: 'cost_micros' }, { name: 'requested_at' }]);
 });
 
 Then('looking up the allocations for the order is refused', async (world) => {

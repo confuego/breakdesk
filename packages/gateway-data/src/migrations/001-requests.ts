@@ -31,11 +31,11 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   // Every total covers the requests between two moments.
   await db.schema.createIndex('requests_requested_at_idx').on('gateway.requests').column('requested_at').execute();
 
-  // The gateway's role (infra/charts/breakdesk/values.yaml postgres.roles) starts with no rights. It can add requests
-  // and read them, but not change or delete one, so it can't lower what has been spent. It can't choose a request's
-  // ID either: it could take the IDs of later requests, and saving those would fail.
+  // The gateway's role (infra/charts/breakdesk/values.yaml postgres.roles) starts with no rights. It can add requests,
+  // but not change or delete one, so it can't lower what has been spent. It can't choose a request's ID either: it
+  // could take the IDs of later requests, and saving those would fail. It reads only the two columns the totals need.
   await sql`GRANT USAGE ON SCHEMA gateway TO gateway`.execute(db);
-  await sql`GRANT SELECT ON gateway.requests TO gateway`.execute(db);
+  await sql`GRANT SELECT (cost_micros, requested_at) ON gateway.requests TO gateway`.execute(db);
   await sql`
     GRANT INSERT (
       agent, case_id, model, input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, cache_read_tokens,
