@@ -36,8 +36,19 @@ export class MigrationFailed extends Error {
  * Every file in the folder is a migration, named by its file name and applied in name order.
  *
  *   await migrate(db, join(import.meta.dirname, 'migrations'));
+ *
+ * Kysely keeps a table of the migrations that have run. Two packages that share a database each need their own, or each
+ * would find the other's migrations in it and refuse to run. Pass `schema` to keep it in that schema, which is made if
+ * it's missing; otherwise it's in `public`. Never change it later: the table would start empty, and every migration
+ * would run again.
+ *
+ *   await migrate(db, join(import.meta.dirname, 'migrations'), { schema: 'gateway' });
  */
-export async function migrate<DB>(db: Kysely<DB>, folder: string): Promise<Result<string[], MigrationFailed>> {
+export async function migrate<DB>(
+  db: Kysely<DB>,
+  folder: string,
+  { schema = 'public' }: { schema?: string } = {},
+): Promise<Result<string[], MigrationFailed>> {
   const migrations = await readMigrations(folder);
   if (!migrations.ok) return migrations;
 
@@ -52,7 +63,12 @@ export async function migrate<DB>(db: Kysely<DB>, folder: string): Promise<Resul
       },
     ]),
   );
-  const migrator = new Migrator({ db, provider: { getMigrations: () => Promise.resolve(withTimeouts) } });
+  const migrator = new Migrator({
+    db,
+    provider: { getMigrations: () => Promise.resolve(withTimeouts) },
+    // Always named. Without it, Kysely takes a table of this name in any schema for its own, then can't read it.
+    migrationTableSchema: schema,
+  });
   const { error, results = [] } = await migrator.migrateToLatest();
   if (error !== undefined) {
     const failed = results.find((r) => r.status === 'Error')?.migrationName;
