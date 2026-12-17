@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, matchesGlob, relative } from 'node:path';
 import { DiffNameStatus, simpleGit } from 'simple-git';
 import { runOrder } from '../../packages/migrations/scripts/run-order.ts';
+import { writeMigrationSql } from '../../packages/migrations/scripts/to-migration-sql.ts';
 
 // Each data package keeps its migrations in one folder; Kysely runs every file in it, in name order.
 const MIGRATION_FOLDERS = 'packages/*-data/src/migrations';
@@ -64,7 +65,7 @@ for (const folder of await migrationFolders()) {
   }
   const newMigrations = added.filter((name) => !tooEarly.includes(name));
 
-  if (newMigrations.length > 0 && !squawkPasses(folder, newMigrations)) {
+  if (newMigrations.length > 0 && !(await squawkPasses(folder, newMigrations))) {
     problems.push(`Squawk found problems in ${newMigrations.join(', ')} (above).`);
   }
   checked += newMigrations.length;
@@ -96,9 +97,9 @@ async function migrationsOnMain(folder) {
 }
 
 /** Writes the package's migrations as SQL, and runs Squawk on the new ones. Squawk prints what it finds. */
-function squawkPasses(folder, names) {
+async function squawkPasses(folder, names) {
   const sqlDir = mkdtempSync(join(tmpdir(), 'migration-sql-'));
-  execFileSync('node', ['packages/migrations/scripts/to-migration-sql.ts', folder, sqlDir], { stdio: 'inherit' });
+  await writeMigrationSql(folder, sqlDir);
   try {
     execFileSync(
       'squawk',
