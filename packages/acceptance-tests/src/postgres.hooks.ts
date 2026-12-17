@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import { inject } from 'vitest';
 import { Before, After } from 'quickpickle';
+import { GatewayData } from '@breakdesk/gateway-data';
 import { OmsData } from '@breakdesk/oms-data';
 import { BreakdeskWorld } from './world.ts';
 import { OWNER, connectionConfig, type PostgresInfo } from './postgres.global-setup.ts';
@@ -29,6 +30,7 @@ Before('@postgres', async (world: unknown) => {
 
   // Seeds write as the owner over TLS, like the deploy job will.
   world.oms = OmsData.connect(connectionConfig(postgres, OWNER, name));
+  world.gatewayData = GatewayData.connect(connectionConfig(postgres, OWNER, name));
   for (const seed of tagValues(world, '@db-seed:')) {
     await world.seed(await loadSeed(seed, world.context.task.file.filepath));
   }
@@ -40,14 +42,15 @@ Before('@postgres', async (world: unknown) => {
     if (!postgres.roles.includes(role)) {
       throw new Error(`@db-role:${role} is not in values.yaml postgres.roles (${postgres.roles.join(', ')})`);
     }
-    await world.oms.close();
+    await Promise.all([world.oms.close(), world.gatewayData.close()]);
     world.oms = OmsData.connect(connectionConfig(postgres, role, name));
+    world.gatewayData = GatewayData.connect(connectionConfig(postgres, role, name));
   }
 });
 
 After('@postgres', async (world: unknown) => {
   if (!(world instanceof BreakdeskWorld)) return;
-  await world.oms?.close();
+  await Promise.all([world.oms?.close(), world.gatewayData?.close()]);
   const postgres = inject('postgres');
   const name = world.dbName;
   if (postgres === null || postgres === undefined || name === undefined || name === '') return;
