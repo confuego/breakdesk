@@ -31,7 +31,7 @@ const PANEL = 'pr-watch-details';
 /** The narrowest terminal where Claude Code puts a panel beside the chat. In a narrower one it goes above the prompt. */
 const PANEL_COLUMNS = 110;
 
-/** The row's symbol for each state, and the background of the row and the panel: one of the theme's colours. */
+/** The row's symbol and background for each state. Each background is one of the theme's colours. */
 const STATES = {
   working: { symbol: '↻', color: 'inactive' },
   waiting: { symbol: '✓', color: 'success' },
@@ -133,32 +133,25 @@ export const register: Register = (on) => {
       return next(e);
     }
     const { Box, Text } = $.ui.resolve(e);
-    // The panel has the row's colours, down to its last line.
+    // No colours are set, so the panel looks like the rest of Claude Code. The row shows the state.
     return (
-      <Box
-        flexDirection="column"
-        backgroundColor={STATES[state.kind].color}
-        minHeight={e.props.scroll.bodyRows}
-        paddingX={1}
-      >
-        <Text color="inverseText" weight="bold">
-          pr-watch
-        </Text>
+      <Box flexDirection="column" paddingX={1}>
+        <Text weight="bold">pr-watch</Text>
         {now.pullRequests.map(({ number, title }) => (
-          <Text color="inverseText">
+          <Text>
             <Text weight="bold">#{number}</Text> {title}
           </Text>
         ))}
-        <Text color="inverseText">
+        <Text>
           {now.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${now.lastCheck}`}
         </Text>
         {now.lastFound !== null && (
-          <Text color="inverseText">
+          <Text>
             Last new feedback: #{now.lastFound.number} at {now.lastFound.at}
           </Text>
         )}
-        <Text color="inverseText">Plans go to: {now.where}</Text>
-        <Text color="inverseText">Full log: {LOG}</Text>
+        <Text>Plans go to: {now.where}</Text>
+        <Text>Full log: {LOG}</Text>
       </Box>
     );
   });

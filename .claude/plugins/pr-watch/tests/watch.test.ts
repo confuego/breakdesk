@@ -379,9 +379,10 @@ test('clicking the row opens a panel with the pull requests watched and what was
 
   const panel = await $.ui.mount(PANEL);
   const now = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now());
-  expect(await panel.find({ type: 'Box' })).toMatchObject({
-    // The row's colour between checks.
-    props: { backgroundColor: 'success' },
+  const box = await panel.find({ type: 'Box' });
+  // The panel keeps Claude Code's own background, whatever the row's colour.
+  expect(box?.props.backgroundColor).toBeUndefined();
+  expect(box).toMatchObject({
     text: [
       'pr-watch',
       '#45 feat(gateway): pass calls to claude',
