@@ -49,6 +49,12 @@ Then('{dollars} has been spent today and {dollars} this month', async (world, to
   expect(spending).toEqual({ todayMicros, thisMonthMicros });
 });
 
+Then('{dollars} was spent last month', async (world, micros) => {
+  const aMonthAgo = Temporal.Now.zonedDateTimeISO('UTC').subtract({ months: 1 }).toInstant();
+  const spending = await world.requireGatewayData().requests.spendingAt(aMonthAgo);
+  expect(spending.thisMonthMicros).toBe(micros);
+});
+
 Then('saving a call with a negative cost is refused', async (world) => {
   await expect(world.requireGatewayData().requests.insert(callCosting(-1))).rejects.toThrow(/cost_micros_check/u);
 });

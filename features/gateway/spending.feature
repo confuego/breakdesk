@@ -21,11 +21,14 @@ Feature: What calls to Claude cost is saved and added up
     And a call to Claude cost $0.01
     Then $0.01 has been spent today and $5.00 this month
 
-  Scenario: Last month's calls count towards neither
-    Given the time is 2027-02-28T23:59Z
+  Scenario: Last month's calls count towards last month only
+    Given the time is 2027-02-10T12:00Z
+    And a call to Claude cost $2.00
+    And the time is 2027-02-28T23:59Z
     And a call to Claude cost $4.99
     When 1 minute passes
     Then $0.00 has been spent today and $0.00 this month
+    And $6.99 was spent last month
 
   Scenario: A call dated later doesn't count until then
     Given the time is 2027-03-01T00:01Z
