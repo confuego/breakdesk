@@ -2,8 +2,8 @@
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows what the watcher is doing in a row above the prompt, such as "✓ pr-watch 2 open PRs, next check
-//   10:33 PM", which costs no tokens. Its [details] button opens a panel beside the chat with more, such as which
-//   pull requests it watches. The full steps are in the watcher's log;
+//   10:33 PM", which costs no tokens. Clicking it opens a panel beside the chat with more, such as which pull requests
+//   it watches. The full steps are in the watcher's log;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
 // - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
@@ -71,9 +71,9 @@ export const register: Register = (on) => {
     // Claude Code's own surveys use the same row.
     if (now === null || e.props.hasSurvey) return next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
-    // The button is left out where the panel would take up space above the prompt. An open panel narrows the chat, so
-    // the button stays then, to close it.
-    const hasButton =
+    // The row can't be clicked where the panel would take up space above the prompt. An open panel narrows the chat, so
+    // the row can still be clicked then, to close it.
+    const isClickable =
       e.viewport?.isFullscreen === true && (e.viewport.columns >= PANEL_COLUMNS || (await isPanelOpen($)));
     // The background's colour says which state it is, and bold marks what the person looks for.
     const { symbol, color } = STATES[now.kind];
@@ -102,16 +102,22 @@ export const register: Register = (on) => {
           );
       }
     };
+    // The spaces at each end are part of the text, so the mouse highlights the whole row.
+    const row = (
+      <Text color="inverseText" wrap="truncate-end">
+        {' '}
+        {symbol} <Text weight="bold">pr-watch</Text> {words()}{' '}
+      </Text>
+    );
     return (
-      <Box alignSelf="flex-start" backgroundColor={color} paddingX={1} gap={1}>
-        <Text color="inverseText" wrap="truncate-end">
-          {symbol} <Text weight="bold">pr-watch</Text> {words()}
-        </Text>
-        {hasButton && (
-          // "plain" leaves out Claude Code's own brackets, which aren't in the row's text colour.
+      <Box alignSelf="flex-start" backgroundColor={color}>
+        {isClickable ? (
+          // Claude Code swaps the text and background colours while the mouse is over it. "plain" leaves out its brackets.
           <Button key="details" plain onPress={() => togglePanel($)}>
-            <Text color="inverseText">[ details ]</Text>
+            {row}
           </Button>
+        ) : (
+          row
         )}
       </Box>
     );

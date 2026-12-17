@@ -12,7 +12,7 @@ export type Status =
   | { kind: 'failed' }
   | null;
 
-/** What the panel that `[details]` opens shows. Times are times of day, such as "10:33 PM". */
+/** What the panel shows that a click on the row opens. Times are times of day, such as "10:33 PM". */
 export type Details = {
   /** Where `/pr-feedback` sends its plans: "inbox", "chat" or "pr". */
   where: string;

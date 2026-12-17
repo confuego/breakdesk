@@ -269,12 +269,12 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
 
   await $.command.run({ command: 'pr-watch', args: '' });
   await clock.advance(0);
-  expect(await row()).toBe('↻ pr-watch cleaning up old branches');
+  expect(await row()).toBe(' ↻ pr-watch cleaning up old branches ');
 
   finishCleanup();
   await clock.advance(0);
   const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now() + 120_000);
-  expect(await row()).toBe(`✓ pr-watch 2 open PRs, next check ${time}`);
+  expect(await row()).toBe(` ✓ pr-watch 2 open PRs, next check ${time} `);
 
   const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
   release();
@@ -316,12 +316,12 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await clock.settle();
   const ui = await $.ui.mount(ROW);
   const row = async () => (await ui.find({ type: 'Text' }))?.text;
-  expect(await row()).toBe('● pr-watch new feedback on #45, waiting for Claude');
+  expect(await row()).toBe(' ● pr-watch new feedback on #45, waiting for Claude ');
   expect((await ui.find({ type: 'Box' }))?.props.backgroundColor).toBe('suggestion');
 
   startTurn();
   await clock.settle();
-  expect(await row()).toBe('✗ pr-watch stopped, waiting for your answer');
+  expect(await row()).toBe(' ✗ pr-watch stopped, waiting for your answer ');
   expect((await ui.find({ type: 'Box' }))?.props.backgroundColor).toBe('error');
 
   answer();
@@ -329,7 +329,7 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await ui.unmount();
 });
 
-test('the details button opens a panel with the pull requests watched and what was found, and closes it', async ($, on) => {
+test('clicking the row opens a panel with the pull requests watched and what was found, and closes it', async ($, on) => {
   const clock = mock.clock(on);
   const prints = [`${CHECKED}\n${FOUND}\n`, `${CHECKED}\n`];
   let release: () => void = () => undefined;
@@ -400,7 +400,7 @@ test('the details button opens a panel with the pull requests watched and what w
   await ui.unmount();
 });
 
-test('the details button is left out where the panel would open above the prompt, and stays while it is open', async ($, on) => {
+test("the row can't be clicked where the panel would open above the prompt, unless it is already open", async ($, on) => {
   const clock = mock.clock(on);
   on('command.register', () => ({ value: { command: 'pr-watch' } }));
   on('session.start', (_, e) => ({ cwd: e.cwd }));
@@ -417,19 +417,19 @@ test('the details button is left out where the panel would open above the prompt
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
   await $.command.run({ command: 'pr-watch', args: '' });
   await clock.advance(0);
-  const hasButton = async (columns: number, isFullscreen: boolean) => {
+  const isClickable = async (columns: number, isFullscreen: boolean) => {
     const ui = await $.ui.mount({ ...ROW, viewport: { columns, rows: 40, isFullscreen } });
     const button = await ui.find({ key: 'details' });
     await ui.unmount();
     return button !== undefined;
   };
-  expect(await hasButton(110, true)).toBe(true);
-  expect(await hasButton(109, true)).toBe(false);
-  expect(await hasButton(200, false)).toBe(false);
+  expect(await isClickable(110, true)).toBe(true);
+  expect(await isClickable(109, true)).toBe(false);
+  expect(await isClickable(200, false)).toBe(false);
 
-  // An open panel narrows the chat, and the button is what closes it.
+  // An open panel narrows the chat, and clicking the row is what closes it.
   panels = [{ id: 'pr-watch-details', title: 'pr-watch', isShown: true, isFocused: false, isPlaced: true }];
-  expect(await hasButton(78, true)).toBe(true);
+  expect(await isClickable(78, true)).toBe(true);
 
   // A reload ends the watcher, so its panel goes too.
   closed.length = 0;
