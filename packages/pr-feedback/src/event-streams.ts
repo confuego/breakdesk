@@ -50,7 +50,7 @@ export class EventStreams {
   readonly #streams = new Map<number, Stream>();
   /**
    * The pull requests whose stream has failed since it last worked (sent an event, or ended normally). Only the first
-   * failure is a warning, so one that keeps failing doesn't fill the log.
+   * failure, and giving up, are warnings, so one that keeps failing doesn't fill the log.
    */
   readonly #failing = new Set<number>();
   /** False once GitHub has refused this bot event streams. The next run of the watcher asks again. */
@@ -112,8 +112,9 @@ export class EventStreams {
       return;
     }
     if (refusal !== undefined && FINAL_STATUSES.includes(refusal.status)) stream.state = 'refused';
-    const next = stream.state === 'refused' ? 'Only regular checks cover it now' : 'Trying again at each regular check';
-    log[this.#failing.has(number) ? 'debug' : 'warn']({ err: error }, `${error.message}. ${next}`);
+    const gaveUp = stream.state === 'refused';
+    const next = gaveUp ? 'Only regular checks cover it now' : 'Trying again at each regular check';
+    log[gaveUp || !this.#failing.has(number) ? 'warn' : 'debug']({ err: error }, `${error.message}. ${next}`);
     this.#failing.add(number);
   }
 

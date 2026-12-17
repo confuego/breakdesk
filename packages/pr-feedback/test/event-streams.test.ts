@@ -96,6 +96,9 @@ function sendsReview(): void {
   streams[0]?.send(review);
 }
 
+/** GitHub refusing a request with this status. */
+const refuse = (status: number) => () => HttpResponse.json({ message: 'No' }, { status });
+
 /** Someone comments on the pull request. */
 function bringsFeedback(): void {
   hasComment = true;
@@ -239,6 +242,21 @@ describe("pr-feedback watch with GitHub's event streams", () => {
     const { stdout, stderr } = await pr('watch', '--every', '0.1');
     expect(JSON.parse(stdout)).toMatchObject(found);
     expect(stderr.match(/warning: Couldn't listen for events/gu)).toHaveLength(1);
+  });
+
+  test('when GitHub refuses a stream for good after other failures, says so', async () => {
+    const subscriptions = 'https://api.github.com/event-subscriptions';
+    github.use(
+      http.post(subscriptions, refuse(500), { once: true }),
+      http.post(subscriptions, refuse(500), { once: true }),
+      http.post(subscriptions, refuse(422)),
+    );
+    during.set(8, bringsFeedback);
+    const { stderr } = await pr('watch', '--every', '0.05');
+    expect(stderr.match(/warning: .*/gu)).toEqual([
+      expect.stringMatching(/Trying again at each regular check$/u),
+      expect.stringMatching(/Only regular checks cover it now$/u),
+    ]);
   });
 
   test("closes a pull request's stream once the pull request is closed", async () => {
