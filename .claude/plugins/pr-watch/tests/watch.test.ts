@@ -7,6 +7,32 @@ const FOUND = JSON.stringify({
   comments: [1],
 });
 
+/** What the watcher prints after a check that finds nothing new. The second title hides a terminal escape code. */
+const CHECKED = JSON.stringify({
+  checked: {
+    pullRequests: [
+      { number: 45, title: 'feat(gateway): pass calls to claude' },
+      { number: 46, title: 'fix: a \u001B[31mred title' },
+    ],
+    nextCheckInSeconds: 120,
+  },
+});
+
+/** The details panel beside the chat, as Claude Code draws it. */
+const PANEL = {
+  plugin: 'pr-watch',
+  surface: 'terminal',
+  component: 'Pane',
+  requestId: 'pr-watch-details',
+  props: {
+    title: 'pr-watch',
+    isFocused: false,
+    bodyColumns: 50,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 30 },
+  },
+} as const;
+
 /** The row above the prompt, as Claude Code draws it. */
 const ROW = {
   plugin: 'pr-watch',
@@ -237,7 +263,7 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
   on('process.spawn', async function* (_$, _e, _next) {
     // A step for the log, which the row leaves out.
     yield { stream: 'stderr', text: 'pr-feedback: Reading the review threads on confuego/breakdesk#45\n' };
-    yield { stream: 'stdout', text: '{"checked":{"openPullRequests":2,"nextCheckInSeconds":120}}\n' };
+    yield { stream: 'stdout', text: `${CHECKED}\n` };
     await new Promise<void>((end) => (release = end));
     return { value: { code: null, signal: 'SIGTERM' } };
   });
@@ -249,12 +275,12 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
 
   await $.command.run({ command: 'pr-watch', args: '' });
   await clock.advance(0);
-  expect(await row()).toBe('↻ pr-watch cleaning up old branches');
+  expect(await row()).toBe(' ↻ pr-watch cleaning up old branches ');
 
   finishCleanup();
   await clock.advance(0);
   const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now() + 120_000);
-  expect(await row()).toBe(`✓ pr-watch 2 open PRs, next check ${time}`);
+  expect(await row()).toBe(` ✓ pr-watch 2 open PRs, next check ${time} `);
 
   const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
   release();
@@ -265,8 +291,10 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
 
 test("the row doesn't promise another check after the watcher finds feedback or fails", async ($, on) => {
   const clock = mock.clock(on);
-  const checked = '{"checked":{"openPullRequests":2,"nextCheckInSeconds":120}}\n';
-  const ends = [`${checked}${FOUND}\n`, `${checked}{"error":{"code":"GitHubRequestFailed","message":"No answer"}}\n`];
+  const ends = [
+    `${CHECKED}\n${FOUND}\n`,
+    `${CHECKED}\n{"error":{"code":"GitHubRequestFailed","message":"No answer"}}\n`,
+  ];
   let startTurn: () => void = () => undefined;
   let answer: () => void = () => undefined;
   on('command.register', () => ({ value: { command: 'pr-watch' } }));
@@ -294,15 +322,125 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await clock.settle();
   const ui = await $.ui.mount(ROW);
   const row = async () => (await ui.find({ type: 'Text' }))?.text;
-  expect(await row()).toBe('● pr-watch new feedback on #45, waiting for Claude');
-  expect((await ui.find({ type: 'Text', text: /^new feedback/u }))?.props.color).toBe('suggestion');
+  expect(await row()).toBe(' ● pr-watch new feedback on #45, waiting for Claude ');
+  expect((await ui.find({ type: 'Box' }))?.props.backgroundColor).toBe('suggestion');
 
   startTurn();
   await clock.settle();
-  expect(await row()).toBe('✗ pr-watch stopped, waiting for your answer');
-  expect((await ui.find({ type: 'Text', text: /^stopped, waiting/u }))?.props.color).toBe('error');
+  expect(await row()).toBe(' ✗ pr-watch stopped, waiting for your answer ');
+  expect((await ui.find({ type: 'Box' }))?.props.backgroundColor).toBe('error');
 
   answer();
   await clock.settle();
   await ui.unmount();
+});
+
+test('clicking the row opens a panel with the pull requests watched and what was found, and closes it', async ($, on) => {
+  const clock = mock.clock(on);
+  const prints = [`${CHECKED}\n${FOUND}\n`, `${CHECKED}\n`];
+  let release: () => void = () => undefined;
+  // Claude Code's record of the plugin's open panels.
+  let open: string[] = [];
+  on('ui.panes', () => ({
+    value: open.map((id) => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })),
+  }));
+  on('ui.open', (_, e) => {
+    open = [...open, e.id];
+    return { value: { isPlaced: true } };
+  });
+  on('ui.close', (_, e) => {
+    open = open.filter((id) => id !== e.id);
+    return { value: undefined };
+  });
+  on('command.register', () => ({ value: { command: 'pr-watch' } }));
+  on('session.start', (_, e) => ({ cwd: e.cwd }));
+  on('ui.render', ($$, e) => {
+    const { Text } = $$.ui.resolve(e);
+    return h(Text, null, 'nothing from the plugin');
+  });
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+  on('prompt.submit', (_, e) => ({ text: e.text }));
+  on('process.spawn', async function* (_$, _e, _next) {
+    yield { stream: 'stdout', text: prints.shift() ?? '' };
+    // The first watcher ends with what it found; the second goes on watching.
+    if (prints.length > 0) return { value: { code: 0, signal: null } };
+    await new Promise<void>((end) => {
+      release = end;
+    });
+    return { value: { code: null, signal: 'SIGTERM' } };
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: 'chat' });
+  await clock.settle();
+  const ui = await $.ui.mount({ ...ROW, viewport: { columns: 120, rows: 40, isFullscreen: true } });
+  await ui.press({ key: 'details' });
+  expect(open).toEqual(['pr-watch-details']);
+
+  const panel = await $.ui.mount(PANEL);
+  const now = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now());
+  expect(await panel.find({ type: 'Box' })).toMatchObject({
+    // The row's colour between checks.
+    props: { backgroundColor: 'success' },
+    text: [
+      'pr-watch',
+      '#45 feat(gateway): pass calls to claude',
+      '#46 fix: a [31mred title',
+      `Last check with nothing new: ${now}`,
+      `Last new feedback: #45 at ${now}`,
+      'Plans go to: chat',
+      'Full log: ~/.local/state/pr-feedback/pr-feedback.log',
+    ].join(''),
+  });
+  await panel.unmount();
+
+  await ui.press({ key: 'details' });
+  expect(open).toEqual([]);
+
+  // Stopping the watcher closes the panel too.
+  await ui.press({ key: 'details' });
+  expect(open).toEqual(['pr-watch-details']);
+
+  const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
+  release();
+  await stopping;
+  expect(open).toEqual([]);
+  await ui.unmount();
+});
+
+test("the row can't be clicked where the panel would open above the prompt, unless it is already open", async ($, on) => {
+  const clock = mock.clock(on);
+  on('command.register', () => ({ value: { command: 'pr-watch' } }));
+  on('session.start', (_, e) => ({ cwd: e.cwd }));
+  let panels: { id: string; title: string; isShown: boolean; isFocused: boolean; isPlaced: boolean }[] = [];
+  on('ui.panes', () => ({ value: panels }));
+  const closed: string[] = [];
+  on('ui.close', (_, e) => {
+    closed.push(e.id);
+    return { value: undefined };
+  });
+  // Cleaning up goes on until the test ends, so the row stays.
+  on('process.run', () => new Promise(() => undefined));
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.advance(0);
+  const isClickable = async (columns: number, isFullscreen: boolean) => {
+    const ui = await $.ui.mount({ ...ROW, viewport: { columns, rows: 40, isFullscreen } });
+    const button = await ui.find({ key: 'details' });
+    await ui.unmount();
+    return button !== undefined;
+  };
+  expect(await isClickable(110, true)).toBe(true);
+  expect(await isClickable(109, true)).toBe(false);
+  expect(await isClickable(200, false)).toBe(false);
+
+  // An open panel narrows the chat, and clicking the row is what closes it.
+  panels = [{ id: 'pr-watch-details', title: 'pr-watch', isShown: true, isFocused: false, isPlaced: true }];
+  expect(await isClickable(78, true)).toBe(true);
+
+  // A reload ends the watcher, so its panel goes too.
+  closed.length = 0;
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  expect(closed).toEqual(['pr-watch-details']);
 });
