@@ -317,13 +317,12 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   const ui = await $.ui.mount(ROW);
   const row = async () => (await ui.find({ type: 'Text' }))?.text;
   expect(await row()).toBe('● pr-watch new feedback on #45, waiting for Claude');
-  expect((await ui.find({ type: 'Text', text: /^new feedback/u }))?.props.color).toBe('suggestion');
+  expect((await ui.find({ type: 'Box' }))?.props.backgroundColor).toBe('suggestion');
 
   startTurn();
   await clock.settle();
   expect(await row()).toBe('✗ pr-watch stopped, waiting for your answer');
-  expect((await ui.find({ type: 'Text', text: /^stopped, waiting/u }))?.props.color).toBe('error');
-  expect((await ui.find({ type: 'Box' }))?.props).toMatchObject({ borderStyle: 'bold', borderColor: 'error' });
+  expect((await ui.find({ type: 'Box' }))?.props.backgroundColor).toBe('error');
 
   answer();
   await clock.settle();
@@ -407,6 +406,11 @@ test('the details button is left out where the panel would open above the prompt
   on('session.start', (_, e) => ({ cwd: e.cwd }));
   let panels: { id: string; title: string; isShown: boolean; isFocused: boolean; isPlaced: boolean }[] = [];
   on('ui.panes', () => ({ value: panels }));
+  const closed: string[] = [];
+  on('ui.close', (_, e) => {
+    closed.push(e.id);
+    return { value: undefined };
+  });
   // Cleaning up goes on until the test ends, so the row stays.
   on('process.run', () => new Promise(() => undefined));
 
@@ -426,4 +430,9 @@ test('the details button is left out where the panel would open above the prompt
   // An open panel narrows the chat, and the button is what closes it.
   panels = [{ id: 'pr-watch-details', title: 'pr-watch', isShown: true, isFocused: false, isPlaced: true }];
   expect(await hasButton(78, true)).toBe(true);
+
+  // A reload ends the watcher, so its panel goes too.
+  closed.length = 0;
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  expect(closed).toEqual(['pr-watch-details']);
 });

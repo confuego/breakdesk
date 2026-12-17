@@ -31,8 +31,8 @@ const PANEL = 'pr-watch-details';
 /** The narrowest terminal where Claude Code puts a panel beside the chat. In a narrower one it goes above the prompt. */
 const PANEL_COLUMNS = 110;
 
-/** The symbol at the start of the row for each state, in one of the theme's colours. */
-const ICONS = {
+/** The symbol at the start of the row for each state, and the row's background: one of the theme's colours. */
+const STATES = {
   working: { symbol: '↻', color: 'inactive' },
   waiting: { symbol: '✓', color: 'success' },
   found: { symbol: '●', color: 'suggestion' },
@@ -60,8 +60,9 @@ export const register: Register = (on) => {
       description:
         "Watch the bot's pull requests for review feedback and plan it with /pr-feedback: /pr-watch [inbox|chat|pr], or /pr-watch stop",
     });
-    // A reload ends the watcher but keeps the state, so clear what the last one said.
+    // A reload ends the watcher but keeps the state and the panel, so clear what the last one said.
     await show($, null);
+    await closePanel($);
     return next(e);
   });
 
@@ -74,41 +75,44 @@ export const register: Register = (on) => {
     // the button stays then, to close it.
     const hasButton =
       e.viewport?.isFullscreen === true && (e.viewport.columns >= PANEL_COLUMNS || (await isPanelOpen($)));
-    // Bold marks what the person looks for, and colour what needs their attention. The colours are the theme's own.
+    // The background's colour says which state it is, and bold marks what the person looks for.
+    const { symbol, color } = STATES[now.kind];
     const words = () => {
       switch (now.kind) {
         case 'working':
-          return <Text dimColor>{now.doing}</Text>;
+          return now.doing;
         case 'waiting':
           return (
             <Text>
-              <Text dimColor>
-                {now.openPullRequests} open {now.openPullRequests === 1 ? 'PR' : 'PRs'}, next check{' '}
-              </Text>
+              {now.openPullRequests} open {now.openPullRequests === 1 ? 'PR' : 'PRs'}, next check{' '}
               <Text weight="bold">{now.nextCheck}</Text>
             </Text>
           );
         case 'found':
           return (
-            <Text color="suggestion">
+            <Text>
               new feedback on <Text weight="bold">#{now.number}</Text>, waiting for Claude
             </Text>
           );
         case 'failed':
           return (
-            <Text color="error">
+            <Text>
               <Text weight="bold">stopped</Text>, waiting for your answer
             </Text>
           );
       }
     };
-    const { symbol, color } = ICONS[now.kind];
     return (
-      <Box alignSelf="flex-start" borderStyle="bold" borderColor={color} paddingX={1} gap={1}>
-        <Text wrap="truncate-end">
-          <Text color={color}>{symbol}</Text> <Text weight="bold">pr-watch</Text> {words()}
+      <Box alignSelf="flex-start" backgroundColor={color} paddingX={1} gap={1}>
+        <Text color="inverseText" wrap="truncate-end">
+          {symbol} <Text weight="bold">pr-watch</Text> {words()}
         </Text>
-        {hasButton && <Button key="details" label="details" onPress={() => togglePanel($)} />}
+        {hasButton && (
+          // "plain" leaves out Claude Code's own brackets, which aren't in the row's text colour.
+          <Button key="details" plain onPress={() => togglePanel($)}>
+            <Text color="inverseText">[ details ]</Text>
+          </Button>
+        )}
       </Box>
     );
   });
@@ -219,9 +223,9 @@ async function show($: EngineInterface, now: Status): Promise<void> {
   await update($, status, () => now).catch(() => undefined);
 }
 
-/** Whether the details panel is open. */
+/** Whether the details panel is open. If Claude Code can't say, it counts as closed, so the row is still drawn. */
 async function isPanelOpen($: EngineInterface): Promise<boolean> {
-  const panels = await $.ui.panes();
+  const panels = await $.ui.panes().catch(() => []);
   return panels.some(({ id }) => id === PANEL);
 }
 
