@@ -35,6 +35,8 @@ Feature: What calls to Claude cost is saved and added up
     And a call to Claude cost $4.99
     When the time is 2027-02-28T23:59Z
     Then $0.00 has been spent today and $0.00 this month
+    When 2 minutes pass
+    Then $4.99 has been spent today and $4.99 this month
 
   Scenario: A call can't have a negative cost, which would lower the total
     Then saving a call with a negative cost is refused
