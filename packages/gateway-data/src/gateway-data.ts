@@ -2,7 +2,7 @@ import { migrate, type MigrationFailed, type Result } from '@breakdesk/migration
 import { Kysely, PostgresDialect } from 'kysely';
 import { join } from 'node:path';
 import { Pool, type PoolConfig } from 'pg';
-import { CallRepository } from './repositories/call-repository.ts';
+import { RequestRepository } from './repositories/request-repository.ts';
 import type { Database } from './schema.ts';
 
 /**
@@ -11,16 +11,17 @@ import type { Database } from './schema.ts';
  * no-restricted-imports enforces that).
  *
  *   const data = GatewayData.connect({ connectionString });
- *   const { todayMicros } = await data.calls.spendingAt(Temporal.Now.instant());
+ *   const { todayMicros } = await data.requests.spendingAt(Temporal.Now.instant());
  *   await data.close();
  */
 export class GatewayData {
-  readonly calls: CallRepository;
+  readonly requests: RequestRepository;
   readonly #db: Kysely<Database>;
 
   private constructor(db: Kysely<Database>) {
     this.#db = db;
-    this.calls = new CallRepository(db);
+    // Queries name only the table: this adds the schema, so selectFrom('requests') reads "gateway"."requests".
+    this.requests = new RequestRepository(db.withSchema('gateway'));
   }
 
   static connect(config: PoolConfig): GatewayData {

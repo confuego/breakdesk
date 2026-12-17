@@ -1,10 +1,11 @@
-// The gateway's tables as TypeScript types. Kysely checks every query against these at compile time.
+// The gateway's tables as TypeScript types. Kysely checks every query against these at compile time. They're all in the
+// `gateway` schema, which GatewayData adds to every query, so their names here leave it out.
 // Keep them in step with src/migrations/; the acceptance tests run the real migrations, so a drift fails there.
 import type { GeneratedAlways } from 'kysely';
 
-/** One call Claude answered. Its columns are explained in src/migrations/001-calls.ts. */
-export interface CallsTable {
-  call_id: GeneratedAlways<string>;
+/** One request Claude answered. Its columns are explained in src/migrations/001-requests.ts. */
+export interface RequestsTable {
+  request_id: GeneratedAlways<string>;
   agent: string;
   case_id: string;
   model: string;
@@ -15,9 +16,9 @@ export interface CallsTable {
   output_tokens: number;
   cost_micros: number;
   /** A moment as ISO 8601 text, such as 2027-02-20T09:00:00Z. */
-  called_at: string;
+  requested_at: string;
 }
 
 export interface Database {
-  'gateway.calls': CallsTable;
+  requests: RequestsTable;
 }

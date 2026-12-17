@@ -1,5 +1,5 @@
 // Steps about what calls to Claude cost, as saved in the database. Shared by every feature.
-import type { AnsweredCall } from '@breakdesk/gateway-data';
+import type { AnsweredRequest } from '@breakdesk/gateway-data';
 import { Client } from 'pg';
 import { expect, inject } from 'vitest';
 import { connectionConfig } from '../postgres.global-setup.ts';
@@ -9,7 +9,7 @@ import type { BreakdeskWorld } from '../world.ts';
 const PERMISSION_DENIED = /permission denied/u;
 
 /** A call made now, at the scenario's time. Only its cost matters to these scenarios. */
-function callCosting(micros: number): AnsweredCall {
+function callCosting(micros: number): AnsweredRequest {
   return {
     agent: 'investigator',
     case_id: 'CASE-1',
@@ -20,7 +20,7 @@ function callCosting(micros: number): AnsweredCall {
     cache_read_tokens: 0,
     output_tokens: 100,
     cost_micros: micros,
-    called_at: Temporal.Now.instant(),
+    requested_at: Temporal.Now.instant(),
   };
 }
 
@@ -41,43 +41,43 @@ async function runAsGateway({ dbName }: BreakdeskWorld, sql: string): Promise<vo
 }
 
 Given('a call to Claude cost {dollars}', async (world, micros) => {
-  await world.requireGatewayData().calls.record(callCosting(micros));
+  await world.requireGatewayData().requests.record(callCosting(micros));
 });
 
 Then('{dollars} has been spent today and {dollars} this month', async (world, todayMicros, thisMonthMicros) => {
-  const spending = await world.requireGatewayData().calls.spendingAt(Temporal.Now.instant());
+  const spending = await world.requireGatewayData().requests.spendingAt(Temporal.Now.instant());
   expect(spending).toEqual({ todayMicros, thisMonthMicros });
 });
 
 Then('saving a call with a negative cost is refused', async (world) => {
-  await expect(world.requireGatewayData().calls.record(callCosting(-1))).rejects.toThrow(/cost_micros_check/u);
+  await expect(world.requireGatewayData().requests.record(callCosting(-1))).rejects.toThrow(/cost_micros_check/u);
 });
 
 Then('saving a call that cost {dollars} is refused', async (world, micros) => {
-  await expect(world.requireGatewayData().calls.record(callCosting(micros))).rejects.toThrow(/cost_micros_check/u);
+  await expect(world.requireGatewayData().requests.record(callCosting(micros))).rejects.toThrow(/cost_micros_check/u);
 });
 
 Then('saving a call with a case ID of {int} characters is refused', async (world, length) => {
   const call = { ...callCosting(100_000), case_id: 'C'.repeat(length) };
-  await expect(world.requireGatewayData().calls.record(call)).rejects.toThrow(/case_id_check/u);
+  await expect(world.requireGatewayData().requests.record(call)).rejects.toThrow(/case_id_check/u);
 });
 
 // OVERRIDING SYSTEM VALUE is how SQL sets an ID that Postgres would otherwise generate.
 Then('saving a call with an ID of its own choosing is refused', async (world) => {
   const insert = `
-    INSERT INTO gateway.calls (call_id, agent, case_id, model, input_tokens, cache_write_5m_tokens,
-                               cache_write_1h_tokens, cache_read_tokens, output_tokens, cost_micros, called_at)
+    INSERT INTO gateway.requests (request_id, agent, case_id, model, input_tokens, cache_write_5m_tokens,
+                               cache_write_1h_tokens, cache_read_tokens, output_tokens, cost_micros, requested_at)
     OVERRIDING SYSTEM VALUE
     VALUES (2, 'investigator', 'CASE-1', 'claude-haiku-5-5', 0, 0, 0, 0, 0, 0, '2027-02-20T09:00Z')`;
   await expect(runAsGateway(world, insert)).rejects.toThrow(PERMISSION_DENIED);
 });
 
 Then('changing what the call cost is refused', async (world) => {
-  await expect(runAsGateway(world, 'UPDATE gateway.calls SET cost_micros = 0')).rejects.toThrow(PERMISSION_DENIED);
+  await expect(runAsGateway(world, 'UPDATE gateway.requests SET cost_micros = 0')).rejects.toThrow(PERMISSION_DENIED);
 });
 
 Then('deleting the call is refused', async (world) => {
-  await expect(runAsGateway(world, 'DELETE FROM gateway.calls')).rejects.toThrow(PERMISSION_DENIED);
+  await expect(runAsGateway(world, 'DELETE FROM gateway.requests')).rejects.toThrow(PERMISSION_DENIED);
 });
 
 Then('looking up the allocations for the order is refused', async (world) => {
@@ -85,9 +85,11 @@ Then('looking up the allocations for the order is refused', async (world) => {
 });
 
 Then('looking up what has been spent is refused', async (world) => {
-  await expect(world.requireGatewayData().calls.spendingAt(Temporal.Now.instant())).rejects.toThrow(PERMISSION_DENIED);
+  await expect(world.requireGatewayData().requests.spendingAt(Temporal.Now.instant())).rejects.toThrow(
+    PERMISSION_DENIED,
+  );
 });
 
 Then('saving what a call cost is refused', async (world) => {
-  await expect(world.requireGatewayData().calls.record(callCosting(100_000))).rejects.toThrow(PERMISSION_DENIED);
+  await expect(world.requireGatewayData().requests.record(callCosting(100_000))).rejects.toThrow(PERMISSION_DENIED);
 });
