@@ -87,6 +87,8 @@ Leave it out when the change spans the repo (`docs: fix typos across adrs` is fi
    becomes the commit on `main`.
 5. **Check the other answer** (AGENTS.md) when two types were close: say which other type fits and what it would
    release instead, for example "`test(acceptance-tests)` (no release), though `fix` would also fit and bump `oms-data`".
+6. Last thing before each commit, once every fix is staged: read `git diff --cached` in full. It shows every line
+   the commit will contain, so you can catch lines that a script or a copy and paste changed by mistake.
 
 A wrong type on `main` can't be edited (commits on `main` are never rewritten). If it released a version it
 shouldn't have, explain it in the next release's notes; don't try to undo the version.
