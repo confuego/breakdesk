@@ -31,7 +31,7 @@ const PANEL = 'pr-watch-details';
 /** The narrowest terminal where Claude Code puts a panel beside the chat. In a narrower one it goes above the prompt. */
 const PANEL_COLUMNS = 110;
 
-/** The symbol at the start of the row for each state, and the row's background: one of the theme's colours. */
+/** The row's symbol for each state, and the background of the row and the panel: one of the theme's colours. */
 const STATES = {
   working: { symbol: '↻', color: 'inactive' },
   waiting: { symbol: '✓', color: 'success' },
@@ -124,32 +124,41 @@ export const register: Register = (on) => {
   });
 
   on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e, next) => {
+    const state = await read($, status);
     const now = await read($, details);
-    if (now === null) return next(e);
+    if (state === null || now === null) return next(e);
     // The window was made narrower, and Claude Code moved the panel above the prompt.
     if (e.props.placement === 'inline') {
       await closePanel($);
       return next(e);
     }
     const { Box, Text } = $.ui.resolve(e);
+    // The panel has the row's colours, down to its last line.
     return (
-      <Box flexDirection="column" paddingX={1}>
-        <Text weight="bold">pr-watch</Text>
+      <Box
+        flexDirection="column"
+        backgroundColor={STATES[state.kind].color}
+        minHeight={e.props.scroll.bodyRows}
+        paddingX={1}
+      >
+        <Text color="inverseText" weight="bold">
+          pr-watch
+        </Text>
         {now.pullRequests.map(({ number, title }) => (
-          <Text>
+          <Text color="inverseText">
             <Text weight="bold">#{number}</Text> {title}
           </Text>
         ))}
-        <Text dimColor>
+        <Text color="inverseText">
           {now.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${now.lastCheck}`}
         </Text>
         {now.lastFound !== null && (
-          <Text dimColor>
+          <Text color="inverseText">
             Last new feedback: #{now.lastFound.number} at {now.lastFound.at}
           </Text>
         )}
-        <Text dimColor>Plans go to: {now.where}</Text>
-        <Text dimColor>Full log: {LOG}</Text>
+        <Text color="inverseText">Plans go to: {now.where}</Text>
+        <Text color="inverseText">Full log: {LOG}</Text>
       </Box>
     );
   });

@@ -24,7 +24,13 @@ const PANEL = {
   surface: 'terminal',
   component: 'Pane',
   requestId: 'pr-watch-details',
-  props: { title: 'pr-watch', isFocused: false, bodyColumns: 50, placement: 'dock' },
+  props: {
+    title: 'pr-watch',
+    isFocused: false,
+    bodyColumns: 50,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 30 },
+  },
 } as const;
 
 /** The row above the prompt, as Claude Code draws it. */
@@ -372,18 +378,20 @@ test('clicking the row opens a panel with the pull requests watched and what was
   expect(open).toEqual(['pr-watch-details']);
 
   const panel = await $.ui.mount(PANEL);
-  const lines = (await panel.findAll({ type: 'Text' })).map((line) => line.text);
   const now = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now());
-  expect(lines).toEqual(
-    expect.arrayContaining([
+  expect(await panel.find({ type: 'Box' })).toMatchObject({
+    // The row's colour between checks.
+    props: { backgroundColor: 'success' },
+    text: [
+      'pr-watch',
       '#45 feat(gateway): pass calls to claude',
       '#46 fix: a [31mred title',
       `Last check with nothing new: ${now}`,
       `Last new feedback: #45 at ${now}`,
       'Plans go to: chat',
       'Full log: ~/.local/state/pr-feedback/pr-feedback.log',
-    ]),
-  );
+    ].join(''),
+  });
   await panel.unmount();
 
   await ui.press({ key: 'details' });
