@@ -2,9 +2,9 @@
 // been reported before, then prints which pull request and which comments, and exits. An agent session runs it in
 // the background, plans the feedback with /pr-feedback, then runs it again.
 //
-// It checks GitHub every `interval` seconds (2 minutes by default). GitHub's event stream would be quicker, but
-// it's a preview the bot's account can't use yet. A pull request is only read again when GitHub's `updated_at` for
-// it has changed, which a new review or comment does, so most checks cost one request.
+// It checks GitHub every `interval` seconds (2 minutes by default), and straight away when GitHub's event streams say
+// something happened, if the bot has access to them (see event-streams.ts). A pull request is only read again when
+// GitHub's `updated_at` for it has changed, which a new review or comment does, so most checks cost one request.
 //
 // What it has reported is kept in `$XDG_STATE_HOME/pr-feedback/watch.json` (or ~/.local/state/...), so the same
 // comment is reported once, even across restarts. It's marked as reported when it's printed: if the session
@@ -26,6 +26,7 @@ import {
   WatchFileNotSaved,
   WatchLockFailed,
 } from './errors.ts';
+import { EventStreams } from './event-streams.ts';
 import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
 import type { BotSession } from './github-app.ts';
 import { filesDir } from './log.ts';
@@ -112,18 +113,34 @@ async function waitForFeedback(
   const { log, repo } = session;
   log.info(`Watching ${repo} for new feedback on ${session.author.name}'s pull requests, every ${intervalSeconds}s`);
   const watchFile = await readWatchFile(path, session);
-  return Result.gen(async function* () {
+  // Aborted when an event says to look now, which ends the wait for the next regular check.
+  let wait = new AbortController();
+  const events = new EventStreams(session, () => {
+    wait.abort();
+  });
+  const untilFound = async function* () {
+    let isRegularCheck = true;
     for (;;) {
+      // Before the check, so an event that arrives during it leads to another check.
+      wait = new AbortController();
       const checked = await check(session, watchFile);
       // Save what this check saw before stopping on its error, so a failed check doesn't lose earlier ones.
       const saved = await saveWatchFile(path, watchFile);
       const { found, pullRequests } = yield* checked;
       yield* saved;
       if (found !== undefined) return Result.ok(found);
+      if (isRegularCheck) events.follow(pullRequests.map(({ number }) => number));
       onNothingNew?.({ pullRequests, nextCheckInSeconds: intervalSeconds });
-      await sleep(intervalSeconds * 1000);
+      // `sleep` only rejects when it's aborted.
+      isRegularCheck = await sleep(intervalSeconds * 1000, true, { signal: wait.signal }).catch(() => false);
     }
-  });
+  };
+  try {
+    return await Result.gen(untilFound);
+  } finally {
+    // An open stream would keep the program from ending.
+    events.close();
+  }
 }
 
 /**
