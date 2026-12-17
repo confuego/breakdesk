@@ -18,8 +18,8 @@ Feature: What calls to Claude cost is saved and added up
     Given the time is 2027-02-20T23:59Z
     And a call to Claude cost $4.99
     When 1 minute passes
-    And a call to Claude cost $0.01
-    Then $0.01 has been spent today and $5.00 this month
+    And a call to Claude cost $0.02
+    Then $0.02 has been spent today and $5.01 this month
 
   Scenario: Last month's calls count towards last month only
     Given the time is 2027-02-10T12:00Z
