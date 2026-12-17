@@ -4,7 +4,8 @@
 //
 // It checks GitHub every `interval` seconds (2 minutes by default), and sooner when GitHub's event streams say
 // something happened, if the bot has access to them (see waiting.ts). A pull request is only read again when
-// GitHub's `updated_at` for it has changed, which a new review or comment does, so most checks cost one request.
+// GitHub's `updated_at` for it has changed, which a new review or comment does, so most checks cost one request (two
+// while the watcher still waits for GitHub to say whether the bot has access to event streams).
 //
 // A check that an event asks for comes at least `gap` seconds (30 by default) after the last one. Anyone can review a
 // pull request in a public repo, and the gap keeps someone posting reviews non-stop from making the watcher check

@@ -45,12 +45,18 @@ function isRateLimit(error: RequestError): boolean {
   );
 }
 
+/** The longest the access check waits for GitHub, so a slow answer doesn't hold up the watcher's first check. */
+const ACCESS_CHECK_TIMEOUT_MS = 30_000;
+
 /**
  * `cause` as the error it means: `NoEventStreams` when GitHub refuses the bot access to event streams, and otherwise
- * `GitHubRequestFailed` with `message`.
+ * `GitHubRequestFailed` with `message`. A refusal of the bot's token comes from another address, so it isn't one.
  */
 function asError(cause: unknown, message: string): NoEventStreams | GitHubRequestFailed {
-  return cause instanceof RequestError && cause.status === 403 && !isRateLimit(cause)
+  return cause instanceof RequestError &&
+    cause.status === 403 &&
+    new URL(cause.request.url).pathname.startsWith('/event-subscriptions') &&
+    !isRateLimit(cause)
     ? new NoEventStreams({ cause, message: 'GitHub refused this bot event streams' })
     : new GitHubRequestFailed({ cause, message });
 }
@@ -62,7 +68,9 @@ function asError(cause: unknown, message: string): NoEventStreams | GitHubReques
 export async function checkAccess({ github }: BotSession): Promise<Result<void, NoEventStreams | GitHubRequestFailed>> {
   return Result.tryPromise({
     try: async () => {
-      await github.request('GET /event-subscriptions');
+      await github.request('GET /event-subscriptions', {
+        request: { signal: AbortSignal.timeout(ACCESS_CHECK_TIMEOUT_MS) },
+      });
     },
     catch: (cause) => asError(cause, "Couldn't ask GitHub whether this bot has access to event streams"),
   });
@@ -82,7 +90,10 @@ export class EventStreams implements WaitStrategy {
    * failure, and giving up, are warnings, so one that keeps failing doesn't fill the log.
    */
   readonly #failing = new Set<number>();
-  /** Aborted when an event says to look now. It stays aborted until the wait ends, so no event is lost. */
+  /**
+   * Aborted when an event says to look now. It stays aborted until the wait ends, so an event during a check isn't lost.
+   * If the watcher swaps to polling first, that event waits for the next regular check.
+   */
   #changed = new AbortController();
   /** Whether the check that just ended was a regular one, not one that an event asked for. */
   #wasRegularCheck = true;

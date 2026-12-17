@@ -4,8 +4,8 @@
 /** Decides when the watcher checks next. */
 export type WaitStrategy = {
   /**
-   * Waits until the next check is due, given the pull requests that are open now. First calls `onWait` with the longest
-   * the wait can take, in seconds.
+   * Waits until the next check is due, given the pull requests that are open now. Before it starts waiting, calls
+   * `onWait` with the longest the wait can take, in seconds.
    */
   untilNextCheck(pullRequests: number[], onWait: (seconds: number) => void): Promise<void>;
   /** Stops anything still running. */

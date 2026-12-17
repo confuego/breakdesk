@@ -1,5 +1,6 @@
 // Picks how the watcher waits for its next check: with GitHub's event streams when the bot has access to them, and by
-// polling when it doesn't. It asks GitHub when the watcher starts, and swaps if the answer changes while it runs.
+// polling when it doesn't. It asks GitHub when the watcher starts. If GitHub takes access away while it runs, it swaps to
+// polling for the rest of the run.
 import { NoEventStreams } from './errors.ts';
 import { checkAccess, EventStreams } from './event-streams.ts';
 import type { BotSession } from './github-app.ts';
