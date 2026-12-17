@@ -39,7 +39,11 @@ export type NewFeedback = {
 };
 
 /** A check that found nothing new, for a program that shows the watcher's progress. */
-export type Checked = { openPullRequests: number; nextCheckInSeconds: number };
+export type Checked = {
+  /** The bot's open pull requests, which are the ones it watches. */
+  pullRequests: { number: number; title: string }[];
+  nextCheckInSeconds: number;
+};
 
 type WatchOptions = { intervalSeconds: number; path?: string; onNothingNew?: (checked: Checked) => void };
 
@@ -110,22 +114,26 @@ async function waitForFeedback(
   const watchFile = await readWatchFile(path, session);
   return Result.gen(async function* () {
     for (;;) {
-      const found = await check(session, watchFile);
+      const checked = await check(session, watchFile);
       // Save what this check saw before stopping on its error, so a failed check doesn't lose earlier ones.
       const saved = await saveWatchFile(path, watchFile);
-      const newFeedback = yield* found;
+      const { found, pullRequests } = yield* checked;
       yield* saved;
-      if (newFeedback !== undefined) return Result.ok(newFeedback);
-      // After a check, the file lists every open pull request the bot opened in this repo.
-      const openPullRequests = Object.keys(watchFile[repo] ?? {}).length;
-      onNothingNew?.({ openPullRequests, nextCheckInSeconds: intervalSeconds });
+      if (found !== undefined) return Result.ok(found);
+      onNothingNew?.({ pullRequests, nextCheckInSeconds: intervalSeconds });
       await sleep(intervalSeconds * 1000);
     }
   });
 }
 
-/** One check of every open pull request the bot opened; updates `watchFile` with what it saw and reports. */
-async function check(session: BotSession, watchFile: WatchFile): Promise<Result<NewFeedback | undefined, WatchError>> {
+/**
+ * One check of every open pull request the bot opened; updates `watchFile` with what it saw and reports. Returns those
+ * pull requests, and the new feedback, if there is any.
+ */
+async function check(
+  session: BotSession,
+  watchFile: WatchFile,
+): Promise<Result<Pick<Checked, 'pullRequests'> & { found: NewFeedback | undefined }, WatchError>> {
   return Result.gen(async function* () {
     const { github, owner, name, repo, log } = session;
     const data = yield* Result.await(
@@ -162,7 +170,7 @@ async function check(session: BotSession, watchFile: WatchFile): Promise<Result<
       if (found !== undefined) break;
     }
     if (found === undefined) log.debug(`Nothing new on ${count(mine.length, 'open pull request')}`);
-    return Result.ok(found);
+    return Result.ok({ found, pullRequests: mine.map(({ number, title }) => ({ number, title })) });
   });
 }
 
