@@ -24,9 +24,7 @@ Rules for anyone changing this repo, people and AI agents alike.
   the PR why a finding doesn't apply.
   - A tool that can't start this agent runs its own security review instead (in Claude Code, `/security-review`), and
     the PR says which one ran and why. No push goes without a review, and one that failed or stopped early doesn't count.
-  - Start a new one for each review. Going back to an old one reloads everything it has read, which costs more.
-  - It runs on Sonnet, which costs less. Start it with `model: opus` when a missed problem would cost the most: changes
-    to the gateway's tokens, keys or spending limits, to `pr-feedback`'s access to GitHub, or to CI checks.
+  - The `description` at the top of the agent's file says which model to start it on, and what to give it.
 - AI agents run [the `introspect` skill](.claude/skills/introspect/SKILL.md) at the end of every PR and whenever
   the person corrects them. It finds why each mistake happened, and turns a cause seen twice into a lasting fix
   (a lint rule, a line in a skill, or a memory note) that the person approves.

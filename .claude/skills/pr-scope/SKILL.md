@@ -68,10 +68,10 @@ schema (ADR 0002).
 ## 5. Say how it could be misused
 
 The security review reads a finished diff, so it finds mistakes only after the code is written. A plan can be
-checked earlier. If a planned PR handles money (budgets, spending), tokens or keys, secrets, or a route or tool
-that something outside the service can call, list the ways it could be misused under **How it could be misused**
-in the plan. One line each: who, what they try, and what stops them. For example, for the gateway's route to
-Claude:
+checked earlier. If a planned PR handles money (budgets, spending), tokens or keys, secrets, a route or tool that
+something outside the service can call, `pr-feedback`'s access to GitHub, or CI checks, list the ways it could be
+misused under **How it could be misused** in the plan. One line each: who, what they try, and what stops them. For
+example, for the gateway's route to Claude:
 
 - someone in the cluster with no token calls the gateway: it refuses before calling Claude;
 - an agent's token leaks: the gateway passes on only a few named headers, so the token never reaches Anthropic,
@@ -81,6 +81,10 @@ Claude:
 
 If nothing stops one of them, the plan changes before any code is written. Each answer then needs a scenario that
 shows it, so a later change can't quietly undo it.
+
+Give the list to the `security-reviewer` agent before each push. Keep it in the plan (the Inbox or the chat), never on
+GitHub: this repo is public, and a line that isn't fully stopped would show an attacker where to try. The scenarios
+keep the public record of what's refused.
 
 ## 6. Report the plan before splitting
 
