@@ -39,7 +39,8 @@ BreakDesk's chart (`infra/charts/breakdesk`) and local tools:
 
 - **pgAdmin:** http://localhost:5050, no login, already connected to the database as the app user.
 - **Backups:** continuous, to a local S3-compatible store (SeaweedFS, `infra/local/object-store.yaml`).
-- **Migrations:** the `oms-migrations` resource applies them at start-up and whenever one changes.
+- **Migrations:** the `oms-migrations` and `gateway-migrations` resources apply them at start-up and whenever one
+  changes.
 - **Sample data:** `oms-sample-data` adds 8 synthetic orders with their allocations, a few with rejections
   to investigate. It only adds what's missing.
 - **Postgres:** `localhost:5432` for other tools. The **Connection settings** button on the `breakdesk-pg`

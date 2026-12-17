@@ -16,6 +16,7 @@ import { type } from 'arktype';
 import { Client, type ClientConfig } from 'pg';
 import { parse } from 'yaml';
 import type { TestProject } from 'vitest/node';
+import { GatewayData } from '@breakdesk/gateway-data';
 import { OmsData } from '@breakdesk/oms-data';
 
 const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -86,12 +87,16 @@ export default async function setup(project: TestProject) {
 
   // Migrations run as the owner, exactly as they will in the cluster.
   await withClient(connectionConfig(server, OWNER, TEMPLATE_DB), assertMatchesCluster);
-  const oms = OmsData.connect(connectionConfig(server, OWNER, TEMPLATE_DB));
-  const migrated = await oms.migrate();
-  await oms.close();
-  // Global setup can only stop the test run by throwing: Vitest then reports the message and runs nothing.
-  if (!migrated.ok) {
-    throw new Error(`Test database setup failed. ${migrated.error.message}`, { cause: migrated.error });
+  // The gateway's go first because that's the order that once failed: without a schema of its own named, each package
+  // could mistake the other's table of migrations for its own. In a new cluster either can run first.
+  for (const DataPackage of [GatewayData, OmsData]) {
+    const data = DataPackage.connect(connectionConfig(server, OWNER, TEMPLATE_DB));
+    const migrated = await data.migrate();
+    await data.close();
+    // Global setup can only stop the test run by throwing: Vitest then reports the message and runs nothing.
+    if (!migrated.ok) {
+      throw new Error(`Test database setup failed. ${migrated.error.message}`, { cause: migrated.error });
+    }
   }
 
   const roles = values.postgres.roles.map((r) => r.name);
