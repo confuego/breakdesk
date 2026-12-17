@@ -27,7 +27,8 @@ export class RequestRepository {
 
   /**
    * Saves one request, for good: the gateway's login can't change or delete it. Rejects, with nothing saved, if the
-   * database can't be reached or refuses the request, for example because its cost is negative.
+   * database refuses the request, for example because its cost is negative. Also rejects if the connection fails, and
+   * then the request may have been saved or not, so trying again could count it twice.
    */
   async insert(request: AnsweredRequest): Promise<void> {
     // Postgres keeps microseconds and rounds to the nearest, which could move a request made just before midnight into
