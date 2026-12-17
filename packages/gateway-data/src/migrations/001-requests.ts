@@ -11,20 +11,19 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   await db.schema
     .createTable('gateway.requests')
     .addColumn('request_id', 'bigint', (c) => c.primaryKey().generatedAlwaysAsIdentity())
-    // Who made the request, which case it was for, and which model answered. Each has the length limit the gateway has for
-    // a case and a model, so one request can't hold a very long text.
-    .addColumn('agent', 'text', (c) => c.notNull().check(sql`length(agent) BETWEEN 1 AND 100`))
-    .addColumn('case_id', 'text', (c) => c.notNull().check(sql`length(case_id) BETWEEN 1 AND 100`))
-    .addColumn('model', 'text', (c) => c.notNull().check(sql`length(model) BETWEEN 1 AND 100`))
+    // Who made the request, which case it was for, and which model answered.
+    .addColumn('agent', 'text', (c) => c.notNull())
+    .addColumn('case_id', 'text', (c) => c.notNull())
+    .addColumn('model', 'text', (c) => c.notNull())
     // The tokens Claude reported. Each kind has its own price, so each is kept.
     .addColumn('input_tokens', 'bigint', (c) => c.notNull().check(sql`input_tokens >= 0`))
     .addColumn('cache_write_5m_tokens', 'bigint', (c) => c.notNull().check(sql`cache_write_5m_tokens >= 0`))
     .addColumn('cache_write_1h_tokens', 'bigint', (c) => c.notNull().check(sql`cache_write_1h_tokens >= 0`))
     .addColumn('cache_read_tokens', 'bigint', (c) => c.notNull().check(sql`cache_read_tokens >= 0`))
     .addColumn('output_tokens', 'bigint', (c) => c.notNull().check(sql`output_tokens >= 0`))
-    // Millionths of a dollar, at the price on the day. Never negative, so no row can hide what another cost. At most
-    // $1,000, far more than any request costs, so a wrong amount can't make the totals too large to read.
-    .addColumn('cost_micros', 'bigint', (c) => c.notNull().check(sql`cost_micros BETWEEN 0 AND 1000000000`))
+    // Millionths of a dollar, at the price on the day. Never negative, so no row can hide what another cost. Limits
+    // on how much a request may cost are the gateway's job, not the database's.
+    .addColumn('cost_micros', 'bigint', (c) => c.notNull().check(sql`cost_micros >= 0`))
     // When the gateway sent the request. Its day and month, in UTC, are the ones the cost counts towards.
     .addColumn('requested_at', 'timestamptz', (c) => c.notNull())
     .execute();

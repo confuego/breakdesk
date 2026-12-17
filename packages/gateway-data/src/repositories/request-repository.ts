@@ -27,8 +27,7 @@ export class RequestRepository {
 
   /**
    * Saves one request, for good: the gateway's login can't change or delete it. Rejects, with nothing saved, if the
-   * database can't be reached or refuses the request, for example because its cost is negative or over $1,000, or
-   * its case's ID is longer than 100 characters.
+   * database can't be reached or refuses the request, for example because its cost is negative.
    */
   async insert(request: AnsweredRequest): Promise<void> {
     // Postgres keeps microseconds and rounds to the nearest, which could move a request made just before midnight into

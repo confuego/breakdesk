@@ -35,9 +35,3 @@ Feature: What calls to Claude cost is saved and added up
 
   Scenario: A call can't have a negative cost, which would lower the total
     Then saving a call with a negative cost is refused
-
-  Scenario: A call can't cost far more than any real one, which could make the total too large to read
-    Then saving a call that cost $1000.01 is refused
-
-  Scenario: A call can't have a very long case ID
-    Then saving a call with a case ID of 101 characters is refused

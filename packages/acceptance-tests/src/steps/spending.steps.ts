@@ -53,15 +53,6 @@ Then('saving a call with a negative cost is refused', async (world) => {
   await expect(world.requireGatewayData().requests.insert(callCosting(-1))).rejects.toThrow(/cost_micros_check/u);
 });
 
-Then('saving a call that cost {dollars} is refused', async (world, micros) => {
-  await expect(world.requireGatewayData().requests.insert(callCosting(micros))).rejects.toThrow(/cost_micros_check/u);
-});
-
-Then('saving a call with a case ID of {int} characters is refused', async (world, length) => {
-  const call = { ...callCosting(100_000), case_id: 'C'.repeat(length) };
-  await expect(world.requireGatewayData().requests.insert(call)).rejects.toThrow(/case_id_check/u);
-});
-
 // OVERRIDING SYSTEM VALUE is how SQL sets an ID that Postgres would otherwise generate.
 Then('saving a call with an ID of its own choosing is refused', async (world) => {
   const insert = `
