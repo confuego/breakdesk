@@ -3,7 +3,7 @@
 // the background, plans the feedback with /pr-feedback, then runs it again.
 //
 // It checks GitHub every `interval` seconds (2 minutes by default), and sooner when GitHub's event streams say
-// something happened, if the bot has access to them (see event-streams.ts). A pull request is only read again when
+// something happened, if the bot has access to them (see waiting.ts). A pull request is only read again when
 // GitHub's `updated_at` for it has changed, which a new review or comment does, so most checks cost one request.
 //
 // A check that an event asks for comes at least `gap` seconds (30 by default) after the last one. Anyone can review a
@@ -22,7 +22,6 @@ import { type } from 'arktype';
 import { Result } from 'better-result';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import {
   GitHubRequestFailed,
   UnexpectedGitHubResponse,
@@ -30,11 +29,12 @@ import {
   WatchFileNotSaved,
   WatchLockFailed,
 } from './errors.ts';
-import { EventStreams } from './event-streams.ts';
 import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
 import type { BotSession } from './github-app.ts';
 import { filesDir } from './log.ts';
 import { lockWatching } from './watch-lock.ts';
+import type { WaitOptions } from './wait-strategy.ts';
+import { Waiting } from './waiting.ts';
 
 /** A pull request with feedback that hasn't been reported before. */
 export type NewFeedback = {
@@ -50,14 +50,7 @@ export type Checked = {
   nextCheckInSeconds: number;
 };
 
-type WatchOptions = {
-  /** The time between regular checks. */
-  intervalSeconds: number;
-  /** The shortest time between a check and one that an event asks for. */
-  gapSeconds: number;
-  path?: string;
-  onNothingNew?: (checked: Checked) => void;
-};
+type WatchOptions = WaitOptions & { path?: string; onNothingNew?: (checked: Checked) => void };
 
 type WatchError = FeedbackError | GitHubRequestFailed | WatchFileNotSaved;
 
@@ -124,44 +117,25 @@ async function waitForFeedback(
   const { log, repo } = session;
   log.info(`Watching ${repo} for new feedback on ${session.author.name}'s pull requests, every ${intervalSeconds}s`);
   const watchFile = await readWatchFile(path, session);
-  // Aborted when an event says to look now. It stays aborted until the next check, so no event is lost.
-  let changed = new AbortController();
-  const events = new EventStreams(session, () => {
-    changed.abort();
-  });
+  const waiting = await Waiting.start(session, { intervalSeconds, gapSeconds });
   const untilFound = async function* () {
-    let isRegularCheck = true;
-    let nextRegularCheck = 0;
     for (;;) {
-      // Before the check, so an event that arrives during it leads to another check.
-      changed = new AbortController();
       const checked = await check(session, watchFile);
       // Save what this check saw before stopping on its error, so a failed check doesn't lose earlier ones.
       const saved = await saveWatchFile(path, watchFile);
       const { found, pullRequests } = yield* checked;
       yield* saved;
       if (found !== undefined) return Result.ok(found);
-      // Events don't move the next regular check, so it still comes round when they never stop.
-      if (isRegularCheck) {
-        nextRegularCheck = performance.now() + intervalSeconds * 1000;
-        events.follow(pullRequests.map(({ number }) => number));
-      }
-      const untilRegular: number = isRegularCheck
-        ? intervalSeconds * 1000
-        : Math.max(0, nextRegularCheck - performance.now());
-      onNothingNew?.({ pullRequests, nextCheckInSeconds: untilRegular / 1000 });
-      const gap = Math.min(gapSeconds * 1000, untilRegular);
-      await sleep(gap);
-      // After the gap, an event ends the wait early: `sleep` rejects, which it only does when it's aborted.
-      isRegularCheck =
-        gap === untilRegular || (await sleep(untilRegular - gap, true, { signal: changed.signal }).catch(() => false));
+      const numbers = pullRequests.map(({ number }) => number);
+      await waiting.untilNextCheck(numbers, (nextCheckInSeconds) => {
+        onNothingNew?.({ pullRequests, nextCheckInSeconds });
+      });
     }
   };
   try {
     return await Result.gen(untilFound);
   } finally {
-    // An open stream would keep the program from ending.
-    events.close();
+    waiting.close();
   }
 }
 

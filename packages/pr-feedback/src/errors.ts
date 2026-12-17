@@ -26,6 +26,9 @@ export class AppLacksPermission extends TaggedError('AppLacksPermission')<{ bot:
 
 export class GitHubRequestFailed extends TaggedError('GitHubRequestFailed')<{ cause: unknown; message: string }> {}
 
+/** GitHub refused the bot access to its event streams. `cause` has GitHub's reason. */
+export class NoEventStreams extends TaggedError('NoEventStreams')<{ cause: unknown; message: string }> {}
+
 export class PullRequestNotFound extends TaggedError('PullRequestNotFound')<{
   repo: string;
   number: number;

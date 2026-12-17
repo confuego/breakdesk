@@ -6,6 +6,7 @@ import { graphql } from 'msw/graphql';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { botToken, github, pr, repo, stateFile } from './harness.ts';
 
+const subscriptions = 'https://api.github.com/event-subscriptions';
 const githubGraphql = graphql.link('https://api.github.com/graphql');
 const page = <T>(nodes: T[]) => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes });
 /** An hour between regular checks, and almost no gap before one that an event asks for. */
@@ -50,9 +51,13 @@ const comment = {
   url: 'https://github.com/c/1',
 };
 
+/** GitHub saying the bot has access to event streams. */
+const hasAccess = http.get(subscriptions, () => HttpResponse.json({ subscriptions: [] }));
+
 /** Turns event streams on for the bot. */
 const eventStreamsOn = () => [
-  http.post('https://api.github.com/event-subscriptions', async ({ request }) => {
+  hasAccess,
+  http.post(subscriptions, async ({ request }) => {
     subscribed.push(await request.json());
     return HttpResponse.json({ id: `sub_${subscribed.length}` }, { status: 201 });
   }),
@@ -97,7 +102,10 @@ function sendsReview(): void {
 }
 
 /** GitHub refusing a request with this status. */
-const refuse = (status: number) => () => HttpResponse.json({ message: 'No' }, { status });
+const refuse =
+  (status: number, headers = {}) =>
+  () =>
+    HttpResponse.json({ message: "No, this bot can't" }, { status, headers });
 
 /** Someone comments on the pull request. */
 function bringsFeedback(): void {
@@ -167,21 +175,15 @@ describe("pr-feedback watch with GitHub's event streams", () => {
 
   test('finds feedback that came in just before the stream opened', async () => {
     github.use(...eventStreamsOn());
-    onStream = () => {
-      hasComment = true;
-    };
+    onStream = bringsFeedback;
     const { stdout } = await pr('watch', ...eventsOnly);
     expect(JSON.parse(stdout)).toMatchObject(found);
   });
 
   test('checks again when an event comes in during a check', async () => {
     github.use(...eventStreamsOn());
-    during.set(1, () => {
-      streams[0]?.send(review);
-    });
-    during.set(2, () => {
-      hasComment = true;
-    });
+    during.set(1, sendsReview);
+    during.set(2, bringsFeedback);
     const { stdout } = await pr('watch', ...eventsOnly);
     expect(JSON.parse(stdout)).toMatchObject(found);
   });
@@ -245,8 +247,8 @@ describe("pr-feedback watch with GitHub's event streams", () => {
   });
 
   test('when GitHub refuses a stream for good after other failures, says so', async () => {
-    const subscriptions = 'https://api.github.com/event-subscriptions';
     github.use(
+      hasAccess,
       http.post(subscriptions, refuse(500), { once: true }),
       http.post(subscriptions, refuse(500), { once: true }),
       http.post(subscriptions, refuse(422)),
@@ -272,53 +274,65 @@ describe("pr-feedback watch with GitHub's event streams", () => {
     expect(JSON.parse(stdout)).toMatchObject(found);
   });
 
-  test('without access, says so once and keeps to its regular checks', async () => {
-    let asked = 0;
-    github.use(
-      http.post('https://api.github.com/event-subscriptions', () => {
-        asked++;
-        return HttpResponse.json({ message: 'Event subscriptions are not enabled for this account' }, { status: 403 });
-      }),
-    );
-    during.set(8, () => {
-      hasComment = true;
-    });
+  test('without access, says so once and polls, without asking for any stream', async () => {
+    const readSubscriptions = vi.fn<() => Response>(refuse(403));
+    const subscribe = vi.fn<() => Response>(refuse(403));
+    github.use(http.get(subscriptions, readSubscriptions), http.post(subscriptions, subscribe));
+    during.set(4, bringsFeedback);
     const { stdout, stderr } = await pr('watch', '--every', '0.05');
     expect(JSON.parse(stdout)).toMatchObject(found);
     expect(stderr.match(/GitHub refused this bot event streams/gu)).toHaveLength(1);
-    expect(asked).toBe(1);
-    expect(await readFile(stateFile('pr-feedback.log'), 'utf8')).toContain('not enabled for this account');
+    expect(readSubscriptions).toHaveBeenCalledTimes(1);
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(await readFile(stateFile('pr-feedback.log'), 'utf8')).toContain("this bot can't");
+  });
+
+  test('when GitHub takes access away while it runs, closes the streams, says so once and polls', async () => {
+    github.use(...eventStreamsOn());
+    onStream = () => {
+      // The next stream it asks for, for a new pull request, is refused.
+      github.use(http.post(subscriptions, refuse(403)));
+      open = [7, 9, 11];
+    };
+    const { promise: isClosed, resolve } = Promise.withResolvers<void>();
+    during.set(2, () => void streams[0]?.closedByWatcher.then(resolve));
+    void isClosed.then(bringsFeedback);
+    const { stdout, stderr } = await pr('watch', '--every', '0.1', '--gap', '0.01');
+    expect(JSON.parse(stdout)).toMatchObject(found);
+    expect(stderr.match(/GitHub refused this bot event streams/gu)).toHaveLength(1);
+    expect(streams).toHaveLength(1);
   });
 
   test.each([
-    { status: 500, headers: {}, reason: 'Server error', tries: 'again at each check', more: true },
-    { status: 403, headers: { 'retry-after': '1' }, reason: 'Wait', tries: 'again at each check', more: true },
-    {
-      status: 403,
-      headers: { 'x-ratelimit-remaining': '0' },
-      reason: 'Wait',
-      tries: 'again at each check',
-      more: true,
-    },
-    { status: 403, headers: {}, reason: 'Secondary rate limit', tries: 'again at each check', more: true },
-    { status: 422, headers: {}, reason: 'Not valid', tries: 'only once', more: false },
+    { status: 500, headers: {} },
+    { status: 403, headers: { 'retry-after': '1' } },
+  ])('when the first access check fails with $status $headers, polls and asks again', async ({ status, headers }) => {
+    const fails = refuse(status, headers);
+    github.use(...eventStreamsOn());
+    github.use(http.get(subscriptions, fails, { once: true }), http.get(subscriptions, fails, { once: true }));
+    onStream = bringsFeedback;
+    const { stdout, stderr } = await pr('watch', '--every', '0.05');
+    expect(JSON.parse(stdout)).toMatchObject(found);
+    expect(stderr.match(/warning: .*asking again at the next check/gu)).toHaveLength(1);
+    expect(streams).toHaveLength(1);
+  });
+
+  test.each([
+    { status: 500, headers: {}, reason: 'Server error', tries: 'again', more: true },
+    { status: 403, headers: { 'retry-after': '1' }, reason: 'Wait', tries: 'again', more: true },
+    { status: 403, headers: { 'x-ratelimit-remaining': '0' }, reason: 'Wait', tries: 'again', more: true },
+    { status: 403, headers: {}, reason: 'Secondary rate limit', tries: 'again', more: true },
+    { status: 422, headers: {}, reason: 'Not valid', tries: 'once', more: false },
   ])(
     'when GitHub answers $status $headers $reason, warns once, tries $tries and keeps checking',
     async ({ status, headers, reason, more }) => {
-      let asked = 0;
-      github.use(
-        http.post('https://api.github.com/event-subscriptions', () => {
-          asked++;
-          return HttpResponse.json({ message: reason }, { status, headers });
-        }),
-      );
-      during.set(8, () => {
-        hasComment = true;
-      });
+      const subscribe = vi.fn<() => Response>(() => HttpResponse.json({ message: reason }, { status, headers }));
+      github.use(hasAccess, http.post(subscriptions, subscribe));
+      during.set(8, bringsFeedback);
       const { stdout, stderr } = await pr('watch', '--every', '0.05');
       expect(JSON.parse(stdout)).toMatchObject(found);
       expect(stderr.match(/warning: Couldn't listen for events on example-owner\/example-repo#7/gu)).toHaveLength(1);
-      expect(asked > 1).toBe(more);
+      expect(subscribe.mock.calls.length > 1).toBe(more);
       const log = await readFile(stateFile('pr-feedback.log'), 'utf8');
       expect(log).toContain(reason);
       expect(log).not.toContain(botToken);

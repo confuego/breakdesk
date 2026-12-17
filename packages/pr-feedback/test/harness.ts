@@ -42,7 +42,7 @@ export const github = setupServer(
     HttpResponse.json({ id: 4242, login: String(params['username']) }),
   ),
   // No access to event streams, as for most accounts. event-streams.test.ts turns them on.
-  http.post('https://api.github.com/event-subscriptions', () =>
+  http.get('https://api.github.com/event-subscriptions', () =>
     HttpResponse.json({ message: 'Event subscriptions are not enabled for this account' }, { status: 403 }),
   ),
 );

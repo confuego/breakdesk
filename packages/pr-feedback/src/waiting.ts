@@ -1,0 +1,66 @@
+// Picks how the watcher waits for its next check: with GitHub's event streams when the bot has access to them, and by
+// polling when it doesn't. It asks GitHub when the watcher starts, and swaps if the answer changes while it runs.
+import { NoEventStreams } from './errors.ts';
+import { checkAccess, EventStreams } from './event-streams.ts';
+import type { BotSession } from './github-app.ts';
+import { Polling } from './polling.ts';
+import type { WaitOptions, WaitStrategy } from './wait-strategy.ts';
+
+export class Waiting {
+  readonly #session: BotSession;
+  readonly #options: WaitOptions;
+  /** Polling until GitHub says the bot has access to event streams, because polling always works. */
+  #strategy: WaitStrategy;
+  /** Whether GitHub has said if the bot has access. Until it has, each wait asks again first. */
+  #isAnswered = false;
+
+  private constructor(session: BotSession, options: WaitOptions) {
+    this.#session = session;
+    this.#options = options;
+    this.#strategy = new Polling(options);
+  }
+
+  /** Asks GitHub whether the bot has access to event streams, and starts with the strategy that fits. */
+  static async start(session: BotSession, options: WaitOptions): Promise<Waiting> {
+    const waiting = new Waiting(session, options);
+    await waiting.#pick('warn');
+    return waiting;
+  }
+
+  /** Waits until the next check is due, with the strategy that fits now (see WaitStrategy). */
+  async untilNextCheck(pullRequests: number[], onWait: (seconds: number) => void): Promise<void> {
+    // `start` has already warned that GitHub didn't answer.
+    if (!this.#isAnswered) await this.#pick('debug');
+    await this.#strategy.untilNextCheck(pullRequests, onWait);
+  }
+
+  /** Stops anything still running. An open stream would keep the program from ending. */
+  close(): void {
+    this.#strategy.close();
+  }
+
+  /** Asks GitHub about access, and picks a strategy. With no clear answer, logs why at `level` and keeps polling. */
+  async #pick(level: 'warn' | 'debug'): Promise<void> {
+    const { log } = this.#session;
+    const access = await checkAccess(this.#session);
+    if (access.isOk()) {
+      this.#isAnswered = true;
+      log.info("Using GitHub's event streams, as well as the regular checks");
+      this.#strategy = new EventStreams(this.#session, this.#options, (error) => {
+        this.#poll(error);
+      });
+    } else if (NoEventStreams.is(access.error)) {
+      this.#poll(access.error);
+    } else {
+      log[level]({ err: access.error }, `${access.error.message}. Polling, and asking again at the next check`);
+    }
+  }
+
+  /** Polls for the rest of this run. The next run asks GitHub again. */
+  #poll(error: NoEventStreams): void {
+    this.#isAnswered = true;
+    this.#session.log.info({ err: error }, `${error.message}, so only regular checks find reviews`);
+    this.#strategy.close();
+    this.#strategy = new Polling(this.#options);
+  }
+}
