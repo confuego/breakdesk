@@ -18,6 +18,15 @@ const CHECKED = JSON.stringify({
   },
 });
 
+/** The details panel beside the chat, as Claude Code draws it. */
+const PANEL = {
+  plugin: 'pr-watch',
+  surface: 'terminal',
+  component: 'Pane',
+  requestId: 'pr-watch-details',
+  props: { title: 'pr-watch', isFocused: false, bodyColumns: 50, placement: 'dock' },
+} as const;
+
 /** The row above the prompt, as Claude Code draws it. */
 const ROW = {
   plugin: 'pr-watch',
@@ -321,10 +330,23 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await ui.unmount();
 });
 
-test('the details button opens which pull requests are watched and what was found, and closes them', async ($, on) => {
+test('the details button opens a panel with the pull requests watched and what was found, and closes it', async ($, on) => {
   const clock = mock.clock(on);
   const prints = [`${CHECKED}\n${FOUND}\n`, `${CHECKED}\n`];
   let release: () => void = () => undefined;
+  // Claude Code's record of the plugin's open panels.
+  let open: string[] = [];
+  on('ui.panes', () => ({
+    value: open.map((id) => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })),
+  }));
+  on('ui.open', (_, e) => {
+    open = [...open, e.id];
+    return { value: { isPlaced: true } };
+  });
+  on('ui.close', (_, e) => {
+    open = open.filter((id) => id !== e.id);
+    return { value: undefined };
+  });
   on('command.register', () => ({ value: { command: 'pr-watch' } }));
   on('session.start', (_, e) => ({ cwd: e.cwd }));
   on('ui.render', ($$, e) => {
@@ -346,28 +368,62 @@ test('the details button opens which pull requests are watched and what was foun
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
   await $.command.run({ command: 'pr-watch', args: 'chat' });
   await clock.settle();
-  const ui = await $.ui.mount(ROW);
-  // One look at the whole row each time: every look takes half a second while a watcher runs.
-  const lines = async () => (await ui.findAll({ type: 'Text' })).map((line) => line.text);
+  const ui = await $.ui.mount({ ...ROW, viewport: { columns: 120, rows: 40, isFullscreen: true } });
+  await ui.press({ key: 'details' });
+  expect(open).toEqual(['pr-watch-details']);
+
+  const panel = await $.ui.mount(PANEL);
+  const lines = (await panel.findAll({ type: 'Text' })).map((line) => line.text);
   const now = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now());
-  const opened = [
-    '#45 feat(gateway): pass calls to claude',
-    '#46 fix: a [31mred title',
-    `Last check with nothing new: ${now}`,
-    `Last new feedback: #45 at ${now}`,
-    'Plans go to: chat',
-    'Full log: ~/.local/state/pr-feedback/pr-feedback.log',
-  ];
+  expect(lines).toEqual(
+    expect.arrayContaining([
+      '#45 feat(gateway): pass calls to claude',
+      '#46 fix: a [31mred title',
+      `Last check with nothing new: ${now}`,
+      `Last new feedback: #45 at ${now}`,
+      'Plans go to: chat',
+      'Full log: ~/.local/state/pr-feedback/pr-feedback.log',
+    ]),
+  );
+  await panel.unmount();
 
   await ui.press({ key: 'details' });
-  expect(await lines()).toEqual(expect.arrayContaining(opened));
+  expect(open).toEqual([]);
 
+  // Stopping the watcher closes the panel too.
   await ui.press({ key: 'details' });
-  const closed = await lines();
-  expect(opened.filter((line) => closed.includes(line))).toEqual([]);
+  expect(open).toEqual(['pr-watch-details']);
 
   const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
   release();
   await stopping;
+  expect(open).toEqual([]);
   await ui.unmount();
+});
+
+test('the details button is left out where the panel would open above the prompt, and stays while it is open', async ($, on) => {
+  const clock = mock.clock(on);
+  on('command.register', () => ({ value: { command: 'pr-watch' } }));
+  on('session.start', (_, e) => ({ cwd: e.cwd }));
+  let panels: { id: string; title: string; isShown: boolean; isFocused: boolean; isPlaced: boolean }[] = [];
+  on('ui.panes', () => ({ value: panels }));
+  // Cleaning up goes on until the test ends, so the row stays.
+  on('process.run', () => new Promise(() => undefined));
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.advance(0);
+  const hasButton = async (columns: number, isFullscreen: boolean) => {
+    const ui = await $.ui.mount({ ...ROW, viewport: { columns, rows: 40, isFullscreen } });
+    const button = await ui.find({ key: 'details' });
+    await ui.unmount();
+    return button !== undefined;
+  };
+  expect(await hasButton(110, true)).toBe(true);
+  expect(await hasButton(109, true)).toBe(false);
+  expect(await hasButton(200, false)).toBe(false);
+
+  // An open panel narrows the chat, and the button is what closes it.
+  panels = [{ id: 'pr-watch-details', title: 'pr-watch', isShown: true, isFocused: false, isPlaced: true }];
+  expect(await hasButton(78, true)).toBe(true);
 });

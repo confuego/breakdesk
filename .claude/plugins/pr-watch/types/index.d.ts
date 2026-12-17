@@ -12,7 +12,7 @@ export type Status =
   | { kind: 'failed' }
   | null;
 
-/** What `[details]` opens under the row. Times are times of day, such as "10:33 PM". */
+/** What the panel that `[details]` opens shows. Times are times of day, such as "10:33 PM". */
 export type Details = {
   /** Where `/pr-feedback` sends its plans: "inbox", "chat" or "pr". */
   where: string;
@@ -26,6 +26,6 @@ export type Details = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'pr-watch': { status: Status; details: Details; isOpen: boolean };
+    'pr-watch': { status: Status; details: Details };
   }
 }

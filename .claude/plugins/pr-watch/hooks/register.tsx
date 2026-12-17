@@ -2,8 +2,8 @@
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows what the watcher is doing in a row above the prompt, such as "✓ pr-watch 2 open PRs, next check
-//   10:33 PM", which costs no tokens. Its [details] button opens more, such as which pull requests it watches. The
-//   full steps are in the watcher's log;
+//   10:33 PM", which costs no tokens. Its [details] button opens a panel beside the chat with more, such as which
+//   pull requests it watches. The full steps are in the watcher's log;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
 // - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
@@ -22,11 +22,14 @@ const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
 /** What the row above the prompt shows. Null draws no row. */
 const status = atom({ plugin: 'pr-watch', key: 'status' } as const, null);
 
-/** What the row's [details] button opens. Null until the watcher first starts. */
+/** What the details panel shows. Null until the watcher first starts. */
 const details = atom({ plugin: 'pr-watch', key: 'details' } as const, null);
 
-/** Whether the details are open. */
-const isOpen = atom({ plugin: 'pr-watch', key: 'isOpen' } as const, false);
+/** The details panel's name in Claude Code. */
+const PANEL = 'pr-watch-details';
+
+/** The narrowest terminal where Claude Code puts a panel beside the chat. In a narrower one it goes above the prompt. */
+const PANEL_COLUMNS = 110;
 
 /** The symbol at the start of the row for each state, in one of the theme's colours. */
 const ICONS = {
@@ -67,7 +70,10 @@ export const register: Register = (on) => {
     // Claude Code's own surveys use the same row.
     if (now === null || e.props.hasSurvey) return next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
-    const more = (await read($, isOpen)) ? await read($, details) : null;
+    // The button is left out where the panel would take up space above the prompt. An open panel narrows the chat, so
+    // the button stays then, to close it.
+    const hasButton =
+      e.viewport?.isFullscreen === true && (e.viewport.columns >= PANEL_COLUMNS || (await isPanelOpen($)));
     // Bold marks what the person looks for, and colour what needs their attention. The colours are the theme's own.
     const words = () => {
       switch (now.kind) {
@@ -98,40 +104,42 @@ export const register: Register = (on) => {
     };
     const { symbol, color } = ICONS[now.kind];
     return (
-      <Box flexDirection="column" alignSelf="flex-start" borderStyle="bold" borderColor={color} paddingX={1}>
-        <Box gap={1}>
-          <Text wrap="truncate-end">
-            <Text color={color}>{symbol}</Text> <Text weight="bold">pr-watch</Text> {words()}
+      <Box alignSelf="flex-start" borderStyle="bold" borderColor={color} paddingX={1} gap={1}>
+        <Text wrap="truncate-end">
+          <Text color={color}>{symbol}</Text> <Text weight="bold">pr-watch</Text> {words()}
+        </Text>
+        {hasButton && <Button key="details" label="details" onPress={() => togglePanel($)} />}
+      </Box>
+    );
+  });
+
+  on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e, next) => {
+    const now = await read($, details);
+    if (now === null) return next(e);
+    // The window was made narrower, and Claude Code moved the panel above the prompt.
+    if (e.props.placement === 'inline') {
+      await closePanel($);
+      return next(e);
+    }
+    const { Box, Text } = $.ui.resolve(e);
+    return (
+      <Box flexDirection="column" paddingX={1}>
+        <Text weight="bold">pr-watch</Text>
+        {now.pullRequests.map(({ number, title }) => (
+          <Text>
+            <Text weight="bold">#{number}</Text> {title}
           </Text>
-          <Button
-            key="details"
-            label={more === null ? 'details' : 'hide'}
-            onPress={() => update($, isOpen, (open) => !open)}
-          />
-        </Box>
-        {more !== null && (
-          <Box flexDirection="column" paddingLeft={2}>
-            {more.pullRequests.map(({ number, title }) => (
-              <Text wrap="truncate-end">
-                <Text weight="bold">#{number}</Text> {title}
-              </Text>
-            ))}
-            <Text dimColor wrap="truncate-end">
-              {more.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${more.lastCheck}`}
-            </Text>
-            {more.lastFound !== null && (
-              <Text dimColor wrap="truncate-end">
-                Last new feedback: #{more.lastFound.number} at {more.lastFound.at}
-              </Text>
-            )}
-            <Text dimColor wrap="truncate-end">
-              Plans go to: {more.where}
-            </Text>
-            <Text dimColor wrap="truncate-end">
-              Full log: {LOG}
-            </Text>
-          </Box>
+        ))}
+        <Text dimColor>
+          {now.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${now.lastCheck}`}
+        </Text>
+        {now.lastFound !== null && (
+          <Text dimColor>
+            Last new feedback: #{now.lastFound.number} at {now.lastFound.at}
+          </Text>
         )}
+        <Text dimColor>Plans go to: {now.where}</Text>
+        <Text dimColor>Full log: {LOG}</Text>
       </Box>
     );
   });
@@ -191,8 +199,8 @@ function start($: EngineInterface, where: string) {
     })
     // However watching ends (stopped, failed, or something thrown), tidy up in one place.
     .finally(async () => {
-      // Asked for before `watching` is cleared, so it can't wipe the row of a watcher started right after.
-      const cleared = show($, null);
+      // Asked for before `watching` is cleared, so it can't wipe the row or panel of a watcher started right after.
+      const cleared = Promise.all([show($, null), closePanel($)]);
       if (watching === run) watching = undefined;
       await cleared;
     });
@@ -209,6 +217,23 @@ function start($: EngineInterface, where: string) {
  */
 async function show($: EngineInterface, now: Status): Promise<void> {
   await update($, status, () => now).catch(() => undefined);
+}
+
+/** Whether the details panel is open. */
+async function isPanelOpen($: EngineInterface): Promise<boolean> {
+  const panels = await $.ui.panes();
+  return panels.some(({ id }) => id === PANEL);
+}
+
+/** Opens the details panel, or closes it if it's open. */
+async function togglePanel($: EngineInterface): Promise<void> {
+  if (await isPanelOpen($)) await closePanel($);
+  else await $.ui.open({ id: PANEL, title: 'pr-watch' });
+}
+
+/** Closes the details panel, if it's open. It never fails: a panel left open mustn't stop anything else. */
+async function closePanel($: EngineInterface): Promise<void> {
+  await $.ui.close({ id: PANEL }).catch(() => undefined);
 }
 
 /** Changes what the details say, given the time of day. Like `show`, it never fails, for the same reason. */
