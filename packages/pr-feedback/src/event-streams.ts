@@ -30,10 +30,17 @@ type Stream = {
   state: 'running' | 'ended' | 'refused';
 };
 
-/** Whether GitHub refused a request because the bot has made too many. It answers 403 for that too. */
-function isRateLimit(cause: unknown): boolean {
-  const headers = cause instanceof RequestError ? cause.response?.headers : undefined;
-  return headers?.['retry-after'] !== undefined || headers?.['x-ratelimit-remaining'] === '0';
+/**
+ * Whether GitHub refused a request because the bot has made too many. It answers 403 for that too, and doesn't always
+ * send the headers that say so.
+ */
+function isRateLimit(error: RequestError): boolean {
+  const headers = error.response?.headers;
+  return (
+    headers?.['retry-after'] !== undefined ||
+    headers?.['x-ratelimit-remaining'] === '0' ||
+    error.message.toLowerCase().includes('rate limit')
+  );
 }
 
 /** The event streams of one run of the watcher: one for each of the bot's open pull requests. */
@@ -41,7 +48,10 @@ export class EventStreams {
   readonly #session: BotSession;
   readonly #lookNow: () => void;
   readonly #streams = new Map<number, Stream>();
-  /** The pull requests whose stream has failed since it last opened, so each problem gets one warning, not hundreds. */
+  /**
+   * The pull requests whose stream has failed since it last worked (sent an event, or ended normally). Only the first
+   * failure is a warning, so one that keeps failing doesn't fill the log.
+   */
   readonly #failing = new Set<number>();
   /** False once GitHub has refused this bot event streams. The next run of the watcher asks again. */
   #hasAccess = true;
@@ -88,19 +98,20 @@ export class EventStreams {
     stream.state = 'ended';
     if (listened.isOk()) {
       // Normal at least once an hour: GitHub ends a stream when the token that opened it runs out.
+      this.#failing.delete(number);
       log.debug(`The event stream for ${repo}#${number} ended. It opens again at the next regular check`);
       return;
     }
     const { error } = listened;
-    const status = error.cause instanceof RequestError ? error.cause.status : undefined;
-    if (status === 403 && !isRateLimit(error.cause)) {
+    const refusal = error.cause instanceof RequestError ? error.cause : undefined;
+    if (refusal?.status === 403 && !isRateLimit(refusal)) {
       // It's about the bot, not this pull request, so say it once. `err` has GitHub's reason.
       if (this.#hasAccess)
         log.info({ err: error }, 'GitHub refused this bot event streams, so only regular checks find reviews');
       this.#hasAccess = false;
       return;
     }
-    if (status !== undefined && FINAL_STATUSES.includes(status)) stream.state = 'refused';
+    if (refusal !== undefined && FINAL_STATUSES.includes(refusal.status)) stream.state = 'refused';
     const next = stream.state === 'refused' ? 'Only regular checks cover it now' : 'Trying again at each regular check';
     log[this.#failing.has(number) ? 'debug' : 'warn']({ err: error }, `${error.message}. ${next}`);
     this.#failing.add(number);
@@ -129,7 +140,6 @@ export class EventStreams {
         const body: unknown = opened.data;
         if (!(body instanceof ReadableStream)) throw new TypeError("GitHub's answer wasn't a stream");
         log.debug(`Listening for events on ${repo}#${number}`);
-        this.#failing.delete(number);
         // Something may have changed between the last check and now.
         this.#lookNow();
         // GitHub sends a comment at least every 15 seconds, which the parser leaves out. If the connection goes quiet,
@@ -138,6 +148,7 @@ export class EventStreams {
           .pipeThrough(new TextDecoderStream())
           .pipeThrough(new EventSourceParserStream({ maxBufferSize: LONGEST_EVENT }));
         for await (const { event } of events) {
+          this.#failing.delete(number);
           log.debug({ event }, `GitHub sent an event for ${repo}#${number}`);
           this.#lookNow();
         }

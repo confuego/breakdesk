@@ -7,8 +7,8 @@
 // GitHub's `updated_at` for it has changed, which a new review or comment does, so most checks cost one request.
 //
 // A check that an event asks for comes at least `gap` seconds (30 by default) after the last one. Anyone can review a
-// pull request in a public repo, so without the gap, someone posting reviews non-stop could use up the requests GitHub
-// allows the bot.
+// pull request in a public repo, and the gap keeps someone posting reviews non-stop from making the watcher check
+// without a pause.
 //
 // What it has reported is kept in `$XDG_STATE_HOME/pr-feedback/watch.json` (or ~/.local/state/...), so the same
 // comment is reported once, even across restarts. It's marked as reported when it's printed: if the session

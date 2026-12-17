@@ -86,6 +86,11 @@ function endsWithItsToken(stream: FakeStream): void {
   stream.end();
 }
 
+/** A stream that opens, then fails: it sends an event that never ends, and is longer than the watcher accepts. */
+function breaks(stream: FakeStream): void {
+  stream.send(`data: ${'x'.repeat(1_000_001)}`);
+}
+
 /** GitHub sends an event on the first stream. */
 function sendsReview(): void {
   streams[0]?.send(review);
@@ -227,6 +232,15 @@ describe("pr-feedback watch with GitHub's event streams", () => {
     expect(streams.map(({ authorization }) => authorization)).toEqual(['token token-1', 'token token-2']);
   });
 
+  test('when a stream keeps failing after it opens, warns once and opens it again at each check', async () => {
+    github.use(...eventStreamsOn());
+    const opened = [breaks, breaks, breaks, bringsFeedback];
+    onStream = (stream) => opened.shift()?.(stream);
+    const { stdout, stderr } = await pr('watch', '--every', '0.1');
+    expect(JSON.parse(stdout)).toMatchObject(found);
+    expect(stderr.match(/warning: Couldn't listen for events/gu)).toHaveLength(1);
+  });
+
   test("closes a pull request's stream once the pull request is closed", async () => {
     github.use(...eventStreamsOn());
     onStream = ({ closedByWatcher }) => {
@@ -259,18 +273,25 @@ describe("pr-feedback watch with GitHub's event streams", () => {
   });
 
   test.each([
-    { status: 500, headers: {}, tries: 'again at each check', more: true },
-    { status: 403, headers: { 'retry-after': '1' }, tries: 'again at each check', more: true },
-    { status: 403, headers: { 'x-ratelimit-remaining': '0' }, tries: 'again at each check', more: true },
-    { status: 422, headers: {}, tries: 'only once', more: false },
+    { status: 500, headers: {}, reason: 'Server error', tries: 'again at each check', more: true },
+    { status: 403, headers: { 'retry-after': '1' }, reason: 'Wait', tries: 'again at each check', more: true },
+    {
+      status: 403,
+      headers: { 'x-ratelimit-remaining': '0' },
+      reason: 'Wait',
+      tries: 'again at each check',
+      more: true,
+    },
+    { status: 403, headers: {}, reason: 'Secondary rate limit', tries: 'again at each check', more: true },
+    { status: 422, headers: {}, reason: 'Not valid', tries: 'only once', more: false },
   ])(
-    'when GitHub answers $status $headers, warns once, tries $tries and keeps checking',
-    async ({ status, headers, more }) => {
+    'when GitHub answers $status $headers $reason, warns once, tries $tries and keeps checking',
+    async ({ status, headers, reason, more }) => {
       let asked = 0;
       github.use(
         http.post('https://api.github.com/event-subscriptions', () => {
           asked++;
-          return HttpResponse.json({ message: 'No stream for you' }, { status, headers });
+          return HttpResponse.json({ message: reason }, { status, headers });
         }),
       );
       during.set(8, () => {
@@ -281,7 +302,7 @@ describe("pr-feedback watch with GitHub's event streams", () => {
       expect(stderr.match(/warning: Couldn't listen for events on example-owner\/example-repo#7/gu)).toHaveLength(1);
       expect(asked > 1).toBe(more);
       const log = await readFile(stateFile('pr-feedback.log'), 'utf8');
-      expect(log).toContain('No stream for you');
+      expect(log).toContain(reason);
       expect(log).not.toContain(botToken);
     },
   );
