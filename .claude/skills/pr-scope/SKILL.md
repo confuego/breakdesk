@@ -67,7 +67,7 @@ schema (ADR 0002).
 
 ## 5. Say how it could be misused
 
-`/security-review` reads a finished diff, so it finds mistakes only after the code is written. A plan can be
+The security review reads a finished diff, so it finds mistakes only after the code is written. A plan can be
 checked earlier. If a planned PR handles money (budgets, spending), tokens or keys, secrets, or a route or tool
 that something outside the service can call, list the ways it could be misused under **How it could be misused**
 in the plan. One line each: who, what they try, and what stops them. For example, for the gateway's route to

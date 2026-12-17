@@ -18,9 +18,15 @@ Rules for anyone changing this repo, people and AI agents alike.
   GitHub never lets a PR's author approve it.
 - AI agents address review comments with [the `pr-feedback` skill](.claude/skills/pr-feedback/SKILL.md): a plan
   the person approves first, then fixes, replies, and threads left for the person to resolve.
-- AI agents run Claude Code's built-in `/security-review` before every push to a PR branch, the first push and
-  every later one. It checks the branch's changes for security problems, such as a secret written to a log or a
-  route anyone can call. Fix what it finds before pushing, or say in the PR why a finding doesn't apply.
+- AI agents get a security review before every push to a PR branch, the first push and every later one, from
+  [the `security-reviewer` agent](.claude/agents/security-reviewer.md). It checks the branch's changes for security
+  problems, such as a secret written to a log or a route anyone can call. Fix what it finds before pushing, or say in
+  the PR why a finding doesn't apply.
+  - A tool that can't start this agent runs its own security review instead (in Claude Code, `/security-review`), and
+    the PR says which one ran and why. No push goes without a review, and one that failed or stopped early doesn't count.
+  - Start a new one for each review. Going back to an old one reloads everything it has read, which costs more.
+  - It runs on Sonnet, which costs less. Start it with `model: opus` when a missed problem would cost the most: changes
+    to the gateway's tokens, keys or spending limits, to `pr-feedback`'s access to GitHub, or to CI checks.
 - AI agents run [the `introspect` skill](.claude/skills/introspect/SKILL.md) at the end of every PR and whenever
   the person corrects them. It finds why each mistake happened, and turns a cause seen twice into a lasting fix
   (a lint rule, a line in a skill, or a memory note) that the person approves.
@@ -41,7 +47,7 @@ Rules for anyone changing this repo, people and AI agents alike.
 - A skill's verdict (use a library or not, how to split a PR, which commit type) is advice with its reasons, not
   a final answer. Before reporting one, AI agents **check the other answer**: does each rule's own reason fit
   this case? If it doesn't, or the other answer is close, they give the verdict, the case for the other answer
-  and what each costs, and the person decides. Checks that measure something (tests, linters, `/security-review`)
+  and what each costs, and the person decides. Checks that measure something (tests, linters, the security review)
   don't get this: a failing test isn't a matter of opinion.
 
 ## CI
