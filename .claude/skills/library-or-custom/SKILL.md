@@ -116,6 +116,6 @@ format, and every `child_process` call. Anything that should have used a library
   than adding an exception.
 - In the PR description, under "Why": the problem, what step 2 found, the library's step 3 answers, and what it
   replaces. A library that shapes how much of the code is written (a framework, an ORM, a result type) gets an
-  ADR instead.
+  ADR instead ([the `adr` skill](../adr/SKILL.md)).
 - A dependency added by itself is a `build(deps)` PR; added with the code that uses it, the PR takes that code's
   type (commit-message skill).
