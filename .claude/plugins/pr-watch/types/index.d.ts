@@ -36,8 +36,33 @@ export type Details = {
   lastFound: { number: number; at: string } | null;
 } | null;
 
+/** The panel's tabs. */
+export type Tab = 'status' | 'log';
+
+/** One line of pr-feedback's log, as the Log tab shows it. */
+export type LogLine = {
+  /** Where the line starts in the log, in bytes. */
+  start: number;
+  /** A time of day, such as "9:53:11 PM". Null if the line doesn't say. */
+  time: string | null;
+  level: 'info' | 'warning' | 'error';
+  message: string;
+};
+
+/** One page of the log. Page 1 has the newest lines. */
+export type LogPage = {
+  /** Where each newer page ends, page 1 first, to go back to them. Empty on page 1. */
+  newerEnds: number[];
+  /** Where this page ends in the log, in bytes. */
+  end: number;
+  /** Oldest first. There can be more than fit in the panel, which shows the last ones. */
+  lines: LogLine[];
+  /** Why the log can't be read, or null. */
+  problem: string | null;
+};
+
 declare module 'claude-code' {
   interface PluginState {
-    'pr-watch': { status: Status; details: Details };
+    'pr-watch': { status: Status; details: Details; tab: Tab; log: LogPage };
   }
 }
