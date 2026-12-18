@@ -14,8 +14,8 @@ Feature: Only the gateway can save what calls to Claude cost, and it can't rewri
     Then saving a call with an ID of its own choosing is refused
 
   @db-role:gateway
-  Scenario: The gateway's login can only read what calls cost and when, which is all the totals need
-    Then it can read only the cost and the time of a call
+  Scenario: The gateway's login can't read who made a call, what it was for or the tokens it used
+    Then it can read nothing about a call except its ID, status, cost and time
 
   @db-seed:filled-order @db-role:gateway
   Scenario: The gateway's login can't see the orders
