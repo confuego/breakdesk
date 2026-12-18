@@ -42,6 +42,8 @@ Rules for anyone changing this repo, people and AI agents alike.
   replies on GitHub) is in plain words a newcomer can follow. AI agents and bots run
   [the `plain-language` skill](.claude/skills/plain-language/SKILL.md) over it before every commit and before
   posting it; the `commit-message` skill does this as one of its steps.
+- A decision that would cost a lot to change later gets an ADR (architecture decision record) in `docs/adr/`. AI agents
+  use [the `adr` skill](.claude/skills/adr/SKILL.md) to decide whether one is needed, and to write or replace one.
 - A skill's verdict (use a library or not, how to split a PR, which commit type) is advice with its reasons, not
   a final answer. Before reporting one, AI agents **check the other answer**: does each rule's own reason fit
   this case? If it doesn't, or the other answer is close, they give the verdict, the case for the other answer
