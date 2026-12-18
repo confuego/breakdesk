@@ -7,6 +7,16 @@ const FOUND = JSON.stringify({
   comments: [1],
 });
 
+/** What cleanup prints when it removed a branch and its worktree, and kept something else. */
+const CLEANED = JSON.stringify({
+  removed: [
+    { text: 'Removed worktree /code/old (PR #40)', pullRequests: [40] },
+    { text: 'Deleted branch feat/old (PR #40)', pullRequests: [40] },
+  ],
+  kept: [{ text: 'Kept spike: no pull request was opened from it', pullRequests: [] }],
+});
+const NOTHING_REMOVED = JSON.stringify({ removed: [], kept: [] });
+
 /** What the watcher prints after a check that finds nothing new. The second title hides a terminal escape code. */
 const checkedWith = (eventStreams: 'on' | 'no-access' | 'no-answer') =>
   JSON.stringify({
@@ -55,7 +65,7 @@ test('when the watcher finds feedback, the session is asked to run /pr-feedback'
     on('session.start', (_, e) => ({ cwd: e.cwd }));
     on('ui.toast', (_, e) => (toasts.push(e.text ?? ''), { value: undefined }));
     on('prompt.submit', (_, e) => (prompts.push(e.text), { text: e.text }));
-    on('process.run', () => ({ value: { exitCode: 0, stdout: 'Deleted branch feat/old (PR #40)\n', stderr: '' } }));
+    on('process.run', () => ({ value: { exitCode: 0, stdout: CLEANED, stderr: '' } }));
     on('process.spawn', async function* (_$, _e, _next) {
       watches += 1;
       yield { stream: 'stderr', text: 'pr-feedback: Reading the review threads on confuego/breakdesk#45\n' };
@@ -77,7 +87,7 @@ test('when the watcher finds feedback, the session is asked to run /pr-feedback'
 
   await secondStarted;
   expect(prompts).toEqual([expect.stringContaining('Run /pr-feedback 45 inbox')]);
-  expect(toasts).toContain('Deleted branch feat/old (PR #40)');
+  expect(toasts).toContain('Removed worktree /code/old (PR #40)\nDeleted branch feat/old (PR #40)');
 
   // Stop answers once the watcher has ended, so the test lets the fake watcher end first.
   const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
@@ -121,7 +131,7 @@ test('when the watcher fails it asks, and "Stop watching" stops it', async ($, o
   const asked = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+    on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
     on('process.spawn', async function* (_$, _e, _next) {
       watches += 1;
       // An error with nothing the person can do about it has no `fix`.
@@ -152,7 +162,10 @@ test("when the watcher fails, the question shows pr-feedback's error and how to 
   const asked = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('process.run', (_, e) => (commands.push(e.argv), { value: { exitCode: 0, stdout: '', stderr: '' } }));
+    on(
+      'process.run',
+      (_, e) => (commands.push(e.argv), { value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }),
+    );
     on('process.spawn', async function* (_$, e, _next) {
       commands.push(e.argv);
       yield { stream: 'stderr', text: 'pr-feedback: No settings file at /config.json\n' };
@@ -186,7 +199,7 @@ test("when the watcher fails, the question shows pr-feedback's error and how to 
   ]);
   // Run with `pnpm exec`: as a script, pnpm would add its own lines to what pr-feedback prints.
   expect(commands).toEqual([
-    ['pnpm', 'exec', 'pr-feedback', 'cleanup'],
+    ['pnpm', 'exec', 'pr-feedback', 'cleanup', '--json'],
     ['pnpm', 'exec', 'pr-feedback', 'watch', '--progress'],
   ]);
 });
@@ -196,7 +209,7 @@ test('when the watcher ends without saying why, the question says where its log 
   const asked = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+    on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
     on('process.spawn', async function* (_$, _e, _next) {
       yield { stream: 'stderr', text: 'TypeError: something broke\n    at watch.ts:1:1\n' };
       return { value: { code: 1, signal: null } };
@@ -225,7 +238,7 @@ test('when the watcher fails, "Try again" starts it again', async ($, on) => {
   const secondStarted = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+    on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
     on('process.spawn', async function* (_$, _e, _next) {
       watches += 1;
       yield { stream: 'stderr', text: 'pr-feedback: no network\n' };
@@ -263,7 +276,7 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
     await new Promise<void>((finish) => {
       finishCleanup = finish;
     });
-    return { value: { exitCode: 0, stdout: '', stderr: '' } };
+    return { value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } };
   });
   on('process.spawn', async function* (_$, _e, _next) {
     // A step for the log, which the row leaves out.
@@ -304,7 +317,7 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   let answer: () => void = () => undefined;
   on('command.register', () => ({ value: { command: 'pr-watch' } }));
   on('session.start', (_, e) => ({ cwd: e.cwd }));
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+  on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
   on('process.spawn', async function* (_$, _e, _next) {
     yield { stream: 'stdout', text: ends.shift() ?? '' };
     return { value: { code: 1, signal: null } };
@@ -345,7 +358,7 @@ test('the panel opens on its Status tab, with the pull requests watched and what
   const prints = [`${CHECKED}\n${FOUND}\n`, `${CHECKED}\n`];
   on('command.register', () => ({ value: { command: 'pr-watch' } }));
   on('session.start', (_, e) => ({ cwd: e.cwd }));
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+  on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
   on('prompt.submit', (_, e) => ({ text: e.text }));
   on('process.spawn', async function* (_$, _e, _next) {
     yield { stream: 'stdout', text: prints.shift() ?? '' };
@@ -399,7 +412,7 @@ test('clicking the row opens and closes the panel, and stopping the watcher clos
     const { Text } = $$.ui.resolve(e);
     return h(Text, null, 'nothing from the plugin');
   });
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+  on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
   on('process.spawn', async function* (_$, _e, _next) {
     yield { stream: 'stdout', text: `${CHECKED}\n` };
     await new Promise<void>((end) => {
@@ -444,7 +457,7 @@ for (const { eventStreams, why } of [
     const clock = mock.clock(on);
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
-    on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+    on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
     on('process.spawn', async function* (_$, _e, _next) {
       yield { stream: 'stdout', text: `${checkedWith(eventStreams)}\n` };
       // Goes on watching until the test ends.

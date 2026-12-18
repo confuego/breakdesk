@@ -1,4 +1,4 @@
-// Reads what `pr-feedback watch --progress` prints, one JSON value a line.
+// Reads what `pr-feedback watch --progress` prints, one JSON value a line, and what `pr-feedback cleanup --json` prints.
 import type { EventStreamUse } from '../types';
 import { WHY_NOT_LIVE } from './panel';
 
@@ -20,6 +20,9 @@ type Found = { pullRequest: { number: number } };
 /** What the watcher prints when it fails. There's no `fix` when there's nothing the person can do. */
 type Failure = { error: { message: string; fix?: string } };
 
+/** What `pr-feedback cleanup --json` prints, as far as the plugin needs it: a line for each thing it removed. */
+type Cleaned = { removed: { text: string }[] };
+
 // A plugin can only import its own files, so these checks are written by hand instead of with ArkType.
 
 export function isChecked(printed: unknown): printed is Checked {
@@ -37,6 +40,14 @@ export function isChecked(printed: unknown): printed is Checked {
     has(checked, 'eventStreams') &&
     typeof checked.eventStreams === 'string' &&
     Object.hasOwn(WHY_NOT_LIVE, checked.eventStreams)
+  );
+}
+
+export function isCleaned(printed: unknown): printed is Cleaned {
+  return (
+    has(printed, 'removed') &&
+    Array.isArray(printed.removed) &&
+    printed.removed.every((line: unknown) => has(line, 'text') && typeof line.text === 'string')
   );
 }
 
