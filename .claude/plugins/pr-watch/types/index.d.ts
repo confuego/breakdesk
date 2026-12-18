@@ -4,13 +4,23 @@
 export type Status =
   /** At work, with what it's doing in a few words, such as "checking GitHub". */
   | { kind: 'working'; doing: string }
-  /** Between two checks. `nextCheck` is a time of day, such as "10:33 PM". */
-  | { kind: 'waiting'; openPullRequests: number; nextCheck: string }
+  /**
+   * Between two checks. `nextCheck` is a time of day, such as "10:33 PM". When it's live, GitHub's events can bring the
+   * check forward; otherwise it checks every `everyMinutes`.
+   */
+  | { kind: 'waiting'; openPullRequests: number; nextCheck: string; isLive: true }
+  | { kind: 'waiting'; openPullRequests: number; nextCheck: string; isLive: false; everyMinutes: number }
   /** It found feedback on this pull request. */
   | { kind: 'found'; number: number }
   /** It stopped after a failure, and has asked the person what to do. */
   | { kind: 'failed' }
   | null;
+
+/**
+ * Whether the watcher uses GitHub's event streams, as it prints it: `no-access` when GitHub refused the bot, and
+ * `no-answer` when GitHub hasn't said yet (packages/pr-feedback/src/wait-strategy.ts).
+ */
+export type EventStreamUse = 'on' | 'no-access' | 'no-answer';
 
 /** What the panel shows that a click on the row opens. Times are times of day, such as "10:33 PM". */
 export type Details = {
@@ -18,6 +28,8 @@ export type Details = {
   where: string;
   /** The pull requests being watched, as of the last check that found nothing new. */
   pullRequests: { number: number; title: string }[];
+  /** Null before the first check that found nothing new. */
+  eventStreams: EventStreamUse | null;
   /** When the last check that found nothing new ended. Null before the first one. */
   lastCheck: string | null;
   /** The last feedback it found since `/pr-watch` was typed, if any. */

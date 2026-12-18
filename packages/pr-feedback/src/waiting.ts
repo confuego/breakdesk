@@ -5,15 +5,14 @@ import { NoEventStreams } from './errors.ts';
 import { checkAccess, EventStreams, type EventStreamOptions } from './event-streams.ts';
 import type { BotSession } from './github-app.ts';
 import { Polling } from './polling.ts';
-import type { WaitStrategy } from './wait-strategy.ts';
+import type { EventStreamUse, WaitStrategy } from './wait-strategy.ts';
 
 export class Waiting {
   readonly #session: BotSession;
   readonly #options: EventStreamOptions;
   /** Polling until GitHub says the bot has access to event streams, because polling always works. */
   #strategy: WaitStrategy;
-  /** Whether GitHub has said if the bot has access. Until it has, each wait asks again first. */
-  #isAnswered = false;
+  #eventStreams: EventStreamUse = 'no-answer';
 
   private constructor(session: BotSession, options: EventStreamOptions) {
     this.#session = session;
@@ -28,10 +27,15 @@ export class Waiting {
     return waiting;
   }
 
+  /** Whether the watcher uses event streams now. It can change during a wait, if GitHub takes access away. */
+  get eventStreams(): EventStreamUse {
+    return this.#eventStreams;
+  }
+
   /** Waits until the next check is due, with the strategy that fits now (see WaitStrategy). */
   async untilNextCheck(pullRequests: number[], onWait: (seconds: number) => void): Promise<void> {
     // `start` has already warned that GitHub didn't answer.
-    if (!this.#isAnswered) await this.#chooseStrategy({ level: 'debug' });
+    if (this.#eventStreams === 'no-answer') await this.#chooseStrategy({ level: 'debug' });
     await this.#strategy.untilNextCheck(pullRequests, onWait);
   }
 
@@ -45,7 +49,7 @@ export class Waiting {
     const { log } = this.#session;
     const access = await checkAccess(this.#session);
     if (access.isOk()) {
-      this.#isAnswered = true;
+      this.#eventStreams = 'on';
       log.info("Using GitHub's event streams, as well as the regular checks");
       this.#strategy = new EventStreams(this.#session, this.#options, (error) => {
         this.#poll(error);
@@ -59,7 +63,7 @@ export class Waiting {
 
   /** Polls for the rest of this run. The next run asks GitHub again. */
   #poll(error: NoEventStreams): void {
-    this.#isAnswered = true;
+    this.#eventStreams = 'no-access';
     this.#session.log.info({ err: error }, `${error.message}, so only regular checks find reviews`);
     this.#strategy.close();
     this.#strategy = new Polling(this.#options.intervalSeconds);

@@ -148,6 +148,12 @@ beforeEach(() => {
 });
 
 const found = { pullRequest: { number: 7 }, comments: [1] };
+/** What `watch --progress` printed: a line for each check that found nothing, then what it found. */
+const printed = (stdout: string) =>
+  stdout
+    .trimEnd()
+    .split('\n')
+    .map((line): unknown => JSON.parse(line));
 
 describe("pr-feedback watch with GitHub's event streams", () => {
   test('checks straight away when GitHub sends an event', async () => {
@@ -296,9 +302,12 @@ describe("pr-feedback watch with GitHub's event streams", () => {
     };
     const { promise: isClosed, resolve } = Promise.withResolvers<void>();
     during.set(2, () => void streams[0]?.closedByWatcher.then(resolve));
-    void isClosed.then(bringsFeedback);
-    const { stdout, stderr } = await pr('watch', '--every', '0.1', '--gap', '0.01');
-    expect(JSON.parse(stdout)).toMatchObject(found);
+    // One check finds nothing after the streams close, and the next finds the feedback.
+    void isClosed.then(() => during.set(checks.length + 1, bringsFeedback));
+    const { stdout, stderr } = await pr('watch', '--every', '0.1', '--gap', '0.01', '--progress');
+    const lines = printed(stdout);
+    expect(lines[0]).toMatchObject({ checked: { eventStreams: 'on' } });
+    expect(lines.slice(-2)).toMatchObject([{ checked: { eventStreams: 'no-access' } }, found]);
     expect(stderr.match(/GitHub refused this bot event streams/gu)).toHaveLength(1);
     expect(streams).toHaveLength(1);
   });
@@ -311,8 +320,9 @@ describe("pr-feedback watch with GitHub's event streams", () => {
     github.use(...eventStreamsOn());
     github.use(http.get(subscriptions, fails, { once: true }), http.get(subscriptions, fails, { once: true }));
     onStream = bringsFeedback;
-    const { stdout, stderr } = await pr('watch', '--every', '0.05');
-    expect(JSON.parse(stdout)).toMatchObject(found);
+    const { stdout, stderr } = await pr('watch', '--every', '0.05', '--progress');
+    const uses = ['no-answer', 'on'].map((eventStreams) => ({ checked: { eventStreams } }));
+    expect(printed(stdout)).toMatchObject([...uses, found]);
     expect(stderr.match(/warning: .*asking again at the next check/gu)).toHaveLength(1);
     expect(streams).toHaveLength(1);
   });

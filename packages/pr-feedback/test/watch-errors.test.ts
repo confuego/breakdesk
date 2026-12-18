@@ -54,7 +54,11 @@ test('with --progress, prints one line of JSON for each check that finds nothing
   const { stdout } = await pr('watch', '--every', '0.01', '--progress');
   const lines = stdout.trimEnd().split('\n');
   const nothingNew = {
-    checked: { pullRequests: [{ number: 28, title: 'Pull request 28' }], nextCheckInSeconds: 0.01 },
+    checked: {
+      pullRequests: [{ number: 28, title: 'Pull request 28' }],
+      nextCheckInSeconds: 0.01,
+      eventStreams: 'no-access',
+    },
   };
   const printed = lines.map((line): unknown => JSON.parse(line));
   expect(printed).toHaveLength(3);

@@ -1,9 +1,10 @@
 // The pr-watch plugin: `/pr-watch` runs `pnpm exec pr-feedback watch` for this session, so each new piece of
 // review feedback starts the pr-feedback skill (.claude/skills/pr-feedback/SKILL.md) without anyone asking:
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
-// - it shows what the watcher is doing in a row above the prompt, such as "✓ pr-watch 2 open PRs, next check
-//   10:33 PM", which costs no tokens. Clicking it opens a panel beside the chat with more, such as which pull requests
-//   it watches. The full steps are in the watcher's log;
+// - it shows what the watcher is doing in a row above the prompt, such as "✓ pr-watch live, 2 open PRs,
+//   next check by 10:33 PM", which costs no tokens. "live" means GitHub tells the watcher about a review as it happens;
+//   without that, the row says how often it checks. Clicking it opens a panel beside the chat with more, such as which
+//   pull requests it watches and why it isn't live. The full steps are in the watcher's log;
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
 // - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
@@ -11,7 +12,7 @@
 // `/pr-watch stop` stops it, and so does the session ending.
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register } from 'claude-code';
-import type { Details, Status } from '../types';
+import type { Details, EventStreamUse, Status } from '../types';
 
 /** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
@@ -38,6 +39,17 @@ const STATES = {
   found: { symbol: '●', color: 'suggestion' },
   failed: { symbol: '✗', color: 'error' },
 } as const;
+
+/** Why the watcher isn't live, for the panel. Null when there's nothing to explain. */
+const WHY_NOT_LIVE = {
+  on: null,
+  'no-access':
+    "Not live: GitHub hasn't given this bot access to its event streams. " +
+    'Join the waitlist: https://gh.io/event-streams-signup',
+  'no-answer':
+    "Not live yet: GitHub didn't say whether this bot has access to its event streams. " +
+    'The watcher asks again at the next check.',
+} as const satisfies Record<EventStreamUse, string | null>;
 
 /** One run of the watcher, until it's stopped. */
 type Watching = {
@@ -84,7 +96,8 @@ export const register: Register = (on) => {
         case 'waiting':
           return (
             <Text>
-              {now.openPullRequests} open {now.openPullRequests === 1 ? 'PR' : 'PRs'}, next check{' '}
+              {now.isLive ? 'live' : `every ${now.everyMinutes} min`}, {now.openPullRequests} open{' '}
+              {now.openPullRequests === 1 ? 'PR' : 'PRs'}, next check {now.isLive ? 'by ' : ''}
               <Text weight="bold">{now.nextCheck}</Text>
             </Text>
           );
@@ -133,6 +146,7 @@ export const register: Register = (on) => {
       return next(e);
     }
     const { Box, Text } = $.ui.resolve(e);
+    const whyNotLive = now.eventStreams && WHY_NOT_LIVE[now.eventStreams];
     // No colours are set, so the panel looks like the rest of Claude Code. The row shows the state.
     return (
       <Box flexDirection="column" paddingX={1}>
@@ -142,6 +156,7 @@ export const register: Register = (on) => {
             <Text weight="bold">#{number}</Text> {title}
           </Text>
         ))}
+        {whyNotLive !== null && <Text>{whyNotLive}</Text>}
         <Text>
           {now.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${now.lastCheck}`}
         </Text>
@@ -218,7 +233,7 @@ function start($: EngineInterface, where: string) {
     });
   return {
     text:
-      `Watching the bot's open pull requests for review feedback, every 2 minutes. Plans go to ${where}. ` +
+      `Watching the bot's open pull requests for review feedback. Plans go to ${where}. ` +
       'It stops when this session ends, or with /pr-watch stop.',
   };
 }
@@ -266,7 +281,7 @@ async function timeOfDay($: EngineInterface, inSeconds = 0): Promise<string> {
 
 /** Runs the watcher again and again until it's stopped. After a failure it asks the person whether to try again. */
 async function watch($: EngineInterface, run: Watching): Promise<void> {
-  await note($, () => ({ where: run.where, pullRequests: [], lastCheck: null, lastFound: null }));
+  await note($, () => ({ where: run.where, pullRequests: [], eventStreams: null, lastCheck: null, lastFound: null }));
   while (!run.stopped) {
     await cleanup($);
     if (run.stopped) break;
@@ -339,20 +354,33 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   );
 }
 
-/** Says in the row above the prompt how many pull requests are open, and the time of the next check. */
+/** Says in the row above the prompt how the watcher waits, how many pull requests are open, and when it checks next. */
 async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<void> {
   const nextCheck = await timeOfDay($, checked.nextCheckInSeconds);
-  await show($, { kind: 'waiting', openPullRequests: checked.pullRequests.length, nextCheck });
+  const waiting = { kind: 'waiting', openPullRequests: checked.pullRequests.length, nextCheck } as const;
+  await show(
+    $,
+    checked.eventStreams === 'on'
+      ? { ...waiting, isLive: true }
+      : // Without event streams, the wait is always the whole time between two checks.
+        { ...waiting, isLive: false, everyMinutes: checked.nextCheckInSeconds / 60 },
+  );
   // A title is text from GitHub, so leave out characters that could change how the terminal draws it.
   const pullRequests = checked.pullRequests.map(({ number, title }) => ({
     number,
     title: title.replaceAll(/[\p{Cc}\p{Cf}]/gu, ''),
   }));
-  await note($, (now, lastCheck) => now && { ...now, pullRequests, lastCheck });
+  await note($, (now, lastCheck) => now && { ...now, pullRequests, eventStreams: checked.eventStreams, lastCheck });
 }
 
 /** What the watcher prints after a check that found nothing new. */
-type Checked = { checked: { pullRequests: { number: number; title: string }[]; nextCheckInSeconds: number } };
+type Checked = {
+  checked: {
+    pullRequests: { number: number; title: string }[];
+    nextCheckInSeconds: number;
+    eventStreams: EventStreamUse;
+  };
+};
 
 /** What the watcher prints when it finds new feedback, as far as the plugin needs it. */
 type Found = { pullRequest: { number: number } };
@@ -373,7 +401,10 @@ function isChecked(printed: unknown): printed is Checked {
         has(pull, 'number') && typeof pull.number === 'number' && has(pull, 'title') && typeof pull.title === 'string',
     ) &&
     has(checked, 'nextCheckInSeconds') &&
-    typeof checked.nextCheckInSeconds === 'number'
+    typeof checked.nextCheckInSeconds === 'number' &&
+    has(checked, 'eventStreams') &&
+    typeof checked.eventStreams === 'string' &&
+    Object.hasOwn(WHY_NOT_LIVE, checked.eventStreams)
   );
 }
 
