@@ -3,8 +3,8 @@
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows what the watcher is doing in a row above the prompt, such as "✓ pr-watch live, 2 open PRs,
 //   next check by 10:33 PM", which costs no tokens. "live" means GitHub tells the watcher about a review as it happens;
-//   without that, the row says how often it checks. Clicking it opens a panel beside the chat with more, such as which
-//   pull requests it watches and why it isn't live. The full steps are in the watcher's log;
+//   without that, the row says how often it checks. Clicking it opens a panel beside the chat with two tabs: Status has
+//   more, such as which pull requests it watches and why it isn't live, and Log has pr-feedback's log (log-tab.tsx);
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
 // - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
@@ -13,6 +13,8 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register } from 'claude-code';
 import type { Details, EventStreamUse, Status } from '../types';
+import { printable } from './log';
+import { drawLog, followLog, stopFollowing } from './log-tab';
 
 /** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
@@ -25,6 +27,12 @@ const status = atom({ plugin: 'pr-watch', key: 'status' } as const, null);
 
 /** What the details panel shows. Null until the watcher first starts. */
 const details = atom({ plugin: 'pr-watch', key: 'details' } as const, null);
+
+/** Which of the panel's tabs is shown. */
+const tab = atom({ plugin: 'pr-watch', key: 'tab' } as const, 'status');
+
+/** The rows above the open tab: the tabs' names and an empty row. */
+const TABS_ROWS = 2;
 
 /** The details panel's name in Claude Code. */
 const PANEL = 'pr-watch-details';
@@ -145,28 +153,50 @@ export const register: Register = (on) => {
       await closePanel($);
       return next(e);
     }
-    const { Box, Text } = $.ui.resolve(e);
+    const { Box, Button, Text } = $.ui.resolve(e);
+    const shown = await read($, tab);
+    // The open tab has Claude Code's button brackets; the other shows the letter that opens it.
+    const tabs = (
+      <Box gap={2}>
+        <Button key="status" hotkey="s" plain={shown === 'status' ? undefined : true} onPress={() => openStatus($)}>
+          Status
+        </Button>
+        <Button key="log" hotkey="l" plain={shown === 'log' ? undefined : true} onPress={() => openLog($)}>
+          Log
+        </Button>
+      </Box>
+    );
+    if (shown === 'log') {
+      return (
+        <Box flexDirection="column" paddingX={1} gap={1}>
+          {tabs}
+          {await drawLog($, { Box, Button, Text }, e.props.scroll.bodyRows - TABS_ROWS, e.props.bodyColumns - 2)}
+        </Box>
+      );
+    }
     const whyNotLive = now.eventStreams && WHY_NOT_LIVE[now.eventStreams];
     // No colours are set, so the panel looks like the rest of Claude Code. The row shows the state.
     return (
-      <Box flexDirection="column" paddingX={1}>
-        <Text weight="bold">pr-watch</Text>
-        {now.pullRequests.map(({ number, title }) => (
+      <Box flexDirection="column" paddingX={1} gap={1}>
+        {tabs}
+        <Box flexDirection="column">
+          <Text weight="bold">pr-watch</Text>
+          {now.pullRequests.map(({ number, title }) => (
+            <Text>
+              <Text weight="bold">#{number}</Text> {title}
+            </Text>
+          ))}
+          {whyNotLive !== null && <Text>{whyNotLive}</Text>}
           <Text>
-            <Text weight="bold">#{number}</Text> {title}
+            {now.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${now.lastCheck}`}
           </Text>
-        ))}
-        {whyNotLive !== null && <Text>{whyNotLive}</Text>}
-        <Text>
-          {now.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${now.lastCheck}`}
-        </Text>
-        {now.lastFound !== null && (
-          <Text>
-            Last new feedback: #{now.lastFound.number} at {now.lastFound.at}
-          </Text>
-        )}
-        <Text>Plans go to: {now.where}</Text>
-        <Text>Full log: {LOG}</Text>
+          {now.lastFound !== null && (
+            <Text>
+              Last new feedback: #{now.lastFound.number} at {now.lastFound.at}
+            </Text>
+          )}
+          <Text>Plans go to: {now.where}</Text>
+        </Box>
       </Box>
     );
   });
@@ -252,10 +282,22 @@ async function isPanelOpen($: EngineInterface): Promise<boolean> {
   return panels.some(({ id }) => id === PANEL);
 }
 
-/** Opens the details panel, or closes it if it's open. */
+/** Opens the details panel on its Status tab, or closes it if it's open. */
 async function togglePanel($: EngineInterface): Promise<void> {
-  if (await isPanelOpen($)) await closePanel($);
-  else await $.ui.open({ id: PANEL, title: 'pr-watch' });
+  if (await isPanelOpen($)) return closePanel($);
+  await openStatus($);
+  await $.ui.open({ id: PANEL, title: 'pr-watch' });
+}
+
+async function openStatus($: EngineInterface): Promise<void> {
+  stopFollowing();
+  await update($, tab, () => 'status');
+}
+
+async function openLog($: EngineInterface): Promise<void> {
+  // Claude Code's own close button doesn't go through `closePanel`, so following the log asks if the panel is open.
+  await followLog($, () => isPanelOpen($));
+  await update($, tab, () => 'log');
 }
 
 /** Closes the details panel, if it's open. It never fails: a panel left open mustn't stop anything else. */
@@ -365,11 +407,7 @@ async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<
       : // Without event streams, the wait is always the whole time between two checks.
         { ...waiting, isLive: false, everyMinutes: checked.nextCheckInSeconds / 60 },
   );
-  // A title is text from GitHub, so leave out characters that could change how the terminal draws it.
-  const pullRequests = checked.pullRequests.map(({ number, title }) => ({
-    number,
-    title: title.replaceAll(/[\p{Cc}\p{Cf}]/gu, ''),
-  }));
+  const pullRequests = checked.pullRequests.map(({ number, title }) => ({ number, title: printable(title) }));
   await note($, (now, lastCheck) => now && { ...now, pullRequests, eventStreams: checked.eventStreams, lastCheck });
 }
 
