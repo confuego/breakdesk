@@ -10,32 +10,17 @@
 // - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
 //
 // `/pr-watch stop` stops it, and so does the session ending.
-import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register } from 'claude-code';
-import type { Details, EventStreamUse, Status } from '../types';
 import { printable } from './log';
-import { drawLog, followLog, stopFollowing } from './log-tab';
+import { closePanel, isPanelOpen, registerPanel, togglePanel } from './panel';
+import { note, readStatus, show, timeOfDay } from './state';
+import { isChecked, parsed, reported, type Checked, type Ended } from './watcher-output';
 
 /** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
 
 /** Where pr-feedback keeps its log, unless XDG_STATE_HOME says otherwise (packages/pr-feedback/src/log.ts). */
 const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
-
-/** What the row above the prompt shows. Null draws no row. */
-const status = atom({ plugin: 'pr-watch', key: 'status' } as const, null);
-
-/** What the details panel shows. Null until the watcher first starts. */
-const details = atom({ plugin: 'pr-watch', key: 'details' } as const, null);
-
-/** Which of the panel's tabs is shown. */
-const tab = atom({ plugin: 'pr-watch', key: 'tab' } as const, 'status');
-
-/** The rows above the open tab: the tabs' names and an empty row. */
-const TABS_ROWS = 2;
-
-/** The details panel's name in Claude Code. */
-const PANEL = 'pr-watch-details';
 
 /** The narrowest terminal where Claude Code puts a panel beside the chat. In a narrower one it goes above the prompt. */
 const PANEL_COLUMNS = 110;
@@ -47,17 +32,6 @@ const STATES = {
   found: { symbol: '●', color: 'suggestion' },
   failed: { symbol: '✗', color: 'error' },
 } as const;
-
-/** Why the watcher isn't live, for the panel. Null when there's nothing to explain. */
-const WHY_NOT_LIVE = {
-  on: null,
-  'no-access':
-    "Not live: GitHub hasn't given this bot access to its event streams. " +
-    'Join the waitlist: https://gh.io/event-streams-signup',
-  'no-answer':
-    "Not live yet: GitHub didn't say whether this bot has access to its event streams. " +
-    'The watcher asks again at the next check.',
-} as const satisfies Record<EventStreamUse, string | null>;
 
 /** One run of the watcher, until it's stopped. */
 type Watching = {
@@ -87,7 +61,7 @@ export const register: Register = (on) => {
   });
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const now = await read($, status);
+    const now = await readStatus($);
     // Claude Code's own surveys use the same row.
     if (now === null || e.props.hasSurvey) return next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
@@ -144,62 +118,7 @@ export const register: Register = (on) => {
     );
   });
 
-  on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e, next) => {
-    const state = await read($, status);
-    const now = await read($, details);
-    if (state === null || now === null) return next(e);
-    // The window was made narrower, and Claude Code moved the panel above the prompt.
-    if (e.props.placement === 'inline') {
-      await closePanel($);
-      return next(e);
-    }
-    const { Box, Button, Text } = $.ui.resolve(e);
-    const shown = await read($, tab);
-    // The open tab has Claude Code's button brackets; the other shows the letter that opens it.
-    const tabs = (
-      <Box gap={2}>
-        <Button key="status" hotkey="s" plain={shown === 'status' ? undefined : true} onPress={() => openStatus($)}>
-          Status
-        </Button>
-        <Button key="log" hotkey="l" plain={shown === 'log' ? undefined : true} onPress={() => openLog($)}>
-          Log
-        </Button>
-      </Box>
-    );
-    if (shown === 'log') {
-      return (
-        <Box flexDirection="column" paddingX={1} gap={1}>
-          {tabs}
-          {await drawLog($, { Box, Button, Text }, e.props.scroll.bodyRows - TABS_ROWS, e.props.bodyColumns - 2)}
-        </Box>
-      );
-    }
-    const whyNotLive = now.eventStreams && WHY_NOT_LIVE[now.eventStreams];
-    // No colours are set, so the panel looks like the rest of Claude Code. The row shows the state.
-    return (
-      <Box flexDirection="column" paddingX={1} gap={1}>
-        {tabs}
-        <Box flexDirection="column">
-          <Text weight="bold">pr-watch</Text>
-          {now.pullRequests.map(({ number, title }) => (
-            <Text>
-              <Text weight="bold">#{number}</Text> {title}
-            </Text>
-          ))}
-          {whyNotLive !== null && <Text>{whyNotLive}</Text>}
-          <Text>
-            {now.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${now.lastCheck}`}
-          </Text>
-          {now.lastFound !== null && (
-            <Text>
-              Last new feedback: #{now.lastFound.number} at {now.lastFound.at}
-            </Text>
-          )}
-          <Text>Plans go to: {now.where}</Text>
-        </Box>
-      </Box>
-    );
-  });
+  registerPanel(on);
 
   // `/pr-watch` takes one word: where `/pr-feedback` sends its plans (the Plannotator Inbox by default, this chat,
   // or a comment on the pull request), or `stop`.
@@ -268,59 +187,6 @@ function start($: EngineInterface, where: string) {
   };
 }
 
-/**
- * Changes what the row above the prompt shows; null removes it. It never fails: the row only informs, so a problem with
- * it, such as the plugin being unloaded, mustn't stop the watching or lose feedback the watcher has found.
- */
-async function show($: EngineInterface, now: Status): Promise<void> {
-  await update($, status, () => now).catch(() => undefined);
-}
-
-/** Whether the details panel is open. If Claude Code can't say, it counts as closed, so the row is still drawn. */
-async function isPanelOpen($: EngineInterface): Promise<boolean> {
-  const panels = await $.ui.panes().catch(() => []);
-  return panels.some(({ id }) => id === PANEL);
-}
-
-/** Opens the details panel on its Status tab, or closes it if it's open. */
-async function togglePanel($: EngineInterface): Promise<void> {
-  if (await isPanelOpen($)) return closePanel($);
-  await openStatus($);
-  await $.ui.open({ id: PANEL, title: 'pr-watch' });
-}
-
-async function openStatus($: EngineInterface): Promise<void> {
-  stopFollowing();
-  await update($, tab, () => 'status');
-}
-
-async function openLog($: EngineInterface): Promise<void> {
-  // Claude Code's own close button doesn't go through `closePanel`, so following the log asks if the panel is open.
-  await followLog($, () => isPanelOpen($));
-  await update($, tab, () => 'log');
-}
-
-/** Closes the details panel, if it's open. It never fails: a panel left open mustn't stop anything else. */
-async function closePanel($: EngineInterface): Promise<void> {
-  await $.ui.close({ id: PANEL }).catch(() => undefined);
-}
-
-/** Changes what the details say, given the time of day. Like `show`, it never fails, for the same reason. */
-async function note($: EngineInterface, change: (now: Details, time: string) => Details): Promise<void> {
-  try {
-    const time = await timeOfDay($);
-    await update($, details, (now) => change(now, time));
-  } catch {
-    // The details only inform, so the watching goes on without them.
-  }
-}
-
-/** The time of day `inSeconds` from now, as the person's computer writes it, such as "10:33 PM". */
-async function timeOfDay($: EngineInterface, inSeconds = 0): Promise<string> {
-  const at = (await $.clock.now()) + inSeconds * 1000;
-  return new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
-}
-
 /** Runs the watcher again and again until it's stopped. After a failure it asks the person whether to try again. */
 async function watch($: EngineInterface, run: Watching): Promise<void> {
   await note($, () => ({ where: run.where, pullRequests: [], eventStreams: null, lastCheck: null, lastFound: null }));
@@ -360,9 +226,6 @@ async function tryAgain($: EngineInterface, reason: string): Promise<boolean> {
     return false;
   }
 }
-
-/** How one run of the watcher ended. `reason` is one or more whole sentences. */
-type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: string };
 
 /** Runs `pr-feedback watch` until it ends, showing in the row above the prompt when it will check next. */
 async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
@@ -409,81 +272,6 @@ async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<
   );
   const pullRequests = checked.pullRequests.map(({ number, title }) => ({ number, title: printable(title) }));
   await note($, (now, lastCheck) => now && { ...now, pullRequests, eventStreams: checked.eventStreams, lastCheck });
-}
-
-/** What the watcher prints after a check that found nothing new. */
-type Checked = {
-  checked: {
-    pullRequests: { number: number; title: string }[];
-    nextCheckInSeconds: number;
-    eventStreams: EventStreamUse;
-  };
-};
-
-/** What the watcher prints when it finds new feedback, as far as the plugin needs it. */
-type Found = { pullRequest: { number: number } };
-
-/** What the watcher prints when it fails. There's no `fix` when there's nothing the person can do. */
-type Failure = { error: { message: string; fix?: string } };
-
-// A plugin can only import its own files, so these checks are written by hand instead of with ArkType.
-
-function isChecked(printed: unknown): printed is Checked {
-  if (!has(printed, 'checked')) return false;
-  const { checked } = printed;
-  return (
-    has(checked, 'pullRequests') &&
-    Array.isArray(checked.pullRequests) &&
-    checked.pullRequests.every(
-      (pull: unknown) =>
-        has(pull, 'number') && typeof pull.number === 'number' && has(pull, 'title') && typeof pull.title === 'string',
-    ) &&
-    has(checked, 'nextCheckInSeconds') &&
-    typeof checked.nextCheckInSeconds === 'number' &&
-    has(checked, 'eventStreams') &&
-    typeof checked.eventStreams === 'string' &&
-    Object.hasOwn(WHY_NOT_LIVE, checked.eventStreams)
-  );
-}
-
-function isFound(printed: unknown): printed is Found {
-  return (
-    has(printed, 'pullRequest') && has(printed.pullRequest, 'number') && typeof printed.pullRequest.number === 'number'
-  );
-}
-
-function isFailure(printed: unknown): printed is Failure {
-  if (!has(printed, 'error') || !has(printed.error, 'message')) return false;
-  const { error } = printed;
-  return typeof error.message === 'string' && (!has(error, 'fix') || typeof error.fix === 'string');
-}
-
-/** Whether `value` is an object with a field called `name`. */
-function has<Name extends string>(value: unknown, name: Name): value is Record<Name, unknown> {
-  return typeof value === 'object' && value !== null && name in value;
-}
-
-/** The JSON value in `line`, or undefined if it isn't JSON, such as when the watcher crashed. */
-function parsed(line: string): unknown {
-  try {
-    return JSON.parse(line);
-  } catch {
-    // Not JSON: the caller says the watcher ended without a reason, and where its log is.
-    return undefined;
-  }
-}
-
-/**
- * What the watcher reported, from the last JSON it printed; undefined if that was anything else:
- * - new feedback: `{ "pullRequest": { "number": 45, … }, "comments": [1] }`
- * - an error: `{ "error": { "code": "SettingsMissing", "message": "No settings file at …", "fix": "Run …" } }`, where
- *   `fix` can be missing.
- */
-function reported(printed: unknown): Ended | undefined {
-  if (isFound(printed)) return { kind: 'found', number: printed.pullRequest.number };
-  if (!isFailure(printed)) return undefined;
-  const { message: why, fix } = printed.error;
-  return { kind: 'failed', reason: fix === undefined ? `${why}.` : `${why}. ${fix}` };
 }
 
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
