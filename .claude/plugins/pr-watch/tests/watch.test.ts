@@ -340,9 +340,45 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await ui.unmount();
 });
 
-test('clicking the row opens a panel with the pull requests watched and what was found, and closes it', async ($, on) => {
+test('the panel opens on its Status tab, with the pull requests watched and what was found', async ($, on) => {
   const clock = mock.clock(on);
   const prints = [`${CHECKED}\n${FOUND}\n`, `${CHECKED}\n`];
+  on('command.register', () => ({ value: { command: 'pr-watch' } }));
+  on('session.start', (_, e) => ({ cwd: e.cwd }));
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+  on('prompt.submit', (_, e) => ({ text: e.text }));
+  on('process.spawn', async function* (_$, _e, _next) {
+    yield { stream: 'stdout', text: prints.shift() ?? '' };
+    // The first watcher ends with what it found; the second goes on watching until the test ends.
+    if (prints.length === 0) await new Promise(() => undefined);
+    return { value: { code: 0, signal: null } };
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: 'chat' });
+  await clock.settle();
+
+  const panel = await $.ui.mount(PANEL);
+  const now = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now());
+  const box = await panel.find({ type: 'Box' });
+  // The panel keeps Claude Code's own background, whatever the row's colour.
+  expect(box?.props.backgroundColor).toBeUndefined();
+  expect(box).toMatchObject({
+    text: [
+      'Status',
+      'Log',
+      'pr-watch',
+      '#45 feat(gateway): pass calls to claude',
+      '#46 fix: a [31mred title',
+      `Last check with nothing new: ${now}`,
+      `Last new feedback: #45 at ${now}`,
+      'Plans go to: chat',
+    ].join(''),
+  });
+});
+
+test('clicking the row opens and closes the panel, and stopping the watcher closes it too', async ($, on) => {
+  const clock = mock.clock(on);
   let release: () => void = () => undefined;
   // Claude Code's record of the plugin's open panels.
   let open: string[] = [];
@@ -364,11 +400,8 @@ test('clicking the row opens a panel with the pull requests watched and what was
     return h(Text, null, 'nothing from the plugin');
   });
   on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
-  on('prompt.submit', (_, e) => ({ text: e.text }));
   on('process.spawn', async function* (_$, _e, _next) {
-    yield { stream: 'stdout', text: prints.shift() ?? '' };
-    // The first watcher ends with what it found; the second goes on watching.
-    if (prints.length > 0) return { value: { code: 0, signal: null } };
+    yield { stream: 'stdout', text: `${CHECKED}\n` };
     await new Promise<void>((end) => {
       release = end;
     });
@@ -376,34 +409,13 @@ test('clicking the row opens a panel with the pull requests watched and what was
   });
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
-  await $.command.run({ command: 'pr-watch', args: 'chat' });
+  await $.command.run({ command: 'pr-watch', args: '' });
   await clock.settle();
   const ui = await $.ui.mount({ ...ROW, viewport: { columns: 120, rows: 40, isFullscreen: true } });
   await ui.press({ key: 'details' });
   expect(open).toEqual(['pr-watch-details']);
-
-  const panel = await $.ui.mount(PANEL);
-  const now = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now());
-  const box = await panel.find({ type: 'Box' });
-  // The panel keeps Claude Code's own background, whatever the row's colour.
-  expect(box?.props.backgroundColor).toBeUndefined();
-  expect(box).toMatchObject({
-    text: [
-      'pr-watch',
-      '#45 feat(gateway): pass calls to claude',
-      '#46 fix: a [31mred title',
-      `Last check with nothing new: ${now}`,
-      `Last new feedback: #45 at ${now}`,
-      'Plans go to: chat',
-      'Full log: ~/.local/state/pr-feedback/pr-feedback.log',
-    ].join(''),
-  });
-  await panel.unmount();
-
   await ui.press({ key: 'details' });
   expect(open).toEqual([]);
-
-  // Stopping the watcher closes the panel too.
   await ui.press({ key: 'details' });
   expect(open).toEqual(['pr-watch-details']);
 
