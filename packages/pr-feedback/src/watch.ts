@@ -2,9 +2,14 @@
 // been reported before, then prints which pull request and which comments, and exits. An agent session runs it in
 // the background, plans the feedback with /pr-feedback, then runs it again.
 //
-// It checks GitHub every `interval` seconds (2 minutes by default). GitHub's event stream would be quicker, but
-// it's a preview the bot's account can't use yet. A pull request is only read again when GitHub's `updated_at` for
-// it has changed, which a new review or comment does, so most checks cost one request.
+// It checks GitHub every `interval` seconds (2 minutes by default), and sooner when GitHub's event streams say
+// something happened, if the bot has access to them (see waiting.ts). A pull request is only read again when
+// GitHub's `updated_at` for it has changed, which a new review or comment does, so most checks cost one request (two
+// while the watcher still waits for GitHub to say whether the bot has access to event streams).
+//
+// A check that an event asks for comes at least `gap` seconds (30 by default) after the last one. Anyone can review a
+// pull request in a public repo, and the gap keeps someone posting reviews non-stop from making the watcher check
+// without a pause.
 //
 // What it has reported is kept in `$XDG_STATE_HOME/pr-feedback/watch.json` (or ~/.local/state/...), so the same
 // comment is reported once, even across restarts. It's marked as reported when it's printed: if the session
@@ -18,7 +23,6 @@ import { type } from 'arktype';
 import { Result } from 'better-result';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import {
   GitHubRequestFailed,
   UnexpectedGitHubResponse,
@@ -26,10 +30,12 @@ import {
   WatchFileNotSaved,
   WatchLockFailed,
 } from './errors.ts';
+import type { EventStreamOptions } from './event-streams.ts';
 import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
 import type { BotSession } from './github-app.ts';
 import { filesDir } from './log.ts';
 import { lockWatching } from './watch-lock.ts';
+import { Waiting } from './waiting.ts';
 
 /** A pull request with feedback that hasn't been reported before. */
 export type NewFeedback = {
@@ -45,7 +51,7 @@ export type Checked = {
   nextCheckInSeconds: number;
 };
 
-type WatchOptions = { intervalSeconds: number; path?: string; onNothingNew?: (checked: Checked) => void };
+type WatchOptions = EventStreamOptions & { path?: string; onNothingNew?: (checked: Checked) => void };
 
 type WatchError = FeedbackError | GitHubRequestFailed | WatchFileNotSaved;
 
@@ -107,12 +113,13 @@ export async function watch(
 
 async function waitForFeedback(
   session: BotSession,
-  { intervalSeconds, path = watchFilePath(), onNothingNew }: WatchOptions,
+  { intervalSeconds, gapSeconds, path = watchFilePath(), onNothingNew }: WatchOptions,
 ): Promise<Result<NewFeedback, WatchError>> {
   const { log, repo } = session;
   log.info(`Watching ${repo} for new feedback on ${session.author.name}'s pull requests, every ${intervalSeconds}s`);
   const watchFile = await readWatchFile(path, session);
-  return Result.gen(async function* () {
+  const waiting = await Waiting.start(session, { intervalSeconds, gapSeconds });
+  const untilFound = async function* () {
     for (;;) {
       const checked = await check(session, watchFile);
       // Save what this check saw before stopping on its error, so a failed check doesn't lose earlier ones.
@@ -120,10 +127,17 @@ async function waitForFeedback(
       const { found, pullRequests } = yield* checked;
       yield* saved;
       if (found !== undefined) return Result.ok(found);
-      onNothingNew?.({ pullRequests, nextCheckInSeconds: intervalSeconds });
-      await sleep(intervalSeconds * 1000);
+      const numbers = pullRequests.map(({ number }) => number);
+      await waiting.untilNextCheck(numbers, (nextCheckInSeconds) => {
+        onNothingNew?.({ pullRequests, nextCheckInSeconds });
+      });
     }
-  });
+  };
+  try {
+    return await Result.gen(untilFound);
+  } finally {
+    waiting.close();
+  }
 }
 
 /**

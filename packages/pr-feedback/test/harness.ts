@@ -41,6 +41,10 @@ export const github = setupServer(
   http.get('https://api.github.com/users/:username', ({ params }) =>
     HttpResponse.json({ id: 4242, login: String(params['username']) }),
   ),
+  // No access to event streams, as for most accounts. event-streams.test.ts turns them on.
+  http.get('https://api.github.com/event-subscriptions', () =>
+    HttpResponse.json({ message: 'Event subscriptions are not enabled for this account' }, { status: 403 }),
+  ),
 );
 
 /** What a fake `gh` or `git` was called with. */
