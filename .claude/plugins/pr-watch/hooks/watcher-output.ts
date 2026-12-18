@@ -1,0 +1,81 @@
+// Reads what `pr-feedback watch --progress` prints, one JSON value a line.
+import type { EventStreamUse } from '../types';
+import { WHY_NOT_LIVE } from './panel';
+
+/** How one run of the watcher ended. `reason` is one or more whole sentences. */
+export type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: string };
+
+/** What the watcher prints after a check that found nothing new. */
+export type Checked = {
+  checked: {
+    pullRequests: { number: number; title: string }[];
+    nextCheckInSeconds: number;
+    eventStreams: EventStreamUse;
+  };
+};
+
+/** What the watcher prints when it finds new feedback, as far as the plugin needs it. */
+type Found = { pullRequest: { number: number } };
+
+/** What the watcher prints when it fails. There's no `fix` when there's nothing the person can do. */
+type Failure = { error: { message: string; fix?: string } };
+
+// A plugin can only import its own files, so these checks are written by hand instead of with ArkType.
+
+export function isChecked(printed: unknown): printed is Checked {
+  if (!has(printed, 'checked')) return false;
+  const { checked } = printed;
+  return (
+    has(checked, 'pullRequests') &&
+    Array.isArray(checked.pullRequests) &&
+    checked.pullRequests.every(
+      (pull: unknown) =>
+        has(pull, 'number') && typeof pull.number === 'number' && has(pull, 'title') && typeof pull.title === 'string',
+    ) &&
+    has(checked, 'nextCheckInSeconds') &&
+    typeof checked.nextCheckInSeconds === 'number' &&
+    has(checked, 'eventStreams') &&
+    typeof checked.eventStreams === 'string' &&
+    Object.hasOwn(WHY_NOT_LIVE, checked.eventStreams)
+  );
+}
+
+function isFound(printed: unknown): printed is Found {
+  return (
+    has(printed, 'pullRequest') && has(printed.pullRequest, 'number') && typeof printed.pullRequest.number === 'number'
+  );
+}
+
+function isFailure(printed: unknown): printed is Failure {
+  if (!has(printed, 'error') || !has(printed.error, 'message')) return false;
+  const { error } = printed;
+  return typeof error.message === 'string' && (!has(error, 'fix') || typeof error.fix === 'string');
+}
+
+/** Whether `value` is an object with a field called `name`. */
+function has<Name extends string>(value: unknown, name: Name): value is Record<Name, unknown> {
+  return typeof value === 'object' && value !== null && name in value;
+}
+
+/** The JSON value in `line`, or undefined if it isn't JSON, such as when the watcher crashed. */
+export function parsed(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    // Not JSON: the caller says the watcher ended without a reason, and where its log is.
+    return undefined;
+  }
+}
+
+/**
+ * What the watcher reported, from the last JSON it printed; undefined if that was anything else:
+ * - new feedback: `{ "pullRequest": { "number": 45, … }, "comments": [1] }`
+ * - an error: `{ "error": { "code": "SettingsMissing", "message": "No settings file at …", "fix": "Run …" } }`, where
+ *   `fix` can be missing.
+ */
+export function reported(printed: unknown): Ended | undefined {
+  if (isFound(printed)) return { kind: 'found', number: printed.pullRequest.number };
+  if (!isFailure(printed)) return undefined;
+  const { message: why, fix } = printed.error;
+  return { kind: 'failed', reason: fix === undefined ? `${why}.` : `${why}. ${fix}` };
+}
