@@ -24,13 +24,20 @@ Feature: The gateway only makes calls it can price
     Then it refuses to start, saying: <problem>
 
     Examples:
-      | kind        | price                   | problem                                                |
-      | output      |                         | output must be                                         |
-      | output      | 0                       | output must be a price above zero                      |
-      | output      | -1                      | output must be a number of dollars that isn't negative |
-      | cache_read  | cheap                   | cache_read must be a number of dollars                 |
-      | outputs     | 5                       | outputs must be removed                                |
-      | long_prompt | {threshold_tokens: 100} | long_prompt.input must be                              |
+      | kind        | price                   | problem                                                   |
+      | output      |                         | output must be                                            |
+      | output      | 0                       | output must be a price above zero                         |
+      | output      | -1                      | output must be a number of dollars that isn't negative    |
+      | output      | 2000                    | output must be a price of at most $100 per million tokens |
+      | input       | 100.01                  | input must be a price of at most $100 per million tokens  |
+      | cache_read  | cheap                   | cache_read must be a number of dollars                    |
+      | outputs     | 5                       | outputs must be removed                                   |
+      | long_prompt | {threshold_tokens: 100} | long_prompt.input must be                                 |
+
+  Scenario: The gateway takes the highest price it allows
+    Given the budget file's "output" price for a model is "100"
+    When the gateway starts
+    Then it says it's ready for calls
 
   Scenario: A call to a model with no price is refused, and Claude is never called
     Given the gateway is running
