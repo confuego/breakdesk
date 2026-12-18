@@ -1,13 +1,28 @@
 @postgres
-Feature: Only the gateway can save what calls to Claude cost, and it can't rewrite it
-  As the platform owner, I want each database login to reach only what its service needs, so that a stolen login can't
-  hide spending or read the orders.
+Feature: Only the gateway can save what calls to Claude cost, and it can't rewrite the past
+  As the platform owner, I want each database login to reach only what its service needs, so that a stolen login can
+  do no more than that service can.
 
   @db-role:gateway
-  Scenario: The gateway's login can't change or delete what a call cost
+  Scenario: The gateway's login can't change or delete a call that has finished
     Given a call to Claude cost $0.10
     Then changing what the call cost is refused
     And deleting the call is refused
+
+  @db-role:gateway
+  Scenario: The gateway's login can't change a call in progress without ending it, or delete it
+    Given a call to Claude has started that could cost up to $0.10
+    Then lowering its cost without finishing it is refused
+    And saving that it was turned away, but still cost something, is refused
+    And deleting the call is refused
+
+  @db-role:gateway
+  Scenario: The gateway's login can't move a call to another agent, case, model or day
+    Then changing who made the call, its case, its model or its time is refused
+
+  @db-role:gateway
+  Scenario: The gateway's login can't save a call that has already finished, which would skip counting it at its most
+    Then saving a new call as already finished is refused
 
   @db-role:gateway
   Scenario: The gateway's login can't choose a call's ID, which would stop a later call being saved
