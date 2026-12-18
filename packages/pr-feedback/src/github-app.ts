@@ -20,6 +20,12 @@ export type GitHub = InstanceType<typeof GitHubClient>;
 
 const InstallationTokenSchema = type({ token: 'string' });
 
+/** The longest one of the app's requests may take. Without a limit, Node waits 5 minutes for GitHub to answer. */
+const APP_TIMEOUT_MS = 30_000;
+
+/** A whole answer from GitHub about the app. Octokit gives one that was cut off halfway as text, without an error. */
+const WholeAnswerSchema = type('object');
+
 /** What an app may do on a repo, by GitHub's names. A permission it doesn't have is missing. */
 export type AppPermissions = { contents?: 'read' | 'write'; pull_requests?: 'read' | 'write' };
 
@@ -65,6 +71,18 @@ export async function startSession(
     // Two clients, because there are two identities. The app itself, signed with its private key, can only find
     // its installation and issue tokens. The bot works on the repo with an installation token limited to it.
     const app = new App({ authStrategy: createAppAuth, auth: { appId: bot.appId, privateKey } });
+    // Requests that need the bot's token at the same time wait for the same renewal, so one that hangs would hold up all
+    // of them. Failing here, before Octokit reads the answer, also keeps it from saving a token from a broken one.
+    app.hook.wrap('request', async (request, options) => {
+      const signal = AbortSignal.timeout(APP_TIMEOUT_MS);
+      // Set on `options` itself: Octokit's own hook ignores any other options it's passed. The inner object is replaced,
+      // not changed, because requests share it.
+      options.request = { ...options.request, signal };
+      const response = await request(options);
+      signal.throwIfAborted();
+      WholeAnswerSchema.assert(response.data);
+      return response;
+    });
 
     log.debug(`Finding ${bot.name}'s installation on ${repo}`);
     const installation = yield* Result.await(
