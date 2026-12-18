@@ -79,6 +79,9 @@ example, for the gateway's route to Claude:
 - a call tries to reach a host other than Anthropic: the gateway builds the address itself and takes only the
   query string from the call.
 
+For each thing that comes from outside (a request, an event, another service's answer, a number or date), add a
+line: who can send it, how often, how big and how slow, and the limit that stops each.
+
 If nothing stops one of them, the plan changes before any code is written. Each answer then needs a scenario that
 shows it, so a later change can't quietly undo it.
 
