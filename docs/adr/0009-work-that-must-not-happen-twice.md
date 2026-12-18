@@ -24,15 +24,24 @@ This ADR says when to use each, and whether to write them ourselves or use an op
 
 ### Inbox: remember which requests were done
 
-The sender gives each request an ID, and reuses it when sending the same request again. The server saves the ID in the
-same transaction as the work. If the ID is already there, it returns the saved result and does nothing else.
+The sender gives each request an ID, and reuses it when sending the same request again. For every request, repeats
+included, the server:
+
+1. Checks who is asking, and that they're allowed to, before it looks up the ID. Otherwise anyone who guesses an ID could
+   read its result.
+2. Saves the ID in the same transaction as the work, with who sent it, the request (or a hash, a short fingerprint of it)
+   and the result.
+3. If the ID is already there, compares the sender and the request with the saved ones. When both match, it returns the
+   saved result and does nothing else. When either differs, it refuses the request. It never tells a different sender
+   what the ID was used for.
 
 Example: the analyst applies fix `FIX-7`, which allocates 600 shares. The server saves the shares and the ID, then
 crashes before it answers. The browser sends the request again. The server finds the ID and returns the saved result.
 
 - **Protects against:** the same request doing its work twice, even when two copies of the server get it at once.
 - **Costs:** a table of IDs, and a rule for how long to keep them. A repeat that arrives after its ID was deleted is
-  done again. The sender must also reuse the ID: a new ID for the same request looks like new work.
+  done again. The sender must also reuse the ID: a new ID for the same request looks like new work. So the inbox can't be
+  the only protection: the work needs its own check too (see Decision).
 - **Don't use it when** the work happens outside the database. The ID and the work can't be saved together, so after a
   crash the ID doesn't show whether the work was done.
 
@@ -53,25 +62,30 @@ is still in the table, and the worker sends it later.
 
 ### Save it first: record the call before making it
 
-The program saves a "started" record, makes the call, then saves the result under the same ID. A "started" record with no
-result is never run again by itself.
+The program saves a "started" record, makes the call, then saves the result as a second record with the same ID. From
+then on the second record counts instead of the first. The program adds a record instead of changing the first, so its
+database login never needs the right to change or delete what was saved. A "started" record with no result is never run
+again by itself.
 
 Example: the gateway saves "started", with the most the call could cost, and then calls Claude. If it crashes two seconds
 later, what it finds afterwards tells it what to do:
 
-| What we find                    | What we know                             | Safe to call Claude again? |
-| ------------------------------- | ---------------------------------------- | -------------------------- |
-| No record                       | Claude was never called                  | Yes                        |
-| A record with the real cost     | Claude answered                          | No need to                 |
-| A record that only says started | Claude may or may not have done the work | **Can't tell**             |
+| What we find                   | What we know                             | Safe to call Claude again? |
+| ------------------------------ | ---------------------------------------- | -------------------------- |
+| No record                      | Claude was never called                  | Yes                        |
+| A second record, the real cost | Claude answered                          | No need to                 |
+| Only the "started" record      | Claude may or may not have done the work | **Can't tell**             |
 
 In the last case only Anthropic knows what happened. We looked in its API docs for a way to send an ID that stops a
 repeated call from running twice, and found none. So the gateway counts the call at the most it could have cost, and
-doesn't repeat it.
+doesn't repeat it. The same goes for every call that ends without a clear answer: a crash, a timeout or a lost connection.
 
-- **Protects against:** an outside call that nobody knows about, and paying twice for one call.
-- **Costs:** an extra write before every call, so no call can be made while the database is down. A call cut off by a
-  crash stays counted at its highest cost, which is likely more than the real cost. Nothing finishes the work: the
+- **Protects against:** an outside call that nobody knows about, and the gateway itself running a call again.
+- **Doesn't protect against:** the agent asking again. Anthropic's SDK, which agents use, repeats a call up to two more
+  times after a timeout, a lost connection or a server error, unless told otherwise. The gateway treats each one as a new
+  call, with its own record, and checks it against the limits.
+- **Costs:** an extra write before every call, so no call can be made while the database is down. A call with no
+  clear answer stays counted at its highest cost, which is likely more than the real cost. Nothing finishes the work: the
   caller has to ask again, as a new call.
 - **Don't use it when** the other system accepts an ID and ignores repeats. Then send the same ID again, which is safe
   and finishes the work.
@@ -121,6 +135,9 @@ Tested on 2026-12-18 with Postgres 17, pg-boss 12.43.0 and Kysely 0.29, in a thr
 - **pg-boss for an outside call:** we killed the worker right after it made the call. With pg-boss's default of 2
   retries, the call was made a second time. With `retryLimit: 0` it wasn't, and the job was marked as failed.
 
+We didn't test refusing an ID that comes from another sender or with a different request, or the checks on applying a fix.
+Their scenarios come with the code (see Consequences).
+
 Everything said about the other four tools comes from their docs. We didn't run them.
 
 ## Decision
@@ -129,17 +146,25 @@ Everything said about the other four tools comes from their docs. We didn't run 
 - **Inbox: write it ourselves,** in the data package that owns the work. It's one table with a unique ID and an
   `INSERT ... ON CONFLICT DO NOTHING`, in the same transaction as the work. The tools that offer an inbox make the work run
   in the background, or as their workflow, while the analyst is waiting for the result.
-- **Save it first: write it ourselves.** This is how the gateway will do what
+- **The work must be safe without the inbox too,** because a request with a new ID, or one whose ID was deleted, is done
+  again. For a fix, one transaction locks the fix and its order, so a second request, or another fix to the same order,
+  waits. It checks that the fix is approved and not yet applied, and that the order's allocated shares stay within its
+  filled shares. Then it marks the fix as applied. That mark is never deleted.
+- **Save it first: write it ourselves.** The check against the spending limits and the "started" record go in one
+  transaction, so two calls at once can't both take the last of the budget. This is how the gateway will do what
   [ADR 0007](0007-our-own-gateway-to-claude.md) calls holding back the worst case.
 - **Outbox: build nothing yet,** because nothing in BreakDesk sends messages to another system. When something does, try
   pg-boss first, and don't write our own worker: retries, crashed workers and failed messages are easy to get wrong.
 
 ## Consequences
 
-- Each inbox must say how long it keeps its IDs. It must refuse an ID that's reused for a different request, rather than
-  return the wrong result.
+- Each inbox must say how long it keeps its IDs.
+- Each inbox needs a scenario for an ID sent again by someone else, and for an ID reused with a different request. Both
+  are refused.
+- The work behind an inbox needs a scenario for the same work sent with a new ID. It must not be done twice.
 - Each pattern needs a scenario for its crash: the request sent again, or the call cut off halfway.
-- After a crash, spending totals can be higher than the real cost, because a cut-off call counts at its most.
+- An outbox message holds the IDs of what changed, not secrets or personal details, because messages are kept and sent on.
+- Spending totals can be higher than the real cost, because a call with no clear answer counts at its most.
 - Adding pg-boss later means deciding who runs its migrations, and allowing its tables to use Postgres's clock.
 
 ## What would change this decision
