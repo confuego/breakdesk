@@ -147,8 +147,18 @@ Tested on 2026-12-18 with Postgres 17, pg-boss 12.43.0 and Kysely 0.29, in a thr
 - **pg-boss for an outside call:** we killed the worker right after it made the call. With pg-boss's default of 2
   retries, the call was made a second time. With `retryLimit: 0` it wasn't, and the job was marked as failed.
 
+Tested the same day with Postgres 18, the version BreakDesk runs: two requests at once, with room for only one.
+
+| How the limit is checked                                   | Requests let through |
+| ---------------------------------------------------------- | -------------------- |
+| No lock                                                    | 2: over the limit    |
+| Advisory lock, then the sum, at `READ COMMITTED`           | 1                    |
+| Row lock, then the sum, at `READ COMMITTED`                | 1                    |
+| Advisory lock, then the sum, at `REPEATABLE READ`          | 2: over the limit    |
+| Row lock and the sum in one statement, at `READ COMMITTED` | 2: over the limit    |
+
 We didn't test two senders using the same ID, an ID reused with a different request, the checks on applying a fix, or
-the lock and the rules for results in "save it first". Their scenarios come with the code (see Consequences).
+the rules for results in "save it first". Their scenarios come with the code (see Consequences).
 
 Everything said about the other four tools comes from their docs. We didn't run them.
 
@@ -159,16 +169,20 @@ Everything said about the other four tools comes from their docs. We didn't run 
   unique together, and an `INSERT ... ON CONFLICT DO NOTHING`, in the same transaction as the work. The tools that
   offer an inbox make the work run in the background, or as their workflow, while the analyst is waiting for the
   result.
-- **The work must be safe without the inbox too,** because a request with a new ID, or one whose ID was deleted, is done
-  again. For a fix, one transaction locks the fix and its order, so a second request, or another fix to the same order,
-  waits. It checks that the fix is approved and not yet applied, and that the order's allocated shares stay within its
-  filled shares. Then it marks the fix as applied. That mark is never deleted.
-- **Save it first: write it ourselves.** The check against the spending limits and the "started" record go in one
-  transaction, but that alone isn't enough: by default, two transactions at once don't see each other's new records, so
-  both calls could take the last of the budget. So the transaction first takes a lock that every call shares, such as
-  `pg_advisory_xact_lock`. Only then, in a separate statement, does it add up the spending. Then it adds the record. An
+- **The work must be safe without the inbox too,** because a request with a new ID, or one whose ID was deleted, is
+  done again. For a fix, one transaction first locks the fix and its order, so a second request, or another fix to the
+  same order, waits. Then it checks that the fix is approved and not yet applied, and that the order's allocated shares
+  stay within its filled shares. Last, it saves the shares and marks the fix as applied. That mark is never deleted.
+- **Save it first: write it ourselves.** One transaction takes a lock that every call shares, such as
+  `pg_advisory_xact_lock`, then adds up the spending and checks the limits, then saves the "started" record. An
   advisory lock (one that Postgres holds for a number the program picks) needs no right to change saved records. This
   is how the gateway will do what [ADR 0007](0007-our-own-gateway-to-claude.md) calls holding back the worst case.
+- **In both, take the locks first, check in a separate statement, and stay at `READ COMMITTED`,** Postgres's default
+  isolation level (what a transaction sees of others running at the same time). Each statement then sees what was saved
+  before it started, so the check sees what the request before it saved. At `REPEATABLE READ`, or with the lock and the
+  sum in one statement, the check uses a view of the data from before the wait, and both requests get through. The
+  example in [ADR 0001](0001-testcontainers-for-test-databases.md) uses `REPEATABLE READ` safely only because it
+  updates one shared row. Here each call adds its own record.
 - **Outbox: build nothing yet,** because nothing in BreakDesk sends messages to another system. When something does, try
   pg-boss first, and don't write our own worker: retries, crashed workers and failed messages are easy to get wrong.
 
