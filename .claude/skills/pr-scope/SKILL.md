@@ -96,3 +96,6 @@ does, rough size, and what it depends on. Add the misuse list from step 5 under 
 **Check the other answer** (AGENTS.md) first: a split the size guide asks for can cost more than it saves, for
 example two PRs that would each break `main` without the other. Then say which way you chose and why. Then make one branch per PR. If a branch picks up an unrelated change
 while in review, move it to its own branch instead of growing the PR.
+
+Before sending the plan, check each thing it says about how the code works today. Find the line of code or the command
+output that shows it. If there isn't one, reword it or take it out.
