@@ -3,8 +3,9 @@
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows what the watcher is doing in a row above the prompt, such as "✓ pr-watch live, 2 open PRs,
 //   next check by 10:33 PM", which costs no tokens. "live" means GitHub tells the watcher about a review as it happens;
-//   without that, the row says how often it checks. Clicking it opens a panel beside the chat with two tabs: Status has
-//   more, such as which pull requests it watches and why it isn't live, and Log has pr-feedback's log (log-tab.tsx);
+//   without that, the row says how often it checks. Clicking it opens a panel beside the chat with three tabs: Status
+//   has more, such as why it isn't live, PRs has the pull requests it watches, with their CI and review status
+//   (prs-tab.tsx), and Log has pr-feedback's log (log-tab.tsx);
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
 // - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
@@ -270,7 +271,7 @@ async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<
       : // Without event streams, the wait is always the whole time between two checks.
         { ...waiting, isLive: false, everyMinutes: checked.nextCheckInSeconds / 60 },
   );
-  const pullRequests = checked.pullRequests.map(({ number, title }) => ({ number, title: printable(title) }));
+  const pullRequests = checked.pullRequests.map((pull) => ({ ...pull, title: printable(pull.title) }));
   await note($, (now, lastCheck) => now && { ...now, pullRequests, eventStreams: checked.eventStreams, lastCheck });
 }
 

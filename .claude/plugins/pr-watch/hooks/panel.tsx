@@ -1,8 +1,9 @@
-// The panel that a click on pr-watch's row opens beside the chat, with its Status and Log tabs.
+// The panel that a click on pr-watch's row opens beside the chat, with its Status, PRs and Log tabs.
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register } from 'claude-code';
-import type { EventStreamUse } from '../types';
+import type { EventStreamUse, Tab } from '../types';
 import { drawLog, followLog, stopFollowing } from './log-tab';
+import { drawPullRequests } from './prs-tab';
 import { readDetails, readStatus } from './state';
 
 /** Which of the panel's tabs is shown. */
@@ -38,11 +39,19 @@ export function registerPanel(on: Parameters<Register>[0]): void {
     }
     const { Box, Button, Text } = $.ui.resolve(e);
     const shown = await read($, tab);
-    // The open tab has Claude Code's button brackets; the other shows the letter that opens it.
+    // The open tab has Claude Code's button brackets; the others show the letter that opens them.
     const tabs = (
       <Box gap={2}>
-        <Button key="status" hotkey="s" plain={shown === 'status' ? undefined : true} onPress={() => openStatus($)}>
+        <Button
+          key="status"
+          hotkey="s"
+          plain={shown === 'status' ? undefined : true}
+          onPress={() => openTab($, 'status')}
+        >
           Status
+        </Button>
+        <Button key="prs" hotkey="p" plain={shown === 'prs' ? undefined : true} onPress={() => openTab($, 'prs')}>
+          PRs
         </Button>
         <Button key="log" hotkey="l" plain={shown === 'log' ? undefined : true} onPress={() => openLog($)}>
           Log
@@ -57,6 +66,14 @@ export function registerPanel(on: Parameters<Register>[0]): void {
         </Box>
       );
     }
+    if (shown === 'prs') {
+      return (
+        <Box flexDirection="column" paddingX={1} gap={1}>
+          {tabs}
+          {drawPullRequests({ Box, Text }, now)}
+        </Box>
+      );
+    }
     const whyNotLive = now.eventStreams && WHY_NOT_LIVE[now.eventStreams];
     // No colours are set, so the panel looks like the rest of Claude Code. The row shows the state.
     return (
@@ -64,11 +81,6 @@ export function registerPanel(on: Parameters<Register>[0]): void {
         {tabs}
         <Box flexDirection="column">
           <Text weight="bold">pr-watch</Text>
-          {now.pullRequests.map(({ number, title }) => (
-            <Text>
-              <Text weight="bold">#{number}</Text> {title}
-            </Text>
-          ))}
           {whyNotLive !== null && <Text>{whyNotLive}</Text>}
           <Text>
             {now.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${now.lastCheck}`}
@@ -94,13 +106,14 @@ export async function isPanelOpen($: EngineInterface): Promise<boolean> {
 /** Opens the details panel on its Status tab, or closes it if it's open. */
 export async function togglePanel($: EngineInterface): Promise<void> {
   if (await isPanelOpen($)) return closePanel($);
-  await openStatus($);
+  await openTab($, 'status');
   await $.ui.open({ id: PANEL, title: 'pr-watch' });
 }
 
-async function openStatus($: EngineInterface): Promise<void> {
+/** Opens a tab other than Log, which has more to do (see `openLog`). */
+async function openTab($: EngineInterface, opened: Exclude<Tab, 'log'>): Promise<void> {
   stopFollowing();
-  await update($, tab, () => 'status');
+  await update($, tab, () => opened);
 }
 
 async function openLog($: EngineInterface): Promise<void> {

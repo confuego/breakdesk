@@ -12,8 +12,8 @@ const checkedWith = (eventStreams: 'on' | 'no-access' | 'no-answer') =>
   JSON.stringify({
     checked: {
       pullRequests: [
-        { number: 45, title: 'feat(gateway): pass calls to claude' },
-        { number: 46, title: 'fix: a \u001B[31mred title' },
+        { number: 45, title: 'feat(gateway): pass calls to claude', status: { ci: 'running', review: 'waiting' } },
+        { number: 46, title: 'fix: a \u001B[31mred title', status: null },
       ],
       nextCheckInSeconds: 120,
       eventStreams,
@@ -340,7 +340,7 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await ui.unmount();
 });
 
-test('the panel opens on its Status tab, with the pull requests watched and what was found', async ($, on) => {
+test('the panel opens on its Status tab, with what was found, and PRs has the statuses', async ($, on) => {
   const clock = mock.clock(on);
   const prints = [`${CHECKED}\n${FOUND}\n`, `${CHECKED}\n`];
   on('command.register', () => ({ value: { command: 'pr-watch' } }));
@@ -366,15 +366,28 @@ test('the panel opens on its Status tab, with the pull requests watched and what
   expect(box).toMatchObject({
     text: [
       'Status',
+      'PRs',
       'Log',
       'pr-watch',
-      '#45 feat(gateway): pass calls to claude',
-      '#46 fix: a [31mred title',
       `Last check with nothing new: ${now}`,
       `Last new feedback: #45 at ${now}`,
       'Plans go to: chat',
     ].join(''),
   });
+
+  await panel.press({ key: 'prs' });
+  expect((await panel.find({ type: 'Box' }))?.text).toBe(
+    [
+      'Status',
+      'PRs',
+      'Log',
+      '#45 feat(gateway): pass calls to claude',
+      'CI running · waiting for your review',
+      '#46 fix: a [31mred title',
+      "status missing: GitHub didn't give it",
+      `As of the last check with nothing new: ${now}`,
+    ].join(''),
+  );
 });
 
 test('clicking the row opens and closes the panel, and stopping the watcher closes it too', async ($, on) => {

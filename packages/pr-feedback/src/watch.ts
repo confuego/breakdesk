@@ -5,7 +5,8 @@
 // It checks GitHub every `interval` seconds (2 minutes by default), and sooner when GitHub's event streams say
 // something happened, if the bot has access to them (see waiting.ts). A pull request is only read again when
 // GitHub's `updated_at` for it has changed, which a new review or comment does, so most checks cost one request (two
-// while the watcher still waits for GitHub to say whether the bot has access to event streams).
+// while the watcher still waits for GitHub to say whether the bot has access to event streams). With `--progress`, a
+// check that finds nothing new makes one more, for each pull request's CI and review status (see statuses.ts).
 //
 // A check that an event asks for comes at least `gap` seconds (30 by default) after the last one. Anyone can review a
 // pull request in a public repo, and the gap keeps someone posting reviews non-stop from making the watcher check
@@ -34,6 +35,7 @@ import type { EventStreamOptions } from './event-streams.ts';
 import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
 import type { BotSession } from './github-app.ts';
 import { filesDir } from './log.ts';
+import { StatusReader, type PullRequestStatus } from './statuses.ts';
 import { lockWatching } from './watch-lock.ts';
 import type { EventStreamUse } from './wait-strategy.ts';
 import { Waiting } from './waiting.ts';
@@ -45,10 +47,12 @@ export type NewFeedback = {
   comments: number[];
 };
 
+type OpenPullRequest = { number: number; title: string };
+
 /** A check that found nothing new, for a program that shows the watcher's progress. */
 export type Checked = {
-  /** The bot's open pull requests, which are the ones it watches. */
-  pullRequests: { number: number; title: string }[];
+  /** The bot's open pull requests, which are the ones it watches. `status` is null when it couldn't be read. */
+  pullRequests: (OpenPullRequest & { status: PullRequestStatus | null })[];
   /** The longest until the next check. With event streams on, an event can bring it forward. */
   nextCheckInSeconds: number;
   eventStreams: EventStreamUse;
@@ -122,6 +126,7 @@ async function waitForFeedback(
   log.info(`Watching ${repo} for new feedback on ${session.author.name}'s pull requests, every ${intervalSeconds}s`);
   const watchFile = await readWatchFile(path, session);
   const waiting = await Waiting.start(session, { intervalSeconds, gapSeconds });
+  const statusReader = new StatusReader(session);
   const untilFound = async function* () {
     for (;;) {
       const checked = await check(session, watchFile);
@@ -130,9 +135,12 @@ async function waitForFeedback(
       const { found, pullRequests } = yield* checked;
       yield* saved;
       if (found !== undefined) return Result.ok(found);
+      // Only after looking for feedback, so reading the statuses never delays a review that's already there.
+      const statuses = onNothingNew === undefined ? undefined : await statusReader.read();
+      const withStatus = pullRequests.map((pull) => ({ ...pull, status: statuses?.get(pull.number) ?? null }));
       const numbers = pullRequests.map(({ number }) => number);
       await waiting.untilNextCheck(numbers, (nextCheckInSeconds) => {
-        onNothingNew?.({ pullRequests, nextCheckInSeconds, eventStreams: waiting.eventStreams });
+        onNothingNew?.({ pullRequests: withStatus, nextCheckInSeconds, eventStreams: waiting.eventStreams });
       });
     }
   };
@@ -150,7 +158,7 @@ async function waitForFeedback(
 async function check(
   session: BotSession,
   watchFile: WatchFile,
-): Promise<Result<Pick<Checked, 'pullRequests'> & { found: NewFeedback | undefined }, WatchError>> {
+): Promise<Result<{ pullRequests: OpenPullRequest[]; found: NewFeedback | undefined }, WatchError>> {
   return Result.gen(async function* () {
     const { github, owner, name, repo, log } = session;
     const data = yield* Result.await(
