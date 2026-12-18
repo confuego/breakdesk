@@ -77,9 +77,11 @@ anthropic:
         # and its other prices
 ```
 
-When Anthropic changes a price, change it in `budget.yaml` too, or the gateway counts the wrong cost. The gateway
-doesn't start with a price over $100 per million tokens, because that's most likely a typo, such as 2000 for 20.00. It
-can't spot a smaller mistake, such as 40 for 4.00.
+When Anthropic changes a price, change it in `budget.yaml` too, or the gateway counts the wrong cost. Claude's answers
+say how many tokens a call used, not what it cost, so the gateway can't notice a price change by itself.
+
+The gateway doesn't start with a price over $100 per million tokens, because that's most likely a typo, such as 2000 for
+20.00. It can't spot a smaller mistake, such as 40 for 4.00.
 
 ## Remove a wrong cost
 
