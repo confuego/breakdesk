@@ -24,14 +24,14 @@ export class Waiting {
   /** Asks GitHub whether the bot has access to event streams, and starts with the strategy that fits. */
   static async start(session: BotSession, options: EventStreamOptions): Promise<Waiting> {
     const waiting = new Waiting(session, options);
-    await waiting.#pick('warn');
+    await waiting.#chooseStrategy({ level: 'warn' });
     return waiting;
   }
 
   /** Waits until the next check is due, with the strategy that fits now (see WaitStrategy). */
   async untilNextCheck(pullRequests: number[], onWait: (seconds: number) => void): Promise<void> {
     // `start` has already warned that GitHub didn't answer.
-    if (!this.#isAnswered) await this.#pick('debug');
+    if (!this.#isAnswered) await this.#chooseStrategy({ level: 'debug' });
     await this.#strategy.untilNextCheck(pullRequests, onWait);
   }
 
@@ -41,7 +41,7 @@ export class Waiting {
   }
 
   /** Asks GitHub about access, and picks a strategy. With no clear answer, logs why at `level` and keeps polling. */
-  async #pick(level: 'warn' | 'debug'): Promise<void> {
+  async #chooseStrategy({ level }: { level: 'warn' | 'debug' }): Promise<void> {
     const { log } = this.#session;
     const access = await checkAccess(this.#session);
     if (access.isOk()) {
