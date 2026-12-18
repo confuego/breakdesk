@@ -78,16 +78,18 @@ Then('deleting the call is refused', async (world) => {
   await expect(runAsGateway(world, 'DELETE FROM gateway.requests')).rejects.toThrow(PERMISSION_DENIED);
 });
 
-// Asks Postgres about every column, so a right added to any of them fails here.
-Then('it can read only the cost and the time of a call', async (world) => {
+// Asks Postgres about every column, so a right to read any other one fails here. The ID and status aren't readable yet:
+// the migration that adds the status needs both, and CI runs main's scenarios on a pull request's migrations.
+Then('it can read nothing about a call except its ID, status, cost and time', async (world) => {
   const readable = await runAsGateway(
     world,
     `SELECT attname AS name FROM pg_attribute
      WHERE attrelid = 'gateway.requests'::regclass AND attnum > 0 AND NOT attisdropped
        AND has_column_privilege(attrelid, attnum, 'SELECT')
+       AND attname NOT IN ('request_id', 'status', 'cost_micros', 'requested_at')
      ORDER BY attname`,
   );
-  expect(readable).toEqual([{ name: 'cost_micros' }, { name: 'requested_at' }]);
+  expect(readable).toEqual([]);
 });
 
 Then('looking up the allocations for the order is refused', async (world) => {
