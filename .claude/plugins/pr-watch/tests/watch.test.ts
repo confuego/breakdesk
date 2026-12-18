@@ -8,15 +8,18 @@ const FOUND = JSON.stringify({
 });
 
 /** What the watcher prints after a check that finds nothing new. The second title hides a terminal escape code. */
-const CHECKED = JSON.stringify({
-  checked: {
-    pullRequests: [
-      { number: 45, title: 'feat(gateway): pass calls to claude' },
-      { number: 46, title: 'fix: a \u001B[31mred title' },
-    ],
-    nextCheckInSeconds: 120,
-  },
-});
+const checkedWith = (eventStreams: 'on' | 'no-access' | 'no-answer') =>
+  JSON.stringify({
+    checked: {
+      pullRequests: [
+        { number: 45, title: 'feat(gateway): pass calls to claude' },
+        { number: 46, title: 'fix: a \u001B[31mred title' },
+      ],
+      nextCheckInSeconds: 120,
+      eventStreams,
+    },
+  });
+const CHECKED = checkedWith('on');
 
 /** The details panel beside the chat, as Claude Code draws it. */
 const PANEL = {
@@ -69,6 +72,8 @@ test('when the watcher finds feedback, the session is asked to run /pr-feedback'
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
   const started = await $.command.run({ command: 'pr-watch', args: 'inbox' });
   expect(started.text).toContain('Plans go to inbox');
+  // Whether it's live isn't known yet, so it makes no promise about how often it checks.
+  expect(started.text).not.toContain('every');
 
   await secondStarted;
   expect(prompts).toEqual([expect.stringContaining('Run /pr-feedback 45 inbox')]);
@@ -280,7 +285,7 @@ test("the row above the prompt says what the watcher is doing, and goes when it'
   finishCleanup();
   await clock.advance(0);
   const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now() + 120_000);
-  expect(await row()).toBe(` ✓ pr-watch 2 open PRs, next check ${time} `);
+  expect(await row()).toBe(` ✓ pr-watch live, 2 open PRs, next check by ${time} `);
 
   const stopping = $.command.run({ command: 'pr-watch', args: 'stop' });
   release();
@@ -408,6 +413,44 @@ test('clicking the row opens a panel with the pull requests watched and what was
   expect(open).toEqual([]);
   await ui.unmount();
 });
+
+for (const { eventStreams, why } of [
+  {
+    eventStreams: 'no-access',
+    why:
+      "Not live: GitHub hasn't given this bot access to its event streams. " +
+      'Join the waitlist: https://gh.io/event-streams-signup',
+  },
+  {
+    eventStreams: 'no-answer',
+    why:
+      "Not live yet: GitHub didn't say whether this bot has access to its event streams. " +
+      'The watcher asks again at the next check.',
+  },
+] as const) {
+  test(`with event streams at "${eventStreams}", the row says how often it checks, and the panel why`, async ($, on) => {
+    const clock = mock.clock(on);
+    on('command.register', () => ({ value: { command: 'pr-watch' } }));
+    on('session.start', (_, e) => ({ cwd: e.cwd }));
+    on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }));
+    on('process.spawn', async function* (_$, _e, _next) {
+      yield { stream: 'stdout', text: `${checkedWith(eventStreams)}\n` };
+      // Goes on watching until the test ends.
+      await new Promise(() => undefined);
+      return { value: { code: null, signal: 'SIGTERM' } };
+    });
+
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+    await $.command.run({ command: 'pr-watch', args: '' });
+    await clock.settle();
+    const ui = await $.ui.mount(ROW);
+    const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now() + 120_000);
+    expect((await ui.find({ type: 'Text' }))?.text).toBe(` ✓ pr-watch every 2 min, 2 open PRs, next check ${time} `);
+
+    const panel = await $.ui.mount(PANEL);
+    expect((await panel.find({ type: 'Box' }))?.text).toContain(why);
+  });
+}
 
 test("the row can't be clicked where the panel would open above the prompt, unless it is already open", async ($, on) => {
   const clock = mock.clock(on);

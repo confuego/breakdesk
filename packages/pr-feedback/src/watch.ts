@@ -35,6 +35,7 @@ import { count, readFeedback, type Feedback, type FeedbackError } from './feedba
 import type { BotSession } from './github-app.ts';
 import { filesDir } from './log.ts';
 import { lockWatching } from './watch-lock.ts';
+import type { EventStreamUse } from './wait-strategy.ts';
 import { Waiting } from './waiting.ts';
 
 /** A pull request with feedback that hasn't been reported before. */
@@ -48,7 +49,9 @@ export type NewFeedback = {
 export type Checked = {
   /** The bot's open pull requests, which are the ones it watches. */
   pullRequests: { number: number; title: string }[];
+  /** The longest until the next check. With event streams on, an event can bring it forward. */
   nextCheckInSeconds: number;
+  eventStreams: EventStreamUse;
 };
 
 type WatchOptions = EventStreamOptions & { path?: string; onNothingNew?: (checked: Checked) => void };
@@ -129,7 +132,7 @@ async function waitForFeedback(
       if (found !== undefined) return Result.ok(found);
       const numbers = pullRequests.map(({ number }) => number);
       await waiting.untilNextCheck(numbers, (nextCheckInSeconds) => {
-        onNothingNew?.({ pullRequests, nextCheckInSeconds });
+        onNothingNew?.({ pullRequests, nextCheckInSeconds, eventStreams: waiting.eventStreams });
       });
     }
   };
