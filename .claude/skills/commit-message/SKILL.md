@@ -91,7 +91,9 @@ Leave it out when the change spans the repo (`docs: fix typos across adrs` is fi
    command's output. For each "can't", "stops", "fixed" or "no change", name the scenario or the line of code that
    shows it. If there isn't one, reword it.
 7. Last thing before each commit, once every fix is staged: read `git diff --cached` in full. It shows every line
-   the commit will contain, so you can catch lines that a script or a copy and paste changed by mistake.
+   the commit will contain, so you can catch lines that a script or a copy and paste changed by mistake. If the person
+   approved a plan or exact wording, compare the diff with it step by step. Ask them about anything left out, added or
+   changed before you commit it.
 
 A wrong type on `main` can't be edited (commits on `main` are never rewritten). If it released a version it
 shouldn't have, explain it in the next release's notes; don't try to undo the version.
