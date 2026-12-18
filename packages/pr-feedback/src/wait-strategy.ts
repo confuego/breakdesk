@@ -11,11 +11,3 @@ export type WaitStrategy = {
   /** Stops anything still running. */
   close(): void;
 };
-
-/** How long the strategies wait. */
-export type WaitOptions = {
-  /** The time between regular checks. */
-  intervalSeconds: number;
-  /** The shortest time between a check and one that an event asks for. Only event streams use it. */
-  gapSeconds: number;
-};

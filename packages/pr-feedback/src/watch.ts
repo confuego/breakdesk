@@ -30,11 +30,11 @@ import {
   WatchFileNotSaved,
   WatchLockFailed,
 } from './errors.ts';
+import type { EventStreamOptions } from './event-streams.ts';
 import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
 import type { BotSession } from './github-app.ts';
 import { filesDir } from './log.ts';
 import { lockWatching } from './watch-lock.ts';
-import type { WaitOptions } from './wait-strategy.ts';
 import { Waiting } from './waiting.ts';
 
 /** A pull request with feedback that hasn't been reported before. */
@@ -51,7 +51,7 @@ export type Checked = {
   nextCheckInSeconds: number;
 };
 
-type WatchOptions = WaitOptions & { path?: string; onNothingNew?: (checked: Checked) => void };
+type WatchOptions = EventStreamOptions & { path?: string; onNothingNew?: (checked: Checked) => void };
 
 type WatchError = FeedbackError | GitHubRequestFailed | WatchFileNotSaved;
 

@@ -2,27 +2,27 @@
 // polling when it doesn't. It asks GitHub when the watcher starts. If GitHub takes access away while it runs, it swaps to
 // polling for the rest of the run.
 import { NoEventStreams } from './errors.ts';
-import { checkAccess, EventStreams } from './event-streams.ts';
+import { checkAccess, EventStreams, type EventStreamOptions } from './event-streams.ts';
 import type { BotSession } from './github-app.ts';
 import { Polling } from './polling.ts';
-import type { WaitOptions, WaitStrategy } from './wait-strategy.ts';
+import type { WaitStrategy } from './wait-strategy.ts';
 
 export class Waiting {
   readonly #session: BotSession;
-  readonly #options: WaitOptions;
+  readonly #options: EventStreamOptions;
   /** Polling until GitHub says the bot has access to event streams, because polling always works. */
   #strategy: WaitStrategy;
   /** Whether GitHub has said if the bot has access. Until it has, each wait asks again first. */
   #isAnswered = false;
 
-  private constructor(session: BotSession, options: WaitOptions) {
+  private constructor(session: BotSession, options: EventStreamOptions) {
     this.#session = session;
     this.#options = options;
-    this.#strategy = new Polling(options);
+    this.#strategy = new Polling(options.intervalSeconds);
   }
 
   /** Asks GitHub whether the bot has access to event streams, and starts with the strategy that fits. */
-  static async start(session: BotSession, options: WaitOptions): Promise<Waiting> {
+  static async start(session: BotSession, options: EventStreamOptions): Promise<Waiting> {
     const waiting = new Waiting(session, options);
     await waiting.#pick('warn');
     return waiting;
@@ -62,6 +62,6 @@ export class Waiting {
     this.#isAnswered = true;
     this.#session.log.info({ err: error }, `${error.message}, so only regular checks find reviews`);
     this.#strategy.close();
-    this.#strategy = new Polling(this.#options);
+    this.#strategy = new Polling(this.#options.intervalSeconds);
   }
 }

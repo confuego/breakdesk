@@ -1,11 +1,12 @@
 // The polling strategy: the watcher checks GitHub at a regular interval. It works for every bot.
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { WaitOptions, WaitStrategy } from './wait-strategy.ts';
+import type { WaitStrategy } from './wait-strategy.ts';
 
 export class Polling implements WaitStrategy {
   readonly #intervalSeconds: number;
 
-  constructor({ intervalSeconds }: WaitOptions) {
+  /** `intervalSeconds` is the time between checks. */
+  constructor(intervalSeconds: number) {
     this.#intervalSeconds = intervalSeconds;
   }
 

@@ -12,7 +12,7 @@ import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { GitHubRequestFailed, NoEventStreams } from './errors.ts';
 import type { BotSession } from './github-app.ts';
-import type { WaitOptions, WaitStrategy } from './wait-strategy.ts';
+import type { WaitStrategy } from './wait-strategy.ts';
 
 /** A review (GitHub counts each review comment and reply as one), and a pull request being closed, reopened or merged. */
 const EVENT_TYPES = ['com.github.pull_request.review.submitted.v1', 'com.github.pull_request.state.changed.v1'];
@@ -24,6 +24,14 @@ const FINAL_STATUSES = [404, 422];
 const LONGEST_EVENT = 1_000_000;
 
 const SubscriptionSchema = type({ id: 'string' });
+
+/** How long the event stream strategy waits. */
+export type EventStreamOptions = {
+  /** The time between regular checks. */
+  intervalSeconds: number;
+  /** The shortest time between a check and one that an event asks for. */
+  gapSeconds: number;
+};
 
 type Stream = {
   /** Closes the stream, or stops it from opening. */
@@ -82,7 +90,7 @@ export async function checkAccess({ github }: BotSession): Promise<Result<void, 
  */
 export class EventStreams implements WaitStrategy {
   readonly #session: BotSession;
-  readonly #options: WaitOptions;
+  readonly #options: EventStreamOptions;
   readonly #onNoAccess: (error: NoEventStreams) => void;
   readonly #streams = new Map<number, Stream>();
   /**
@@ -101,7 +109,7 @@ export class EventStreams implements WaitStrategy {
   #nextRegularCheck = 0;
 
   /** `onNoAccess` is called once, if GitHub refuses the bot event streams after all. */
-  constructor(session: BotSession, options: WaitOptions, onNoAccess: (error: NoEventStreams) => void) {
+  constructor(session: BotSession, options: EventStreamOptions, onNoAccess: (error: NoEventStreams) => void) {
     this.#session = session;
     this.#options = options;
     this.#onNoAccess = onNoAccess;
