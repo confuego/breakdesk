@@ -83,6 +83,8 @@ export class BreakdeskWorld extends QuickPickleWorld {
   dbName: string | undefined;
   /** The order the scenario is about. Generated: feature files describe orders, they don't name them. */
   orderId: string | undefined;
+  /** The ID of the last call to Claude the scenario saved. Postgres makes it. */
+  callId: string | undefined;
   /** Accounts the scenario mentioned, by role ("a client account", "an unknown account") → generated ID. */
   readonly accounts = new Map<string, string>();
   /** What the analyst saw when they looked up allocations. `null` means the order wasn't found. */
@@ -135,6 +137,11 @@ export class BreakdeskWorld extends QuickPickleWorld {
     if (this.orderId === undefined)
       throw new Error('No order yet: start the scenario with "Given an order filled ..."');
     return this.orderId;
+  }
+
+  requireCallId(): string {
+    if (this.callId === undefined) throw new Error('No call yet: start with "Given a call to Claude has started ..."');
+    return this.callId;
   }
 
   /** The ID for an account role, created the first time a step mentions it. */

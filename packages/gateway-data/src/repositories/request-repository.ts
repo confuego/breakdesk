@@ -2,8 +2,32 @@ import { type } from 'arktype';
 import { sql, type Insertable, type Kysely } from 'kysely';
 import type { Database, RequestsTable } from '../schema.ts';
 
-/** A request Claude answered: who made it, the tokens it used, what it cost and when the gateway sent it. */
-export type AnsweredRequest = Omit<Insertable<RequestsTable>, 'requested_at'> & { requested_at: Temporal.Instant };
+/** A request about to be sent to Claude: who made it, the most it could cost, and when the gateway sent it. */
+export type StartedRequest = Omit<Insertable<RequestsTable>, 'requested_at'> & { requested_at: Temporal.Instant };
+
+/** The tokens Claude says a request used. Each kind has its own price. */
+export type Tokens = Readonly<{
+  input_tokens: number;
+  cache_write_5m_tokens: number;
+  cache_write_1h_tokens: number;
+  cache_read_tokens: number;
+  output_tokens: number;
+}>;
+
+/**
+ * How a request ended:
+ * - finished: Claude answered, so its tokens and real cost are known. The cost is more than zero;
+ * - turned_away: Claude refused to take it, so it cost nothing;
+ * - claude_failed: Claude, or the connection to it, failed. The most it could cost still counts;
+ * - gateway_stopped: the gateway gave up on it. The most still counts, unless it's ended again as finished.
+ *
+ * `claude_request_id` is Anthropic's ID for the request, if Claude sent one.
+ */
+export type RequestEnd = Readonly<{ claude_request_id?: string | undefined }> &
+  (
+    | Readonly<{ status: 'finished'; tokens: Tokens; cost_micros: number }>
+    | Readonly<{ status: 'turned_away' | 'claude_failed' | 'gateway_stopped' }>
+  );
 
 /** What requests have cost, in millionths of a dollar. */
 export type Spending = Readonly<{ todayMicros: number; thisMonthMicros: number }>;
@@ -17,7 +41,7 @@ const SpendingSchema = type({
   thisMonthMicros: 'string.integer.parse',
 });
 
-/** The requests Claude answered for the gateway, and what they cost. */
+/** The gateway's requests to Claude, and what they cost. */
 export class RequestRepository {
   readonly #db: Kysely<Database>;
 
@@ -26,18 +50,42 @@ export class RequestRepository {
   }
 
   /**
-   * Saves one request, for good: the gateway's login can't change or delete it. Rejects, with nothing saved, if the
-   * database refuses the request, for example because its cost is negative. Also rejects if the connection fails, and
-   * then the request may have been saved or not, so trying again could count it twice.
+   * Saves a request before it's sent to Claude, and returns its ID. `cost_micros` is the most it could cost, which counts
+   * as spent from now on. Rejects, with nothing saved, if the database refuses it, for example because its cost is
+   * negative. Also rejects if the connection fails, and then it may have been saved or not: don't send the request.
    */
-  async insert(request: AnsweredRequest): Promise<void> {
+  async start(request: StartedRequest): Promise<string> {
     // Postgres keeps microseconds and rounds to the nearest, which could move a request made just before midnight into
     // the next day. Rounding down first keeps it in its own.
     const requestedAt = request.requested_at.round({ smallestUnit: 'microsecond', roundingMode: 'floor' });
-    await this.#db
+    const { request_id } = await this.#db
       .insertInto('requests')
       .values({ ...request, requested_at: requestedAt.toString() })
-      .execute();
+      .returning('request_id')
+      .executeTakeFirstOrThrow();
+    return request_id;
+  }
+
+  /**
+   * Saves how a request ended. Returns true if it did, and false if nothing changed: the request had already ended, or
+   * there's none with this ID. The first end is final, except that a gateway_stopped request can still end as finished,
+   * in case its real cost turns up late. So it's safe to try again after a lost connection. Rejects, with nothing
+   * changed, if the end makes no sense, such as a finished request that cost nothing.
+   */
+  async end(requestId: string, end: RequestEnd): Promise<boolean> {
+    const { status, claude_request_id } = end;
+    const result = await this.#db
+      .updateTable('requests')
+      .set({
+        status,
+        ...(claude_request_id === undefined ? {} : { claude_request_id }),
+        ...(end.status === 'finished' ? { ...end.tokens, cost_micros: end.cost_micros } : {}),
+        ...(end.status === 'turned_away' ? { cost_micros: 0 } : {}),
+      })
+      .where('request_id', '=', requestId)
+      .where('status', 'in', end.status === 'finished' ? ['started', 'gateway_stopped'] : ['started'])
+      .executeTakeFirst();
+    return result.numUpdatedRows > 0n;
   }
 
   /**

@@ -40,3 +40,56 @@ Feature: What calls to Claude cost is saved and added up
 
   Scenario: A call can't have a negative cost, which would lower the total
     Then saving a call with a negative cost is refused
+
+  # A call is saved before Claude is asked, so one that's cut off is never missing from the total.
+
+  Scenario: A call in progress counts as the most it could cost
+    Given a call to Claude has started that could cost up to $0.50
+    Then $0.50 has been spent today and $0.50 this month
+
+  Scenario: Once Claude answers, only the real cost counts
+    Given a call to Claude has started that could cost up to $0.50
+    When Claude answers, and the call really cost $0.03
+    Then $0.03 has been spent today and $0.03 this month
+
+  Scenario: A call that Claude turns away costs nothing
+    Given a call to Claude has started that could cost up to $0.50
+    When Claude turns the call away
+    Then $0.00 has been spent today and $0.00 this month
+
+  Scenario: A call still counts as the most it could cost when Claude fails, because nobody can tell what it cost
+    Given a call to Claude has started that could cost up to $0.50
+    When Claude fails during the call
+    Then saving that it really cost $0.03 changes nothing
+    And $0.50 has been spent today and $0.50 this month
+
+  Scenario: A call the gateway gave up on counts as the most it could cost, until its real cost turns up
+    Given a call to Claude has started that could cost up to $0.50
+    When the gateway gives up on the call
+    Then $0.50 has been spent today and $0.50 this month
+    When Claude answers, and the call really cost $0.03
+    Then $0.03 has been spent today and $0.03 this month
+
+  Scenario: An answer that's saved twice is counted once
+    Given a call to Claude has started that could cost up to $0.50
+    When Claude answers, and the call really cost $0.03
+    Then saving that it really cost $0.02 changes nothing
+    And $0.03 has been spent today and $0.03 this month
+
+  Scenario: When two answers for one call are saved at once, only one of them counts
+    Given a call to Claude has started that could cost up to $0.50
+    When two answers for the call are saved at once, at $0.03 and $0.03
+    Then $0.03 has been spent today and $0.03 this month
+
+  Scenario: A call counts on the day it started, even if Claude answers the next day
+    Given the time is 2027-02-20T23:59Z
+    And a call to Claude has started that could cost up to $0.50
+    When 2 minutes pass
+    And Claude answers, and the call really cost $0.03
+    Then $0.00 has been spent today and $0.03 this month
+
+  Scenario: A finished call can't cost nothing or less, which would hide what it really cost
+    Given a call to Claude has started that could cost up to $0.50
+    Then saving that the finished call cost nothing is refused
+    And saving that the finished call had a negative cost is refused
+    And $0.50 has been spent today and $0.50 this month
