@@ -25,10 +25,20 @@ const DollarsSchema = type('number | string.numeric.parse')
   .to(type('number.safe').describe('a number of dollars small enough to count exactly'));
 
 /**
- * A price in dollars per million tokens, as micros per million tokens: 0.125 becomes 125_000. Zero is refused, so a
- * price nobody filled in can't make a call look free.
+ * The highest price to take, in dollars per million tokens. The highest on Anthropic's price list on 2026-12-18 was $80
+ * (an answer from Claude Fable 5.2 in fast mode), so a price above this is most likely a typo, such as 2000 for 20.00.
  */
-const PriceSchema = DollarsSchema.to(type('number > 0').describe('a price above zero'));
+const HIGHEST_PRICE_USD = 100;
+
+/**
+ * A price in dollars per million tokens, as micros per million tokens: 0.125 becomes 125_000. It refuses zero, so a
+ * price nobody filled in can't make a call look free, and a price over HIGHEST_PRICE_USD.
+ */
+const PriceSchema = DollarsSchema.to(type('number > 0').describe('a price above zero')).to(
+  type.number
+    .atMost(HIGHEST_PRICE_USD * 1_000_000)
+    .describe(`a price of at most $${HIGHEST_PRICE_USD} per million tokens`),
+);
 
 /** What each kind of token costs, in micros per million tokens. Anthropic charges a different price for each kind. */
 const TokenPricesSchema = type({
