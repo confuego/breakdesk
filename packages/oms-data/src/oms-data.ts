@@ -17,10 +17,10 @@ import type { Database } from './schema.ts';
 export class OmsData {
   readonly orders: OrderRepository;
   readonly allocations: AllocationRepository;
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   private constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
     this.orders = new OrderRepository(db);
     this.allocations = new AllocationRepository(db);
   }
@@ -36,11 +36,11 @@ export class OmsData {
    */
   migrate(): Promise<Result<string[], MigrationFailed>> {
     // `import.meta.dirname` is the folder this file is in, wherever the program was started from.
-    return migrate(this.#db, join(import.meta.dirname, 'migrations'));
+    return migrate(this.db, join(import.meta.dirname, 'migrations'));
   }
 
   async close(): Promise<void> {
-    await this.#db.destroy();
+    await this.db.destroy();
   }
 }
 
