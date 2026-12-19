@@ -24,15 +24,20 @@ Rules for anyone changing this repo, people and AI agents alike.
   finds before pushing, or say in the PR why a finding doesn't apply.
   - A tool that can't start this agent runs its own security review instead (in Claude Code, `/security-review`), and
     the PR says which one ran and why. A review that failed or stopped early doesn't count.
-  - The exception is `pr-feedback sync` bringing a PR up to date with `main`, because what it adds is already on `main`
-    through its own PR. The update needs no review, whatever `sync` says about one, if all of these are true:
-    - `pr-feedback sync <pr>` says `ready`, which means there's no conflict. git may still have joined changes to the
-      same file; that's accepted.
-    - That same run logs `main merges into #<pr>`. If it names another branch, that branch's commits may not have been
-      reviewed.
-    - `pr-feedback sync <pr> --reviewed <tree>`, with the `tree` it printed, says `updated`. If it fails, get a review
-      of what's now on the PR.
-  - A merge made by hand, such as one that fixes a conflict, always gets a review.
+  - The exception is an update from `main` that `pr-feedback sync` makes. Find your push in this table, whatever `sync`
+    itself says about a review:
+
+    | What's being pushed                                                                                                                           | Review?                      | Why                                        |
+    | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------ |
+    | New or changed work                                                                                                                           | Yes                          | Nobody has checked it yet                  |
+    | A merge made by hand, such as one that fixes a conflict                                                                                       | Yes                          | The fix itself is new                      |
+    | An update where `pr-feedback sync <pr>` says `ready` and logs `main merges into #<pr>`, and `sync <pr> --reviewed <tree>` then says `updated` | No                           | It's already on `main`, through its own PR |
+    | An update where `sync` names a branch other than `main`                                                                                       | Yes                          | That branch may not have been reviewed     |
+    | An update where `sync --reviewed` fails                                                                                                       | Yes, of what's now on the PR | The PR may not hold what `sync` showed     |
+
+    `<tree>` is the `tree` the first `sync` printed. `ready` means there's no conflict. git may still have joined changes
+    to the same file; that's accepted.
+
   - The `description` at the top of the agent's file says which model to start it on, and what to give it.
 - AI agents run [the `introspect` skill](.claude/skills/introspect/SKILL.md) at the end of every PR and whenever
   the person corrects them. It finds why each mistake happened, and turns a cause seen twice into a lasting fix
