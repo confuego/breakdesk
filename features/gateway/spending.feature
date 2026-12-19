@@ -64,11 +64,12 @@ Feature: What calls to Claude cost is saved and added up
     When Claude's API fails during the call
     Then $0.50 has been spent today and $0.50 this month
 
-  Scenario: Once a call has failed, its cost can't be changed
+  # The gateway sees some token counts before an answer breaks off. The cost of those alone would be too low.
+  Scenario: A failed call isn't counted at the cost of the part of the answer that arrived
     Given a call to Claude has started that could cost up to $0.50
     When Claude's API fails during the call
-    Then saving that it really cost $0.03 changes nothing
-    And $0.50 has been spent today and $0.50 this month
+    And the gateway then tries to save $0.03, the cost of the part that arrived
+    Then $0.50 has been spent today and $0.50 this month
 
   Scenario: A call the gateway gave up on counts as the most it could cost, until its real cost turns up
     Given a call to Claude has started that could cost up to $0.50
@@ -80,8 +81,9 @@ Feature: What calls to Claude cost is saved and added up
   Scenario: When the gateway saves an answer again after losing its connection, it counts once
     Given a call to Claude has started that could cost up to $0.50
     When Claude answers, and the call really cost $0.03
-    Then saving that it really cost $0.03 changes nothing
-    And $0.03 has been spent today and $0.03 this month
+    Then $0.03 has been spent today and $0.03 this month
+    When the gateway saves the same answer again
+    Then $0.03 has been spent today and $0.03 this month
 
   Scenario: When the gateway tries again while its first save is still running, the answer counts once
     Given a call to Claude has started that could cost up to $0.50

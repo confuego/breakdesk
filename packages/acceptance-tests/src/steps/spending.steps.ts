@@ -64,7 +64,12 @@ Given('a call to Claude has started that could cost up to {dollars}', async (wor
 });
 
 When('Claude answers, and the call really cost {dollars}', async (world, micros) => {
-  expect(await endCall(world, finishedAt(micros))).toBe(true);
+  world.answer = finishedAt(micros);
+  expect(await endCall(world, world.answer)).toBe(true);
+});
+
+When('the gateway saves the same answer again', async (world) => {
+  expect(await endCall(world, world.requireAnswer())).toBe(false);
 });
 
 When("Claude's API rejects the call", async (world) => {
@@ -84,7 +89,7 @@ When('the gateway saves twice at once that the call really cost {dollars}', asyn
   expect(saved.filter(Boolean)).toHaveLength(1);
 });
 
-Then('saving that it really cost {dollars} changes nothing', async (world, micros) => {
+When('the gateway then tries to save {dollars}, the cost of the part that arrived', async (world, micros) => {
   expect(await endCall(world, finishedAt(micros))).toBe(false);
 });
 

@@ -2,7 +2,7 @@
 import { QuickPickleWorld } from 'quickpickle';
 import type { AllocationSummary, OmsData } from '@breakdesk/oms-data';
 import type { BudgetFile, Gateway, StartRefusal } from '@breakdesk/gateway';
-import type { GatewayData } from '@breakdesk/gateway-data';
+import type { GatewayData, RequestEnd } from '@breakdesk/gateway-data';
 import { randomBytes } from 'node:crypto';
 import { Document } from 'yaml';
 import type { FakeClaude } from './fake-claude.ts';
@@ -85,6 +85,8 @@ export class BreakdeskWorld extends QuickPickleWorld {
   orderId: string | undefined;
   /** The last call to Claude the scenario saved: its `request_id` in the `requests` table. Postgres makes it. */
   requestId: string | undefined;
+  /** Claude's last answer, as the gateway saved it: its tokens and cost. Lets a step save the same one again. */
+  answer: RequestEnd | undefined;
   /** Accounts the scenario mentioned, by role ("a client account", "an unknown account") → generated ID. */
   readonly accounts = new Map<string, string>();
   /** What the analyst saw when they looked up allocations. `null` means the order wasn't found. */
@@ -143,6 +145,11 @@ export class BreakdeskWorld extends QuickPickleWorld {
     if (this.requestId === undefined)
       throw new Error('No call yet: start with "Given a call to Claude has started ..."');
     return this.requestId;
+  }
+
+  requireAnswer(): RequestEnd {
+    if (this.answer === undefined) throw new Error('No answer yet: start with "When Claude answers, and the call ..."');
+    return this.answer;
   }
 
   /** The ID for an account role, created the first time a step mentions it. */

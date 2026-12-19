@@ -6,7 +6,10 @@ import type { ColumnType, GeneratedAlways } from 'kysely';
 /** How far a request has got. Each one is explained in src/migrations/002-request-status.ts. */
 export type RequestStatus = 'started' | 'finished' | 'api_rejected' | 'api_failed' | 'gateway_stopped';
 
-/** Empty when the request is saved, and set when it ends. */
+/**
+ * Empty when the request is saved, and set when it ends. ColumnType's three types are for reading, adding and updating
+ * a row. `never` for adding means TypeScript refuses code that sets the column when the request is saved.
+ */
 type SetAtEnd<T> = ColumnType<T | null, never, T>;
 
 /** One request to Claude. Its columns are explained in src/migrations/. */

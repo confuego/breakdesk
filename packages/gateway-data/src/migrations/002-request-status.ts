@@ -22,8 +22,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn('claude_request_id', 'text')
     .execute();
 
-  // Nobody knows the tokens until Claude has answered.
-  // squawk-ignore ban-drop-not-null: nothing reads the tokens, and the gateway's login isn't allowed to
+  // Nobody knows the tokens until Claude has answered, and a request that failed never gets any. So these columns can
+  // always be empty, not only for now. Squawk warns because code that counts on a value could break on an empty one.
+  // squawk-ignore ban-drop-not-null: no code reads the tokens yet, and their types in schema.ts include null
   await db.schema
     .alterTable('gateway.requests')
     .alterColumn('input_tokens', (c) => c.dropNotNull())
