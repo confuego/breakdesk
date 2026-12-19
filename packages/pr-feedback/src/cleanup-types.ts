@@ -56,6 +56,13 @@ export type KeepReason =
 export type Action =
   | { kind: 'removeWorktree'; path: string; pullRequest: number }
   | { kind: 'deleteBranch'; branch: BranchName; pullRequest: number }
-  | { kind: 'keep'; name: string; reason: KeepReason };
+  /** `pullRequests` are the ones it was checked against, by number. Empty when there are none. */
+  | { kind: 'keep'; name: string; reason: KeepReason; pullRequests: number[] };
+
+/** One thing cleanup did or kept, for a program to read: the line people see, and the pull requests it's about. */
+export type ReportLine = { text: string; pullRequests: number[] };
+
+/** What `cleanup --json` prints. */
+export type CleanupReport = { removed: ReportLine[]; kept: ReportLine[] };
 
 export type CleanupError = GitCommandFailed | GitHubRequestFailed | UnexpectedGitHubResponse;
