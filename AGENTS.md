@@ -38,6 +38,17 @@ Rules for anyone changing this repo, people and AI agents alike.
     `<tree>` is the `tree` the first `sync` printed. `ready` means there's no conflict. git may still have joined changes
     to the same file; that's accepted.
 
+  - Get the review last, once the tests, `/verify` and the wording checks pass and everything is committed. A change made
+    after it, even to one sentence, needs another review.
+  - The first review of a PR is a full one: it covers the whole branch. A later one can be a follow-up, which covers only
+    the commits since the last review. Get a full one again if the commits since the last full review, taken together:
+    - change who may do what (a database grant, a login, a token's rights, a workflow's `permissions:`) or a migration;
+    - remove or loosen a check or a limit, such as a CI check or a spending limit;
+    - include a conflict fixed by hand;
+    - or add and remove more than about 100 lines, not counting lockfiles and generated files.
+  - Get a full review too if you don't have what a follow-up needs: the last reviewed commit, that review's report, and
+    the commit of the last full review. Don't guess them: commits before a wrong guess would never be reviewed.
+  - If a follow-up says a full review is needed, the follow-up doesn't count: get the full one before pushing.
   - The `description` at the top of the agent's file says which model to start it on, and what to give it.
 - AI agents run [the `introspect` skill](.claude/skills/introspect/SKILL.md) at the end of every PR and whenever
   the person corrects them. It finds why each mistake happened, and turns a cause seen twice into a lasting fix
