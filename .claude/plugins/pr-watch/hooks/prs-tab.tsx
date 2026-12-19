@@ -1,25 +1,7 @@
 // The PRs tab of pr-watch's panel: the pull requests being watched, each with its CI and review status.
 import type { Elements, RenderNode } from 'claude-code';
-import type { Ci, Details, Review } from '../types';
-
-/** How the tab says each state of the CI checks. */
-export const CI_WORDS = {
-  none: 'no CI checks',
-  running: 'CI running',
-  passed: 'CI passed',
-  failed: 'CI failed',
-  unknown: 'CI unknown',
-} as const satisfies Record<Ci, string>;
-
-/** How the tab says where the review stands. */
-export const REVIEW_WORDS = {
-  draft: 'draft',
-  waiting: 'waiting for your review',
-  approved: 'approved',
-  'changes-requested': 'changes requested',
-  'not-required': 'no review required',
-  unknown: 'review unknown',
-} as const satisfies Record<Review, string>;
+import type { Details } from '../types';
+import { CI_WORDS, REVIEW_WORDS } from './words';
 
 /** Draws the tab. The statuses are as old as the last check, so it says when that was. */
 export function drawPullRequests(

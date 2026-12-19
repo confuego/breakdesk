@@ -1,7 +1,6 @@
 // Reads what `pr-feedback watch --progress` prints, one JSON value a line.
 import type { EventStreamUse, WatchedPullRequest } from '../types';
-import { WHY_NOT_LIVE } from './panel';
-import { CI_WORDS, REVIEW_WORDS } from './prs-tab';
+import { CI_WORDS, REVIEW_WORDS, WHY_NOT_LIVE } from './words';
 
 /** How one run of the watcher ended. `reason` is one or more whole sentences. */
 export type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: string };

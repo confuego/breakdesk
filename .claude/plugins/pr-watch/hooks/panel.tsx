@@ -1,10 +1,11 @@
 // The panel that a click on pr-watch's row opens beside the chat, with its Status, PRs and Log tabs.
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register } from 'claude-code';
-import type { EventStreamUse, Tab } from '../types';
+import type { Tab } from '../types';
 import { drawLog, followLog, stopFollowing } from './log-tab';
 import { drawPullRequests } from './prs-tab';
 import { readDetails, readStatus } from './state';
+import { WHY_NOT_LIVE } from './words';
 
 /** Which of the panel's tabs is shown. */
 const tab = atom({ plugin: 'pr-watch', key: 'tab' } as const, 'status');
@@ -14,17 +15,6 @@ const TABS_ROWS = 2;
 
 /** The details panel's name in Claude Code. */
 const PANEL = 'pr-watch-details';
-
-/** Why the watcher isn't live, for the panel. Null when there's nothing to explain. */
-export const WHY_NOT_LIVE = {
-  on: null,
-  'no-access':
-    "Not live: GitHub hasn't given this bot access to its event streams. " +
-    'Join the waitlist: https://gh.io/event-streams-signup',
-  'no-answer':
-    "Not live yet: GitHub didn't say whether this bot has access to its event streams. " +
-    'The watcher asks again at the next check.',
-} as const satisfies Record<EventStreamUse, string | null>;
 
 /** Has Claude Code draw the panel when it's open. */
 export function registerPanel(on: Parameters<Register>[0]): void {
