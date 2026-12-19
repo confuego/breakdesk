@@ -26,6 +26,7 @@
     "nx": "24.1.1",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
+    "oxlint-plugin-eslint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "quickpickle": "1.11.2",
     "simple-git": "4.1.0",

@@ -66,6 +66,8 @@ Rules for anyone changing this repo, people and AI agents alike.
 
 - TypeScript is strict. No type assertions (`as`), no non-null assertions (`!`) and no `any`: narrow types with
   checks instead. oxlint enforces all three (`pnpm nx run-many -t lint`); type-checking uses TypeScript 7 (`-t typecheck`).
+- Mark a private class member with TypeScript's `private`, never `#name`, so there's one way to do it. oxlint blocks `#`
+  (`no-restricted-syntax`).
 - Code is formatted by oxfmt (`pnpm format`); CI fails on unformatted files.
 - Log following [the `logging` skill](.claude/skills/logging/SKILL.md), in every language: the level, the fields
   every line carries, and no secrets. AI agents run it over the diff before every PR that changes code: every
