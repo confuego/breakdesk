@@ -49,10 +49,13 @@ export type NewFeedback = {
 
 type OpenPullRequest = { number: number; title: string };
 
+/** An open pull request and where it stands. `status` is null when it couldn't be read. */
+export type WatchedPullRequest = OpenPullRequest & { status: PullRequestStatus | null };
+
 /** A check that found nothing new, for a program that shows the watcher's progress. */
 export type Checked = {
-  /** The bot's open pull requests, which are the ones it watches. `status` is null when it couldn't be read. */
-  pullRequests: (OpenPullRequest & { status: PullRequestStatus | null })[];
+  /** The bot's open pull requests, which are the ones it watches. */
+  pullRequests: WatchedPullRequest[];
   /** The longest until the next check. With event streams on, an event can bring it forward. */
   nextCheckInSeconds: number;
   eventStreams: EventStreamUse;
