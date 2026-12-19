@@ -31,7 +31,7 @@ import {
   SettingsInvalid,
   SettingsMissing,
 } from './errors.ts';
-import { cleanUp, describe } from './cleanup.ts';
+import { cleanUp, describe, report } from './cleanup.ts';
 import { ShaSchema, type Sha } from './git.ts';
 import { readFeedback } from './feedback.ts';
 import { startSession, type BotSession } from './github-app.ts';
@@ -242,13 +242,18 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
         'GitHub; keeps anything with unpushed work',
     )
     .option('--dry-run', 'only say what would be deleted')
-    .action(async (options: { dryRun?: boolean }) => {
+    .option('--json', 'print what was removed and what was kept as JSON, each with its pull requests')
+    .action(async (options: { dryRun?: true; json?: true }) => {
       const session = await botSession(stderr, undefined);
       if (session === undefined) return;
       const dryRun = options.dryRun === true;
       const cleanup = await cleanUp(session, { dryRun });
       if (cleanup.isErr()) {
         fail(session.log, withReason(cleanup.error));
+        return;
+      }
+      if (options.json === true) {
+        process.stdout.write(`${JSON.stringify(report(cleanup.value, { dryRun }))}\n`);
         return;
       }
       const lines = cleanup.value.map((action) => describe(action, { dryRun }));
