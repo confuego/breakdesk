@@ -213,6 +213,24 @@ describe('worktrees', () => {
   });
 });
 
+test('with --json, prints what was removed and what was kept, each with its pull requests', async () => {
+  const done = await finishedBranch('feat/done');
+  const path = join(root, 'clone-done');
+  await git(clone, 'worktree', 'add', '-q', path, 'feat/done');
+  await finishedBranch('spike');
+  pullsByBranch['feat/done'] = [merged(12, done)];
+  const { stdout, exitCode } = await pr('cleanup', '--json');
+  expect(exitCode).toBe(0);
+  expect(JSON.parse(stdout)).toEqual({
+    removed: [
+      { text: `Removed worktree ${path} (PR #12)`, pullRequests: [12] },
+      { text: 'Deleted branch feat/done (PR #12)', pullRequests: [12] },
+    ],
+    kept: [{ text: 'Kept spike: no pull request was opened from it', pullRequests: [] }],
+  });
+  expect(await localBranches()).toEqual(['main', 'spike']);
+});
+
 test('a folder name with a space and a newline is read whole', async () => {
   const sha = await finishedBranch('feat/done');
   await git(clone, 'branch', '-D', 'feat/done');

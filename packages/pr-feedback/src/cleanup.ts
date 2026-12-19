@@ -20,6 +20,7 @@ import type { Logger } from './log.ts';
 import {
   type Action,
   type CleanupError,
+  type CleanupReport,
   type DetachedWorktree,
   type Facts,
   type GoneBranch,
@@ -49,6 +50,18 @@ export function describe(action: Action, { dryRun }: { dryRun: boolean }): strin
     return `${dryRun ? 'Would delete' : 'Deleted'} branch ${action.branch} (PR #${action.pullRequest})`;
   }
   return `Kept ${action.name}: ${explain(action.reason)}`;
+}
+
+/** The actions for a program to read: what was removed, and what was kept and why. In a dry run, what would be. */
+export function report(actions: Action[], { dryRun }: { dryRun: boolean }): CleanupReport {
+  const removed: CleanupReport['removed'] = [];
+  const kept: CleanupReport['kept'] = [];
+  for (const action of actions) {
+    const text = describe(action, { dryRun });
+    if (action.kind === 'keep') kept.push({ text, pullRequests: action.pullRequests });
+    else removed.push({ text, pullRequests: [action.pullRequest] });
+  }
+  return { removed, kept };
 }
 
 /** The words for each reason to keep something. TypeScript checks every reason has them. */
@@ -86,6 +99,7 @@ function decideBranch({ name, pullRequests, unchecked, worktree }: GoneBranch, c
   const open = all.find((pull) => pull.state === 'open');
   const finished = pullRequests.find((pull) => pull.state === 'closed' && pull.hasTip);
   const failed = unchecked[0];
+  const keep = keeping(all);
 
   if (open !== undefined) return keep(name, { why: 'pull_request_open', pullRequest: open.number });
   if (all.length === 0) return keep(name, { why: 'no_pull_request' });
@@ -102,9 +116,10 @@ function decideBranch({ name, pullRequests, unchecked, worktree }: GoneBranch, c
 /** A worktree on no branch: removed once every pull request containing its commit is finished. */
 function decideDetachedWorktree({ worktree, pullRequests }: DetachedWorktree): Action[] {
   const { path, clean } = worktree;
-  if (pullRequests === 'not_on_github') return keep(path, { why: 'commit_not_on_github' });
+  if (pullRequests === 'not_on_github') return keeping([])(path, { why: 'commit_not_on_github' });
   const open = pullRequests.find((pull) => pull.state === 'open');
   const last = pullRequests[0];
+  const keep = keeping(pullRequests);
 
   if (open !== undefined) return keep(path, { why: 'pull_request_open', pullRequest: open.number });
   if (last === undefined) return keep(path, { why: 'commit_in_no_pull_request' });
@@ -112,8 +127,11 @@ function decideDetachedWorktree({ worktree, pullRequests }: DetachedWorktree): A
   return [removeWorktree(path, last)];
 }
 
-function keep(name: string, reason: KeepReason): Action[] {
-  return [{ kind: 'keep', name, reason }];
+/** Makes the action that keeps something that was checked against `pullRequests`. */
+function keeping(pullRequests: Pick<PullRequest, 'number'>[]) {
+  return (name: string, reason: KeepReason): Action[] => [
+    { kind: 'keep', name, reason, pullRequests: pullRequests.map(({ number }) => number) },
+  ];
 }
 
 function removeWorktree(path: string, pullRequest: PullRequest): Action {

@@ -14,7 +14,7 @@ import type { EngineInterface, Register } from 'claude-code';
 import { printable } from './log';
 import { closePanel, isPanelOpen, registerPanel, togglePanel } from './panel';
 import { note, readStatus, show, timeOfDay } from './state';
-import { isChecked, parsed, reported, type Checked, type Ended } from './watcher-output';
+import { isChecked, isCleaned, parsed, reported, type Checked, type Ended } from './watcher-output';
 
 /** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
@@ -277,14 +277,20 @@ async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
 async function cleanup($: EngineInterface): Promise<void> {
   await show($, { kind: 'working', doing: 'cleaning up old branches' });
-  const { exitCode, stdout } = await $.process.run([...PR_FEEDBACK, 'cleanup'], { timeoutMs: 120_000 });
+  const { exitCode, stdout } = await $.process.run([...PR_FEEDBACK, 'cleanup', '--json'], { timeoutMs: 120_000 });
   if (exitCode !== 0) {
     // Cleanup only tidies up: watching goes on without it, and the toast says it failed.
     $.ui.toast(`Couldn't clean up old branches. Watching anyway; ${LOG} says why.`);
     return;
   }
-  const deleted = stdout.split('\n').filter((line) => line.startsWith('Deleted'));
-  if (deleted.length > 0) $.ui.toast(deleted.join('\n'));
+  const cleaned = parsed(stdout);
+  if (!isCleaned(cleaned)) {
+    // It worked, but printed something else. (A pr-feedback too old for --json fails instead, which is handled above.)
+    $.ui.toast(`Cleaned up old branches, but pr-feedback didn't say which. ${LOG} does.`);
+    return;
+  }
+  // A folder's name can have a line break or an escape code in it.
+  if (cleaned.removed.length > 0) $.ui.toast(cleaned.removed.map(({ text }) => printable(text)).join('\n'));
 }
 
 /** An error's message, or the thrown value as text if it isn't an Error. */
