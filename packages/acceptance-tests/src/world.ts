@@ -110,12 +110,12 @@ export class BreakdeskWorld extends QuickPickleWorld {
   };
 
   /** Seeds already loaded into this scenario's database, so a seed used by several others runs once. */
-  readonly #seeded = new Set<Seed>();
+  private readonly seeded = new Set<Seed>();
 
   /** Loads a seed, and the seeds it uses, unless this scenario already has it. */
   async seed(seed: Seed): Promise<void> {
-    if (this.#seeded.has(seed)) return;
-    this.#seeded.add(seed);
+    if (this.seeded.has(seed)) return;
+    this.seeded.add(seed);
     await seed.run(this);
   }
 
