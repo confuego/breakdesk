@@ -3,8 +3,9 @@
 // - before each start of the watcher, it runs `pr-feedback cleanup`, and says in a toast what it deleted;
 // - it shows what the watcher is doing in a row above the prompt, such as "✓ pr-watch live, 2 open PRs,
 //   next check by 10:33 PM", which costs no tokens. "live" means GitHub tells the watcher about a review as it happens;
-//   without that, the row says how often it checks. Clicking it opens a panel beside the chat with two tabs: Status has
-//   more, such as which pull requests it watches and why it isn't live, and Log has pr-feedback's log (log-tab.tsx);
+//   without that, the row says how often it checks. Clicking it opens a panel beside the chat with three tabs: Status
+//   has more, such as why it isn't live, PRs has the pull requests it watches, with their CI and review status
+//   (prs-tab.tsx), and Log has pr-feedback's log (log-tab.tsx);
 // - when the watcher finds feedback, it asks the session to run `/pr-feedback <pr> <where>`, and starts the
 //   watcher again straight away. The watcher records what it has reported, so nothing is missed or reported twice.
 // - when the watcher fails, it shows the person why and how to fix it, and asks whether to try again or stop watching.
@@ -14,7 +15,7 @@ import type { EngineInterface, Register } from 'claude-code';
 import { printable } from './log';
 import { closePanel, isPanelOpen, registerPanel, togglePanel } from './panel';
 import { note, readStatus, show, timeOfDay } from './state';
-import { isChecked, parsed, reported, type Checked, type Ended } from './watcher-output';
+import { isChecked, isCleaned, parsed, reported, type Checked, type Ended } from './watcher-output';
 
 /** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
@@ -270,21 +271,27 @@ async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<
       : // Without event streams, the wait is always the whole time between two checks.
         { ...waiting, isLive: false, everyMinutes: checked.nextCheckInSeconds / 60 },
   );
-  const pullRequests = checked.pullRequests.map(({ number, title }) => ({ number, title: printable(title) }));
+  const pullRequests = checked.pullRequests.map((pull) => ({ ...pull, title: printable(pull.title) }));
   await note($, (now, lastCheck) => now && { ...now, pullRequests, eventStreams: checked.eventStreams, lastCheck });
 }
 
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
 async function cleanup($: EngineInterface): Promise<void> {
   await show($, { kind: 'working', doing: 'cleaning up old branches' });
-  const { exitCode, stdout } = await $.process.run([...PR_FEEDBACK, 'cleanup'], { timeoutMs: 120_000 });
+  const { exitCode, stdout } = await $.process.run([...PR_FEEDBACK, 'cleanup', '--json'], { timeoutMs: 120_000 });
   if (exitCode !== 0) {
     // Cleanup only tidies up: watching goes on without it, and the toast says it failed.
     $.ui.toast(`Couldn't clean up old branches. Watching anyway; ${LOG} says why.`);
     return;
   }
-  const deleted = stdout.split('\n').filter((line) => line.startsWith('Deleted'));
-  if (deleted.length > 0) $.ui.toast(deleted.join('\n'));
+  const cleaned = parsed(stdout);
+  if (!isCleaned(cleaned)) {
+    // It worked, but printed something else. (A pr-feedback too old for --json fails instead, which is handled above.)
+    $.ui.toast(`Cleaned up old branches, but pr-feedback didn't say which. ${LOG} does.`);
+    return;
+  }
+  // A folder's name can have a line break or an escape code in it.
+  if (cleaned.removed.length > 0) $.ui.toast(cleaned.removed.map(({ text }) => printable(text)).join('\n'));
 }
 
 /** An error's message, or the thrown value as text if it isn't an Error. */

@@ -45,7 +45,7 @@ describe('a branch gone from GitHub', () => {
     [
       'with uncommitted changes in its worktree: both kept',
       goneBranch({ worktree: { path: '/code/app-x', clean: false } }),
-      [{ kind: 'keep', name: '/code/app-x', reason: { why: 'uncommitted_changes' } }],
+      [{ kind: 'keep', name: '/code/app-x', reason: { why: 'uncommitted_changes' }, pullRequests: [12] }],
     ],
     [
       'behind its pull request (more was pushed to it from elsewhere): deleted',
@@ -58,7 +58,14 @@ describe('a branch gone from GitHub', () => {
         pullRequests: [],
         unchecked: [{ pullRequest: { number: 12, state: 'closed' }, error: 'git failed' }],
       }),
-      [{ kind: 'keep', name: branch, reason: { why: 'check_failed', pullRequest: 12, error: 'git failed' } }],
+      [
+        {
+          kind: 'keep',
+          name: branch,
+          reason: { why: 'check_failed', pullRequest: 12, error: 'git failed' },
+          pullRequests: [12],
+        },
+      ],
     ],
     [
       'finished in one pull request, even if another could not be checked: deleted',
@@ -68,27 +75,27 @@ describe('a branch gone from GitHub', () => {
     [
       'with commits its pull request never got: kept',
       goneBranch({ pullRequests: [merged(12, { head: older, hasTip: false })] }),
-      [{ kind: 'keep', name: branch, reason: { why: 'commits_not_in_pull_request' } }],
+      [{ kind: 'keep', name: branch, reason: { why: 'commits_not_in_pull_request' }, pullRequests: [12] }],
     ],
     [
       'with an open pull request: kept',
       goneBranch({ pullRequests: [open(13, older)] }),
-      [{ kind: 'keep', name: branch, reason: { why: 'pull_request_open', pullRequest: 13 } }],
+      [{ kind: 'keep', name: branch, reason: { why: 'pull_request_open', pullRequest: 13 }, pullRequests: [13] }],
     ],
     [
       'with an open pull request, even beside a finished one: kept',
       goneBranch({ pullRequests: [merged(12), open(13)] }),
-      [{ kind: 'keep', name: branch, reason: { why: 'pull_request_open', pullRequest: 13 } }],
+      [{ kind: 'keep', name: branch, reason: { why: 'pull_request_open', pullRequest: 13 }, pullRequests: [12, 13] }],
     ],
     [
       'with no pull request: kept',
       goneBranch({ pullRequests: [] }),
-      [{ kind: 'keep', name: branch, reason: { why: 'no_pull_request' } }],
+      [{ kind: 'keep', name: branch, reason: { why: 'no_pull_request' }, pullRequests: [] }],
     ],
     [
       'checked out here: kept',
       goneBranch({}, [branch]),
-      [{ kind: 'keep', name: branch, reason: { why: 'checked_out' } }],
+      [{ kind: 'keep', name: branch, reason: { why: 'checked_out' }, pullRequests: [12] }],
     ],
   ])('%s', (_situation, facts, actions) => {
     expect(decide(facts)).toEqual(actions);
@@ -112,22 +119,29 @@ describe('a worktree on no branch', () => {
     [
       'whose pull request is open: kept',
       detached([open(12)]),
-      [{ kind: 'keep', name: worktree.path, reason: { why: 'pull_request_open', pullRequest: 12 } }],
+      [
+        {
+          kind: 'keep',
+          name: worktree.path,
+          reason: { why: 'pull_request_open', pullRequest: 12 },
+          pullRequests: [12],
+        },
+      ],
     ],
     [
       'with uncommitted changes: kept',
       detached([merged(12)], false),
-      [{ kind: 'keep', name: worktree.path, reason: { why: 'uncommitted_changes' } }],
+      [{ kind: 'keep', name: worktree.path, reason: { why: 'uncommitted_changes' }, pullRequests: [12] }],
     ],
     [
       'whose commit is in no pull request: kept',
       detached([]),
-      [{ kind: 'keep', name: worktree.path, reason: { why: 'commit_in_no_pull_request' } }],
+      [{ kind: 'keep', name: worktree.path, reason: { why: 'commit_in_no_pull_request' }, pullRequests: [] }],
     ],
     [
       "whose commit isn't on GitHub: kept",
       detached('not_on_github'),
-      [{ kind: 'keep', name: worktree.path, reason: { why: 'commit_not_on_github' } }],
+      [{ kind: 'keep', name: worktree.path, reason: { why: 'commit_not_on_github' }, pullRequests: [] }],
     ],
   ])('%s', (_situation, facts, actions) => {
     expect(decide(facts)).toEqual(actions);

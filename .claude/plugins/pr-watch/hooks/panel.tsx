@@ -1,9 +1,11 @@
-// The panel that a click on pr-watch's row opens beside the chat, with its Status and Log tabs.
+// The panel that a click on pr-watch's row opens beside the chat, with its Status, PRs and Log tabs.
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, Register } from 'claude-code';
-import type { EventStreamUse } from '../types';
+import type { Tab } from '../types';
 import { drawLog, followLog, stopFollowing } from './log-tab';
+import { drawPullRequests } from './prs-tab';
 import { readDetails, readStatus } from './state';
+import { WHY_NOT_LIVE } from './words';
 
 /** Which of the panel's tabs is shown. */
 const tab = atom({ plugin: 'pr-watch', key: 'tab' } as const, 'status');
@@ -13,17 +15,6 @@ const TABS_ROWS = 2;
 
 /** The details panel's name in Claude Code. */
 const PANEL = 'pr-watch-details';
-
-/** Why the watcher isn't live, for the panel. Null when there's nothing to explain. */
-export const WHY_NOT_LIVE = {
-  on: null,
-  'no-access':
-    "Not live: GitHub hasn't given this bot access to its event streams. " +
-    'Join the waitlist: https://gh.io/event-streams-signup',
-  'no-answer':
-    "Not live yet: GitHub didn't say whether this bot has access to its event streams. " +
-    'The watcher asks again at the next check.',
-} as const satisfies Record<EventStreamUse, string | null>;
 
 /** Has Claude Code draw the panel when it's open. */
 export function registerPanel(on: Parameters<Register>[0]): void {
@@ -38,11 +29,19 @@ export function registerPanel(on: Parameters<Register>[0]): void {
     }
     const { Box, Button, Text } = $.ui.resolve(e);
     const shown = await read($, tab);
-    // The open tab has Claude Code's button brackets; the other shows the letter that opens it.
+    // The open tab has Claude Code's button brackets; the others show the letter that opens them.
     const tabs = (
       <Box gap={2}>
-        <Button key="status" hotkey="s" plain={shown === 'status' ? undefined : true} onPress={() => openStatus($)}>
+        <Button
+          key="status"
+          hotkey="s"
+          plain={shown === 'status' ? undefined : true}
+          onPress={() => openTab($, 'status')}
+        >
           Status
+        </Button>
+        <Button key="prs" hotkey="p" plain={shown === 'prs' ? undefined : true} onPress={() => openTab($, 'prs')}>
+          PRs
         </Button>
         <Button key="log" hotkey="l" plain={shown === 'log' ? undefined : true} onPress={() => openLog($)}>
           Log
@@ -57,6 +56,14 @@ export function registerPanel(on: Parameters<Register>[0]): void {
         </Box>
       );
     }
+    if (shown === 'prs') {
+      return (
+        <Box flexDirection="column" paddingX={1} gap={1}>
+          {tabs}
+          {await drawPullRequests($, { Box, Button, Text }, now)}
+        </Box>
+      );
+    }
     const whyNotLive = now.eventStreams && WHY_NOT_LIVE[now.eventStreams];
     // No colours are set, so the panel looks like the rest of Claude Code. The row shows the state.
     return (
@@ -64,11 +71,6 @@ export function registerPanel(on: Parameters<Register>[0]): void {
         {tabs}
         <Box flexDirection="column">
           <Text weight="bold">pr-watch</Text>
-          {now.pullRequests.map(({ number, title }) => (
-            <Text>
-              <Text weight="bold">#{number}</Text> {title}
-            </Text>
-          ))}
           {whyNotLive !== null && <Text>{whyNotLive}</Text>}
           <Text>
             {now.lastCheck === null ? 'No check has finished yet' : `Last check with nothing new: ${now.lastCheck}`}
@@ -94,13 +96,14 @@ export async function isPanelOpen($: EngineInterface): Promise<boolean> {
 /** Opens the details panel on its Status tab, or closes it if it's open. */
 export async function togglePanel($: EngineInterface): Promise<void> {
   if (await isPanelOpen($)) return closePanel($);
-  await openStatus($);
+  await openTab($, 'status');
   await $.ui.open({ id: PANEL, title: 'pr-watch' });
 }
 
-async function openStatus($: EngineInterface): Promise<void> {
+/** Opens a tab other than Log, which has more to do (see `openLog`). */
+async function openTab($: EngineInterface, opened: Exclude<Tab, 'log'>): Promise<void> {
   stopFollowing();
-  await update($, tab, () => 'status');
+  await update($, tab, () => opened);
 }
 
 async function openLog($: EngineInterface): Promise<void> {

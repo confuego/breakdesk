@@ -16,10 +16,10 @@ import type { Database } from './schema.ts';
  */
 export class GatewayData {
   readonly requests: RequestRepository;
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   private constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
     // Queries name only the table: this adds the schema, so selectFrom('requests') reads "gateway"."requests".
     this.requests = new RequestRepository(db.withSchema('gateway'));
   }
@@ -33,10 +33,10 @@ export class GatewayData {
    * Run by the deploy step and by the tests' global setup.
    */
   migrate(): Promise<Result<string[], MigrationFailed>> {
-    return migrate(this.#db, join(import.meta.dirname, 'migrations'), { schema: 'gateway' });
+    return migrate(this.db, join(import.meta.dirname, 'migrations'), { schema: 'gateway' });
   }
 
   async close(): Promise<void> {
-    await this.#db.destroy();
+    await this.db.destroy();
   }
 }
