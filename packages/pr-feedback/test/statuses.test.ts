@@ -154,12 +154,13 @@ describe("when the statuses can't be read", () => {
   describe("when GitHub doesn't answer in time", () => {
     const limits: number[] = [];
     beforeEach(() => {
-      // The limit, made short for the tests.
+      // The limit on reading the statuses, made short for the tests. The limit on renewing the bot's token stays as it is,
+      // so a renewal that hangs is still hanging when this one is up.
       limits.length = 0;
       const timeout = AbortSignal.timeout.bind(AbortSignal);
       vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
         limits.push(ms);
-        return timeout(20);
+        return timeout(ms === 10_000 ? 20 : ms);
       });
     });
 
