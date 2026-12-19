@@ -7,10 +7,13 @@ import type { ColumnType, GeneratedAlways } from 'kysely';
 export type RequestStatus = 'started' | 'finished' | 'api_rejected' | 'api_failed' | 'gateway_stopped';
 
 /**
- * Empty when the request is saved, and set when it ends. ColumnType's three types are for reading, adding and updating
- * a row. `never` for adding means TypeScript refuses code that sets the column when the request is saved.
+ * Set when the request ends, not when it's saved. ColumnType's three types are for reading, adding and updating a row.
+ * `never` for adding means TypeScript refuses code that sets the column when the request is saved.
  */
-type SetAtEnd<T> = ColumnType<T | null, never, T>;
+type SetAtEnd<Read, Update> = ColumnType<Read, never, Update>;
+
+/** A token count. It's 0 until the request is finished, so only a finished request's count is real. */
+type TokenCount = SetAtEnd<number, number>;
 
 /** One request to Claude. Its columns are explained in src/migrations/. */
 export interface RequestsTable {
@@ -20,12 +23,13 @@ export interface RequestsTable {
   model: string;
   /** Always 'started' at first, so it can't be set when the request is saved. */
   status: ColumnType<RequestStatus, never, RequestStatus>;
-  claude_request_id: SetAtEnd<string>;
-  input_tokens: SetAtEnd<number>;
-  cache_write_5m_tokens: SetAtEnd<number>;
-  cache_write_1h_tokens: SetAtEnd<number>;
-  cache_read_tokens: SetAtEnd<number>;
-  output_tokens: SetAtEnd<number>;
+  /** Empty if Claude never sent one. */
+  claude_request_id: SetAtEnd<string | null, string>;
+  input_tokens: TokenCount;
+  cache_write_5m_tokens: TokenCount;
+  cache_write_1h_tokens: TokenCount;
+  cache_read_tokens: TokenCount;
+  output_tokens: TokenCount;
   cost_micros: number;
   /** A moment as ISO 8601 text, such as 2027-02-20T09:00:00Z. */
   requested_at: string;

@@ -5,7 +5,8 @@ import type { Database, RequestsTable } from '../schema.ts';
 /** A request about to be sent to Claude: who made it, the most it could cost, and when the gateway sent it. */
 export type StartedRequest = Omit<Insertable<RequestsTable>, 'requested_at'> & { requested_at: Temporal.Instant };
 
-// Kysely leaves a missing count out of the update without an error, so every count is checked before it's saved.
+// Kysely leaves a missing count out of the update without an error. It would stay 0, which looks real once the request is
+// finished, so every count is checked before it's saved.
 const TokensSchema = type({
   input_tokens: 'number.integer >= 0',
   cache_write_5m_tokens: 'number.integer >= 0',

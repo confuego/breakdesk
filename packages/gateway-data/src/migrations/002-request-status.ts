@@ -22,16 +22,15 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn('claude_request_id', 'text')
     .execute();
 
-  // Nobody knows the tokens until Claude has answered, and a request that failed never gets any. So these columns can
-  // always be empty, not only for now. Squawk warns because code that counts on a value could break on an empty one.
-  // squawk-ignore ban-drop-not-null: no code reads the tokens yet, and their types in schema.ts include null
+  // Nobody knows the tokens until Claude has answered, and a request that failed never gets any. They're 0 until then,
+  // so the status says whether they're real: count the tokens of finished requests only.
   await db.schema
     .alterTable('gateway.requests')
-    .alterColumn('input_tokens', (c) => c.dropNotNull())
-    .alterColumn('cache_write_5m_tokens', (c) => c.dropNotNull())
-    .alterColumn('cache_write_1h_tokens', (c) => c.dropNotNull())
-    .alterColumn('cache_read_tokens', (c) => c.dropNotNull())
-    .alterColumn('output_tokens', (c) => c.dropNotNull())
+    .alterColumn('input_tokens', (c) => c.setDefault(0))
+    .alterColumn('cache_write_5m_tokens', (c) => c.setDefault(0))
+    .alterColumn('cache_write_1h_tokens', (c) => c.setDefault(0))
+    .alterColumn('cache_read_tokens', (c) => c.setDefault(0))
+    .alterColumn('output_tokens', (c) => c.setDefault(0))
     .execute();
 
   // This replaces what 001-requests.ts says about the gateway's login: it can now change a request, not only add one.
