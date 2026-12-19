@@ -99,7 +99,7 @@ the login of the database's owner, `breakdesk`.
    ```
 
    Leave a `started` call alone. It's still in progress, and it already counts towards the day and the month, at the
-   most it could cost. When it ends, the gateway puts in what it really cost.
+   most it could cost. When it ends, the gateway puts in the real cost if it knows it. If it doesn't, the most still counts.
 
 3. If the call was real, put in what it should have cost, so it still counts towards the day and the month:
 

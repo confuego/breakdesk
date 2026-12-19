@@ -1,7 +1,7 @@
 @postgres
 Feature: Only the gateway can save what calls to Claude cost, and it can do little else
-  As the platform owner, I want each database login to reach only what its service needs, so that a stolen login can
-  do no more than that service can.
+  As the platform owner, I want each database login to reach only what its service needs, so that a login can't
+  reach data its service doesn't need.
 
   @db-role:gateway
   Scenario: The gateway's login can't delete a call that has finished
