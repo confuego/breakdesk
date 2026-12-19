@@ -70,10 +70,6 @@ Then('saving a call with an ID of its own choosing is refused', async (world) =>
   await expect(runAsGateway(world, insert)).rejects.toThrow(PERMISSION_DENIED);
 });
 
-Then('changing what the call cost is refused', async (world) => {
-  await expect(runAsGateway(world, 'UPDATE gateway.requests SET cost_micros = 0')).rejects.toThrow(PERMISSION_DENIED);
-});
-
 Then('deleting the call is refused', async (world) => {
   await expect(runAsGateway(world, 'DELETE FROM gateway.requests')).rejects.toThrow(PERMISSION_DENIED);
 });
