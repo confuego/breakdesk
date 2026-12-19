@@ -18,12 +18,21 @@ Rules for anyone changing this repo, people and AI agents alike.
   GitHub never lets a PR's author approve it.
 - AI agents address review comments with [the `pr-feedback` skill](.claude/skills/pr-feedback/SKILL.md): a plan
   the person approves first, then fixes, replies, and threads left for the person to resolve.
-- AI agents get a security review before every push to a PR branch, the first push and every later one, from
-  [the `security-reviewer` agent](.claude/agents/security-reviewer.md). It checks the branch's changes for security
-  problems, such as a secret written to a log or a route anyone can call. Fix what it finds before pushing, or say in
-  the PR why a finding doesn't apply.
+- AI agents get a security review before every push to a PR branch, the first push and every later one, with one
+  exception (below). It comes from [the `security-reviewer` agent](.claude/agents/security-reviewer.md), which checks
+  the branch's changes for security problems, such as a secret written to a log or a route anyone can call. Fix what it
+  finds before pushing, or say in the PR why a finding doesn't apply.
   - A tool that can't start this agent runs its own security review instead (in Claude Code, `/security-review`), and
-    the PR says which one ran and why. No push goes without a review, and one that failed or stopped early doesn't count.
+    the PR says which one ran and why. A review that failed or stopped early doesn't count.
+  - The exception is `pr-feedback sync` bringing a PR up to date with `main`, because what it adds is already on `main`
+    through its own PR. The update needs no review, whatever `sync` says about one, if all of these are true:
+    - `pr-feedback sync <pr>` says `ready`, which means there's no conflict. git may still have joined changes to the
+      same file; that's accepted.
+    - That same run logs `main merges into #<pr>`. If it names another branch, that branch's commits may not have been
+      reviewed.
+    - `pr-feedback sync <pr> --reviewed <tree>`, with the `tree` it printed, says `updated`. If it fails, get a review
+      of what's now on the PR.
+  - A merge made by hand, such as one that fixes a conflict, always gets a review.
   - The `description` at the top of the agent's file says which model to start it on, and what to give it.
 - AI agents run [the `introspect` skill](.claude/skills/introspect/SKILL.md) at the end of every PR and whenever
   the person corrects them. It finds why each mistake happened, and turns a cause seen twice into a lasting fix
