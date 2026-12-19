@@ -18,8 +18,8 @@ postgres:
     # expose every table, personal data included). Migrations grant SELECT on exactly the tables, or
     # columns, its tools need, so a new table stays hidden from it until someone decides otherwise.
     - name: oms_mcp
-    # The gateway's login. It can add what a call to Claude cost and read what's been spent, and nothing else: not
-    # change or delete a cost, and not see the orders (packages/gateway-data/src/migrations).
+    # The gateway's login. It can save a call to Claude, save how it ended, and read what's been spent. It can't
+    # delete a call or see the orders (packages/gateway-data/src/migrations).
     - name: gateway
 
   # Continuous backups: every WAL file plus a daily base backup, stored in S3-compatible object storage by

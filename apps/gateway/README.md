@@ -86,17 +86,20 @@ The gateway doesn't start with a price over $100 per million tokens, because tha
 ## Remove a wrong cost
 
 The gateway doesn't save what calls cost yet. The table for it, `gateway.requests`, is ready, and these steps are for
-when it does. The gateway's own login can add a cost but not change or delete one, so this takes the login of the
-database's owner, `breakdesk`.
+when it does. The gateway only changes a call's cost when the call ends, and its login can't delete a call, so this takes
+the login of the database's owner, `breakdesk`.
 
 1. If a price in `budget.yaml` caused it, correct the price and restart the gateway first. Otherwise the next call's
    cost is wrong too.
 2. Find the row. This lists the 20 highest costs; costs are in millionths of a dollar, so 4990000 is $4.99:
 
    ```sql
-   SELECT request_id, agent, case_id, model, cost_micros, requested_at
+   SELECT request_id, status, agent, case_id, model, cost_micros, requested_at
    FROM gateway.requests ORDER BY cost_micros DESC LIMIT 20;
    ```
+
+   Leave a `started` call alone. It's still in progress, and it already counts towards the day and the month, at the
+   most it could cost. When it ends, the gateway puts in the real cost if it knows it. If it doesn't, the most still counts.
 
 3. If the call was real, put in what it should have cost, so it still counts towards the day and the month:
 

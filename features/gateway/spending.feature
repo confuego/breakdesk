@@ -40,3 +40,70 @@ Feature: What calls to Claude cost is saved and added up
 
   Scenario: A call can't have a negative cost, which would lower the total
     Then saving a call with a negative cost is refused
+
+  # A call is saved before Claude is asked, so one that's cut off is never missing from the total.
+
+  Scenario: A call in progress counts as the most it could cost
+    Given a call to Claude has started that could cost up to $0.50
+    Then $0.50 has been spent today and $0.50 this month
+
+  Scenario: Once Claude answers, only the real cost counts
+    Given a call to Claude has started that could cost up to $0.50
+    When Claude answers, and the call really cost $0.03
+    Then $0.03 has been spent today and $0.03 this month
+
+  Scenario: A call that Claude's API rejects costs nothing
+    Given a call to Claude has started that could cost up to $0.50
+    Then $0.50 has been spent today and $0.50 this month
+    When Claude's API rejects the call
+    Then $0.00 has been spent today and $0.00 this month
+
+  # An error from Claude's API doesn't say what the call cost.
+  Scenario: A call still counts as the most it could cost when Claude's API fails
+    Given a call to Claude has started that could cost up to $0.50
+    When Claude's API fails during the call
+    Then $0.50 has been spent today and $0.50 this month
+
+  # The gateway sees some token counts before an answer breaks off. The cost of those alone would be too low.
+  Scenario: A failed call isn't counted at the cost of the part of the answer that arrived
+    Given a call to Claude has started that could cost up to $0.50
+    When Claude's API fails during the call
+    And the gateway then tries to save $0.03, the cost of the part that arrived
+    Then $0.50 has been spent today and $0.50 this month
+
+  Scenario: A call the gateway gave up on counts as the most it could cost, until its real cost turns up
+    Given a call to Claude has started that could cost up to $0.50
+    When the gateway gives up on the call
+    Then $0.50 has been spent today and $0.50 this month
+    When Claude answers, and the call really cost $0.03
+    Then $0.03 has been spent today and $0.03 this month
+
+  Scenario: When the gateway saves an answer again after losing its connection, it counts once
+    Given a call to Claude has started that could cost up to $0.50
+    When Claude answers, and the call really cost $0.03
+    Then $0.03 has been spent today and $0.03 this month
+    When the gateway saves the same answer again
+    Then $0.03 has been spent today and $0.03 this month
+
+  Scenario: When the gateway tries again while its first save is still running, the answer counts once
+    Given a call to Claude has started that could cost up to $0.50
+    When the gateway saves twice at once that the call really cost $0.03
+    Then $0.03 has been spent today and $0.03 this month
+
+  Scenario: A call counts on the day it started, even if Claude answers the next day
+    Given the time is 2027-02-20T23:59Z
+    And a call to Claude has started that could cost up to $0.50
+    When 2 minutes pass
+    And Claude answers, and the call really cost $0.03
+    Then $0.00 has been spent today and $0.03 this month
+
+  Scenario: A bug in the gateway can't save a finished call as free
+    Given a call to Claude has started that could cost up to $0.50
+    Then saving that the finished call cost nothing is refused
+    And saving that the finished call had a negative cost is refused
+    And $0.50 has been spent today and $0.50 this month
+
+  Scenario: A bug in the gateway can't save a finished call without its token counts
+    Given a call to Claude has started that could cost up to $0.50
+    Then saving the finished call without its output tokens is refused
+    And $0.50 has been spent today and $0.50 this month

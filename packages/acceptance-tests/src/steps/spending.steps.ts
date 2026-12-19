@@ -1,27 +1,40 @@
 // Steps about what calls to Claude cost, as saved in the database. Shared by every feature.
-import type { AnsweredRequest } from '@breakdesk/gateway-data';
+import type { RequestEnd, StartedRequest, Tokens } from '@breakdesk/gateway-data';
 import { Client } from 'pg';
 import { expect, inject } from 'vitest';
 import { connectionConfig } from '../postgres.global-setup.ts';
-import { Given, Then } from '../steps.ts';
+import { Given, Then, When } from '../steps.ts';
 import type { BreakdeskWorld } from '../world.ts';
 
 const PERMISSION_DENIED = /permission denied/u;
 
-/** A call made now, at the scenario's time. Only its cost matters to these scenarios. */
-function callCosting(micros: number): AnsweredRequest {
+/** A call made now, at the scenario's time, that could cost at most this much. Only its cost matters here. */
+function callUpTo(micros: number): StartedRequest {
   return {
     agent: 'investigator',
     case_id: 'CASE-1',
     model: 'claude-haiku-5-5',
-    input_tokens: 1000,
-    cache_write_5m_tokens: 0,
-    cache_write_1h_tokens: 0,
-    cache_read_tokens: 0,
-    output_tokens: 100,
     cost_micros: micros,
     requested_at: Temporal.Now.instant(),
   };
+}
+
+const SOME_TOKENS: Tokens = {
+  input_tokens: 1000,
+  cache_write_5m_tokens: 0,
+  cache_write_1h_tokens: 0,
+  cache_read_tokens: 0,
+  output_tokens: 100,
+};
+
+/** Claude answered, and the call really cost this much. */
+function finishedAt(micros: number): RequestEnd {
+  return { status: 'finished', tokens: SOME_TOKENS, cost_micros: micros, claude_request_id: 'req_synthetic' };
+}
+
+/** Saves how the scenario's call ended. Returns false if it had already ended. */
+function endCall(world: BreakdeskWorld, end: RequestEnd): Promise<boolean> {
+  return world.requireGatewayData().requests.end(world.requireRequestId(), end);
 }
 
 /**
@@ -42,7 +55,56 @@ async function runAsGateway({ dbName }: BreakdeskWorld, sql: string): Promise<un
 }
 
 Given('a call to Claude cost {dollars}', async (world, micros) => {
-  await world.requireGatewayData().requests.insert(callCosting(micros));
+  world.requestId = await world.requireGatewayData().requests.start(callUpTo(micros));
+  expect(await endCall(world, finishedAt(micros))).toBe(true);
+});
+
+Given('a call to Claude has started that could cost up to {dollars}', async (world, micros) => {
+  world.requestId = await world.requireGatewayData().requests.start(callUpTo(micros));
+});
+
+When('Claude answers, and the call really cost {dollars}', async (world, micros) => {
+  world.answer = finishedAt(micros);
+  expect(await endCall(world, world.answer)).toBe(true);
+});
+
+When('the gateway saves the same answer again', async (world) => {
+  expect(await endCall(world, world.requireAnswer())).toBe(false);
+});
+
+When("Claude's API rejects the call", async (world) => {
+  expect(await endCall(world, { status: 'api_rejected' })).toBe(true);
+});
+
+When("Claude's API fails during the call", async (world) => {
+  expect(await endCall(world, { status: 'api_failed' })).toBe(true);
+});
+
+When('the gateway gives up on the call', async (world) => {
+  expect(await endCall(world, { status: 'gateway_stopped' })).toBe(true);
+});
+
+When('the gateway saves twice at once that the call really cost {dollars}', async (world, micros) => {
+  const saved = await Promise.all([endCall(world, finishedAt(micros)), endCall(world, finishedAt(micros))]);
+  expect(saved.filter(Boolean)).toHaveLength(1);
+});
+
+When('the gateway then tries to save {dollars}, the cost of the part that arrived', async (world, micros) => {
+  expect(await endCall(world, finishedAt(micros))).toBe(false);
+});
+
+Then('saving that the finished call cost nothing is refused', async (world) => {
+  await expect(endCall(world, finishedAt(0))).rejects.toThrow(/must cost more than \$0/u);
+});
+
+Then('saving that the finished call had a negative cost is refused', async (world) => {
+  await expect(endCall(world, finishedAt(-1))).rejects.toThrow(/must cost more than \$0/u);
+});
+
+Then('saving the finished call without its output tokens is refused', async (world) => {
+  const tokens = { ...SOME_TOKENS };
+  Reflect.deleteProperty(tokens, 'output_tokens');
+  await expect(endCall(world, { status: 'finished', tokens, cost_micros: 30_000 })).rejects.toThrow(/output_tokens/u);
 });
 
 Then('{dollars} has been spent today and {dollars} this month', async (world, todayMicros, thisMonthMicros) => {
@@ -57,7 +119,7 @@ Then('{dollars} was spent last month', async (world, micros) => {
 });
 
 Then('saving a call with a negative cost is refused', async (world) => {
-  await expect(world.requireGatewayData().requests.insert(callCosting(-1))).rejects.toThrow(/cost_micros_check/u);
+  await expect(world.requireGatewayData().requests.start(callUpTo(-1))).rejects.toThrow(/cost_micros_check/u);
 });
 
 // OVERRIDING SYSTEM VALUE is how SQL sets an ID that Postgres would otherwise generate.
@@ -70,12 +132,41 @@ Then('saving a call with an ID of its own choosing is refused', async (world) =>
   await expect(runAsGateway(world, insert)).rejects.toThrow(PERMISSION_DENIED);
 });
 
+// Asks Postgres about every column, so a right added to any other one fails here.
+Then('changing who made the call, its case, its model or its time is refused', async (world) => {
+  const changeable = await runAsGateway(
+    world,
+    `SELECT attname AS name FROM pg_attribute
+     WHERE attrelid = 'gateway.requests'::regclass AND attnum > 0 AND NOT attisdropped
+       AND has_column_privilege(attrelid, attnum, 'UPDATE')
+     ORDER BY attname`,
+  );
+  expect(changeable).toEqual(
+    [
+      'cache_read_tokens',
+      'cache_write_1h_tokens',
+      'cache_write_5m_tokens',
+      'claude_request_id',
+      'cost_micros',
+      'input_tokens',
+      'output_tokens',
+      'status',
+    ].map((name) => ({ name })),
+  );
+});
+
+Then('saving a new call as already finished is refused', async (world) => {
+  const insert = `
+    INSERT INTO gateway.requests (agent, case_id, model, status, cost_micros, requested_at)
+    VALUES ('investigator', 'CASE-1', 'claude-haiku-5-5', 'finished', 1, '2027-02-20T09:00Z')`;
+  await expect(runAsGateway(world, insert)).rejects.toThrow(PERMISSION_DENIED);
+});
+
 Then('deleting the call is refused', async (world) => {
   await expect(runAsGateway(world, 'DELETE FROM gateway.requests')).rejects.toThrow(PERMISSION_DENIED);
 });
 
-// Asks Postgres about every column, so a right to read any other one fails here. The ID and status aren't readable yet:
-// the migration that adds the status needs both, and CI runs main's scenarios on a pull request's migrations.
+// Asks Postgres about every column, so a right to read any other one fails here.
 Then('it can read nothing about a call except its ID, status, cost and time', async (world) => {
   const readable = await runAsGateway(
     world,
@@ -99,5 +190,5 @@ Then('looking up what has been spent is refused', async (world) => {
 });
 
 Then('saving what a call cost is refused', async (world) => {
-  await expect(world.requireGatewayData().requests.insert(callCosting(100_000))).rejects.toThrow(PERMISSION_DENIED);
+  await expect(world.requireGatewayData().requests.start(callUpTo(100_000))).rejects.toThrow(PERMISSION_DENIED);
 });
