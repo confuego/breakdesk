@@ -1,3 +1,13 @@
+## 0.0.3 (2026-12-19)
+
+### 💅 Refactors
+
+- mark private class members with private instead of # ([#104](https://github.com/confuego/breakdesk/pull/104))
+
+### 🧱 Updated Dependencies
+
+- Updated @breakdesk/migrations to 0.0.3
+
 ## 0.0.2 (2026-12-16)
 
 ### 💅 Refactors

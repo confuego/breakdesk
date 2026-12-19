@@ -1,3 +1,21 @@
+## 0.3.0 (2026-12-19)
+
+### 🚀 Features
+
+- **pr-feedback:** show each pull request's ci and review status in pr-watch ([#101](https://github.com/confuego/breakdesk/pull/101))
+- **pr-feedback:** say in json what cleanup removed and what it kept ([#105](https://github.com/confuego/breakdesk/pull/105))
+- **pr-feedback:** show in pr-watch whether it finds reviews live ([#93](https://github.com/confuego/breakdesk/pull/93))
+- **pr-feedback:** check for reviews as soon as github sends an event ([#89](https://github.com/confuego/breakdesk/pull/89))
+- **pr-feedback:** click the pr-watch row for details, and colour its background ([#81](https://github.com/confuego/breakdesk/pull/81))
+
+### 🩹 Fixes
+
+- **pr-feedback:** stop waiting for a new bot token after 30 seconds ([#103](https://github.com/confuego/breakdesk/pull/103))
+
+### 💅 Refactors
+
+- mark private class members with private instead of # ([#104](https://github.com/confuego/breakdesk/pull/104))
+
 ## 0.2.0 (2026-12-16)
 
 ### 🚀 Features
