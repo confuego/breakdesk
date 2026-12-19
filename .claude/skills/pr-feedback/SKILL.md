@@ -138,10 +138,10 @@ Then, inside the worktree:
 2. Commit each fix on its own, as the bot: `pnpm -s pr-feedback --pr <pr> git commit`, with a message chosen with the
    commit-message skill, ending with the `Co-Authored-By:` lines this session uses for commits. One commit per item
    lets each reply name its commit.
-3. Run `/verify`, then start a new `security-reviewer` agent on the commits you'll push, with the model and the list its
-   `description` asks for (AGENTS.md). AGENTS.md says whether it can be a follow-up review or has to cover the whole
-   branch. Don't push until `/verify` passes and each security finding is fixed, or the PR says why it doesn't apply. If
-   you can't get there, stop and report why.
+3. Run `/verify`, then start a new `security-reviewer` agent on every commit since the last review, other people's
+   too, with the model and the list its `description` asks for (AGENTS.md). AGENTS.md says whether it can be a
+   follow-up review or has to cover the whole branch. Don't push until `/verify` passes and each security finding is
+   fixed, or the PR says why it doesn't apply. If you can't get there, stop and report why.
 4. Push as the bot to the PR's branch: `pnpm -s pr-feedback --pr <pr> git push origin HEAD:refs/heads/<branch>`
    ("these commits, onto that branch on GitHub"). If GitHub rejects it because someone else pushed to the branch
    since, merge `origin/<branch>`, do step 3 again because nobody has reviewed the merge, then push. Never force-push:

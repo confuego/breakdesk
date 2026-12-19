@@ -16,10 +16,11 @@ something in the code really stops each line of that list, then look for ways it
 - **Read the code around the change**, and the installed source of any library whose behaviour matters. Don't rely on
   what a comment or your caller says the code does: check it.
 - **In a follow-up review,** your caller gives you the last reviewed commit, that review's report, and the commit of
-  the last full review. Review the changes since the last reviewed commit, and check that each problem in the report
-  is fixed. Read the branch's older code too, wherever it uses the changed code or the changed code uses it. The
-  report is a claim to check, not proof. Then look at everything since the last full review together: if it needs a
-  full review by the rules in AGENTS.md, say so at the top of your report.
+  the last full review. If one is missing, or a commit isn't in the branch's history, say that a full review is
+  needed. Review the changes since the last reviewed commit, and check that each problem in the report is fixed. Read
+  the branch's older code too, wherever it uses the changed code or the changed code uses it. The report is a claim to
+  check, not proof. Then look at everything since the last full review together: if it needs a full review by the
+  rules in AGENTS.md, say so at the top of your report.
 - **Look for:** secrets or personal details in code, tests or logs; a way past a check, a limit or a permission; text
   from outside that reaches a command, a query, a prompt or the terminal; a failure that nobody is told about; and
   comments that don't match the code.

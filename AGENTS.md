@@ -46,6 +46,8 @@ Rules for anyone changing this repo, people and AI agents alike.
     - remove or loosen a check or a limit, such as a CI check or a spending limit;
     - include a conflict fixed by hand;
     - or add and remove more than about 100 lines, not counting lockfiles and generated files.
+  - Get a full review too if you don't have what a follow-up needs: the last reviewed commit, that review's report, and
+    the commit of the last full review. Don't guess them: commits before a wrong guess would never be reviewed.
   - If a follow-up says a full review is needed, the follow-up doesn't count: get the full one before pushing.
   - The `description` at the top of the agent's file says which model to start it on, and what to give it.
 - AI agents run [the `introspect` skill](.claude/skills/introspect/SKILL.md) at the end of every PR and whenever
