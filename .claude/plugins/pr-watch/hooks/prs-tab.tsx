@@ -27,20 +27,26 @@ export async function drawPullRequests(
           const isOpen = open.includes(number);
           return (
             <Box flexDirection="column">
-              <Button key={`pr-${number}`} plain onPress={() => toggle($, number)}>
-                {/* A long title is cut off to keep to one line, until the line is clicked. */}
-                <Text wrap={isOpen ? 'wrap' : 'truncate-end'}>
-                  <Text color="inactive">{isOpen ? '▾' : '▸'}</Text>{' '}
-                  {looks.map(({ icon, color }) => (
-                    <Text color={color}>{icon} </Text>
-                  ))}
-                  {/* A missing status has one icon, not two. */}
-                  {looks.length === 1 && '  '}
-                  <Text weight="bold">{`#${number}`.padEnd(numberWidth)}</Text> {title}
-                </Text>
-              </Button>
+              {/* Pointing at the line makes it bold. A button that holds only text would change its background instead, so
+                  this one holds a Box, and Claude Code marks it with a bar on its left. */}
+              <Box key={`line-${number}`}>
+                <Button key={`pr-${number}`} plain onPress={() => toggle($, number)}>
+                  <Box>
+                    {/* A long title is cut off to keep to one line, until the line is clicked. */}
+                    <Text wrap={isOpen ? 'wrap' : 'truncate-end'} hover={{ bold: true }}>
+                      <Text color="inactive">{isOpen ? '▾' : '▸'}</Text>{' '}
+                      {looks.map(({ icon, color }) => (
+                        <Text color={color}>{icon} </Text>
+                      ))}
+                      {/* A missing status has one icon, not two. */}
+                      {looks.length === 1 && '  '}
+                      <Text weight="bold">{`#${number}`.padEnd(numberWidth)}</Text> {title}
+                    </Text>
+                  </Box>
+                </Button>
+              </Box>
               {isOpen && (
-                <Box paddingLeft={6}>
+                <Box paddingLeft={7}>
                   <Text>
                     {looks.map(({ icon, color, words }, i) => (
                       <Text>
