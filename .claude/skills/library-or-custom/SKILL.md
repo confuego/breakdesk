@@ -108,6 +108,9 @@ Skills only run when someone runs them, so it's easy to write a helper without s
 PR, run this skill over the diff (`git diff main...HEAD`): every new function, regular expression, string-built
 format, and every `child_process` call. Anything that should have used a library gets fixed on the branch.
 
+For each thing the diff relies on a library to do (an option left out, a hook, a cancelled request), name the line of
+its source, or the experiment, that shows it. If there isn't one, find out before you commit.
+
 ## 7. If you add a library
 
 - Add it to the package that imports it, pinned exactly: `pnpm --filter <package> add --save-exact <pkg>@<version>`.
