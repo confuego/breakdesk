@@ -9,14 +9,14 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     // How far the request has got:
     // - started: Claude hasn't answered yet. The cost is the most it could be.
     // - finished: Claude answered. The cost is the real one.
-    // - turned_away: Claude refused to take the request, which costs nothing.
-    // - claude_failed: Claude, or the connection to it, failed. Nobody can tell what it cost, so the most still counts.
+    // - api_rejected: Claude's API said no before doing the work, which costs nothing.
+    // - api_failed: Claude's API, or the connection to it, failed. Nobody can tell what it cost, so the most still counts.
     // - gateway_stopped: the gateway crashed or gave up. The most still counts, until the real cost turns up.
     .addColumn('status', 'text', (c) =>
       c
         .notNull()
         .defaultTo('started')
-        .check(sql`status IN ('started', 'finished', 'turned_away', 'claude_failed', 'gateway_stopped')`),
+        .check(sql`status IN ('started', 'finished', 'api_rejected', 'api_failed', 'gateway_stopped')`),
     )
     // Anthropic's ID for the request, which its support team can look up. Claude sends it with its answer.
     .addColumn('claude_request_id', 'text')

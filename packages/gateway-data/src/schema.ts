@@ -4,7 +4,7 @@
 import type { ColumnType, GeneratedAlways } from 'kysely';
 
 /** How far a request has got. Each one is explained in src/migrations/002-request-status.ts. */
-export type RequestStatus = 'started' | 'finished' | 'turned_away' | 'claude_failed' | 'gateway_stopped';
+export type RequestStatus = 'started' | 'finished' | 'api_rejected' | 'api_failed' | 'gateway_stopped';
 
 /** Empty when the request is saved, and set when it ends. */
 type SetAtEnd<T> = ColumnType<T | null, never, T>;

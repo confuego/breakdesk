@@ -17,8 +17,8 @@ export type Tokens = Readonly<{
 /**
  * How a request ended:
  * - finished: Claude answered, so its tokens and real cost are known. The cost is more than zero;
- * - turned_away: Claude refused to take it, so it cost nothing;
- * - claude_failed: Claude, or the connection to it, failed. The most it could cost still counts;
+ * - api_rejected: Claude's API said no before doing the work, so it cost nothing;
+ * - api_failed: Claude's API, or the connection to it, failed. The most it could cost still counts;
  * - gateway_stopped: the gateway gave up on it. The most still counts, unless it's ended again as finished.
  *
  * `claude_request_id` is Anthropic's ID for the request, if Claude sent one.
@@ -26,7 +26,7 @@ export type Tokens = Readonly<{
 export type RequestEnd = Readonly<{ claude_request_id?: string | undefined }> &
   (
     | Readonly<{ status: 'finished'; tokens: Tokens; cost_micros: number }>
-    | Readonly<{ status: 'turned_away' | 'claude_failed' | 'gateway_stopped' }>
+    | Readonly<{ status: 'api_rejected' | 'api_failed' | 'gateway_stopped' }>
   );
 
 /** What requests have cost, in millionths of a dollar. */
@@ -84,7 +84,7 @@ export class RequestRepository {
         status,
         ...(claude_request_id === undefined ? {} : { claude_request_id }),
         ...(end.status === 'finished' ? { ...end.tokens, cost_micros: end.cost_micros } : {}),
-        ...(end.status === 'turned_away' ? { cost_micros: 0 } : {}),
+        ...(end.status === 'api_rejected' ? { cost_micros: 0 } : {}),
       })
       .where('request_id', '=', requestId)
       .where('status', 'in', end.status === 'finished' ? ['started', 'gateway_stopped'] : ['started'])

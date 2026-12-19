@@ -34,7 +34,7 @@ function finishedAt(micros: number): RequestEnd {
 
 /** Saves how the scenario's call ended. Returns false if it had already ended. */
 function endCall(world: BreakdeskWorld, end: RequestEnd): Promise<boolean> {
-  return world.requireGatewayData().requests.end(world.requireCallId(), end);
+  return world.requireGatewayData().requests.end(world.requireRequestId(), end);
 }
 
 /**
@@ -55,12 +55,12 @@ async function runAsGateway({ dbName }: BreakdeskWorld, sql: string): Promise<un
 }
 
 Given('a call to Claude cost {dollars}', async (world, micros) => {
-  world.callId = await world.requireGatewayData().requests.start(callUpTo(micros));
+  world.requestId = await world.requireGatewayData().requests.start(callUpTo(micros));
   expect(await endCall(world, finishedAt(micros))).toBe(true);
 });
 
 Given('a call to Claude has started that could cost up to {dollars}', async (world, micros) => {
-  world.callId = await world.requireGatewayData().requests.start(callUpTo(micros));
+  world.requestId = await world.requireGatewayData().requests.start(callUpTo(micros));
 });
 
 When('Claude answers, and the call really cost {dollars}', async (world, micros) => {
@@ -68,11 +68,11 @@ When('Claude answers, and the call really cost {dollars}', async (world, micros)
 });
 
 When('Claude turns the call away', async (world) => {
-  expect(await endCall(world, { status: 'turned_away' })).toBe(true);
+  expect(await endCall(world, { status: 'api_rejected' })).toBe(true);
 });
 
 When('Claude fails during the call', async (world) => {
-  expect(await endCall(world, { status: 'claude_failed' })).toBe(true);
+  expect(await endCall(world, { status: 'api_failed' })).toBe(true);
 });
 
 When('the gateway gives up on the call', async (world) => {
