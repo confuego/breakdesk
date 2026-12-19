@@ -23,8 +23,15 @@ const InstallationTokenSchema = type({ token: 'string' });
 /** The longest one of the app's requests may take. Without a limit, Node waits 5 minutes for GitHub to answer. */
 const APP_TIMEOUT_MS = 30_000;
 
-/** A whole answer from GitHub about the app. Octokit gives one that was cut off halfway as text, without an error. */
-const WholeAnswerSchema = type('object');
+/** GitHub's answer when the app asks for a token. */
+const TokenAnswerSchema = type({ token: 'string > 0', expires_at: 'string' });
+/** GitHub's answer when the app looks up its installation on the repo. */
+const InstallationAnswerSchema = type({ id: 'number', html_url: 'string', permissions: 'object' });
+/**
+ * GitHub's answer to either of the app's two requests. Octokit gives one that was cut off halfway as text, without an
+ * error. A new kind of request needs its answer added here, or it fails.
+ */
+const AppAnswerSchema = TokenAnswerSchema.or(InstallationAnswerSchema);
 
 /** What an app may do on a repo, by GitHub's names. A permission it doesn't have is missing. */
 export type AppPermissions = { contents?: 'read' | 'write'; pull_requests?: 'read' | 'write' };
@@ -80,7 +87,7 @@ export async function startSession(
       options.request = { ...options.request, signal };
       const response = await request(options);
       signal.throwIfAborted();
-      WholeAnswerSchema.assert(response.data);
+      AppAnswerSchema.assert(response.data);
       return response;
     });
 

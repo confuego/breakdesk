@@ -41,6 +41,7 @@ const badAnswers = [
   { why: 'no answer comes', answer: neverAnswers },
   { why: 'the answer stops halfway', answer: half('stops') },
   { why: 'the connection is cut halfway', answer: half('is cut') },
+  { why: 'the answer has no token', answer: () => HttpResponse.json({}, { status: 201 }) },
 ];
 
 const limits: number[] = [];
