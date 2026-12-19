@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Read-only security review of a branch's changes. Use before every push to a pull request branch. Start a new agent each time, because going back to an old one reloads everything it has read, which costs more. It runs on Sonnet. For changes to the gateway's tokens, keys or spending limits, to pr-feedback's access to GitHub, or to CI checks, start it with model opus, and give it the plan's list of how the change could be misused (pr-scope skill, step 5).
+description: Read-only security review of a branch's changes. Use before every push to a pull request branch, apart from the one exception in AGENTS.md. Start a new agent each time, because going back to an old one reloads everything it has read, which costs more. It runs on Sonnet. For changes to the gateway's tokens, keys or spending limits, to pr-feedback's access to GitHub, or to CI checks, start it with model opus, and give it the plan's list of how the change could be misused (pr-scope skill, step 5).
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
