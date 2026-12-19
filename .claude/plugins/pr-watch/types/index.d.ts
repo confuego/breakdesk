@@ -22,12 +22,21 @@ export type Status =
  */
 export type EventStreamUse = 'on' | 'no-access' | 'no-answer';
 
+/** A pull request's CI checks, taken together, as the watcher prints them (packages/pr-feedback/src/statuses.ts). */
+export type Ci = 'none' | 'running' | 'passed' | 'failed' | 'unknown';
+
+/** Where a pull request's review stands, as the watcher prints it. */
+export type Review = 'draft' | 'waiting' | 'approved' | 'changes-requested' | 'not-required' | 'unknown';
+
+/** A pull request being watched. `status` is null when the watcher couldn't read it. */
+export type WatchedPullRequest = { number: number; title: string; status: { ci: Ci; review: Review } | null };
+
 /** What the panel shows that a click on the row opens. Times are times of day, such as "10:33 PM". */
 export type Details = {
   /** Where `/pr-feedback` sends its plans: "inbox", "chat" or "pr". */
   where: string;
   /** The pull requests being watched, as of the last check that found nothing new. */
-  pullRequests: { number: number; title: string }[];
+  pullRequests: WatchedPullRequest[];
   /** Null before the first check that found nothing new. */
   eventStreams: EventStreamUse | null;
   /** When the last check that found nothing new ended. Null before the first one. */
@@ -37,7 +46,10 @@ export type Details = {
 } | null;
 
 /** The panel's tabs. */
-export type Tab = 'status' | 'log';
+export type Tab = 'status' | 'prs' | 'log';
+
+/** The numbers of the pull requests whose status the PRs tab shows in words, because the person clicked their line. */
+export type Expanded = number[];
 
 /** One line of pr-feedback's log, as the Log tab shows it. */
 export type LogLine = {
@@ -63,6 +75,6 @@ export type LogPage = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'pr-watch': { status: Status; details: Details; tab: Tab; log: LogPage };
+    'pr-watch': { status: Status; details: Details; tab: Tab; expanded: Expanded; log: LogPage };
   }
 }

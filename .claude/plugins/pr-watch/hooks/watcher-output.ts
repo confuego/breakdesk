@@ -1,6 +1,6 @@
 // Reads what `pr-feedback watch --progress` prints, one JSON value a line, and what `pr-feedback cleanup --json` prints.
-import type { EventStreamUse } from '../types';
-import { WHY_NOT_LIVE } from './panel';
+import type { EventStreamUse, WatchedPullRequest } from '../types';
+import { CI_LOOKS, REVIEW_LOOKS, WHY_NOT_LIVE } from './words';
 
 /** How one run of the watcher ended. `reason` is one or more whole sentences. */
 export type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: string };
@@ -8,7 +8,7 @@ export type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason
 /** What the watcher prints after a check that found nothing new. */
 export type Checked = {
   checked: {
-    pullRequests: { number: number; title: string }[];
+    pullRequests: WatchedPullRequest[];
     nextCheckInSeconds: number;
     eventStreams: EventStreamUse;
   };
@@ -31,15 +31,34 @@ export function isChecked(printed: unknown): printed is Checked {
   return (
     has(checked, 'pullRequests') &&
     Array.isArray(checked.pullRequests) &&
-    checked.pullRequests.every(
-      (pull: unknown) =>
-        has(pull, 'number') && typeof pull.number === 'number' && has(pull, 'title') && typeof pull.title === 'string',
-    ) &&
+    checked.pullRequests.every(isWatchedPullRequest) &&
     has(checked, 'nextCheckInSeconds') &&
     typeof checked.nextCheckInSeconds === 'number' &&
     has(checked, 'eventStreams') &&
     typeof checked.eventStreams === 'string' &&
     Object.hasOwn(WHY_NOT_LIVE, checked.eventStreams)
+  );
+}
+
+function isWatchedPullRequest(pull: unknown): pull is WatchedPullRequest {
+  return (
+    has(pull, 'number') &&
+    typeof pull.number === 'number' &&
+    has(pull, 'title') &&
+    typeof pull.title === 'string' &&
+    has(pull, 'status') &&
+    (pull.status === null || isStatus(pull.status))
+  );
+}
+
+function isStatus(status: unknown): status is NonNullable<WatchedPullRequest['status']> {
+  return (
+    has(status, 'ci') &&
+    typeof status.ci === 'string' &&
+    Object.hasOwn(CI_LOOKS, status.ci) &&
+    has(status, 'review') &&
+    typeof status.review === 'string' &&
+    Object.hasOwn(REVIEW_LOOKS, status.review)
   );
 }
 
