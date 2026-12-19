@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "import", "node", "vitest"],
+  // ESLint's own rules, from the oxlint team, for the ones oxlint doesn't have yet. Keep its version the same as oxlint's.
+  "jsPlugins": [{ "name": "eslint-js", "specifier": "oxlint-plugin-eslint" }],
   "categories": {
     "correctness": "error",
     "suspicious": "error",
@@ -39,6 +41,13 @@
       "error",
       {
         "additionalTestBlockFunctions": ["Given", "When", "Then"]
+      }
+    ],
+    "eslint-js/no-restricted-syntax": [
+      "error",
+      {
+        "selector": "PrivateIdentifier",
+        "message": "Use TypeScript's private instead of #: one way to mark a private member. See AGENTS.md."
       }
     ],
     "no-restricted-globals": [

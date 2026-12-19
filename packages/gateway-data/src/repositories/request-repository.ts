@@ -19,10 +19,10 @@ const SpendingSchema = type({
 
 /** The requests Claude answered for the gateway, and what they cost. */
 export class RequestRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
   /**
@@ -34,7 +34,7 @@ export class RequestRepository {
     // Postgres keeps microseconds and rounds to the nearest, which could move a request made just before midnight into
     // the next day. Rounding down first keeps it in its own.
     const requestedAt = request.requested_at.round({ smallestUnit: 'microsecond', roundingMode: 'floor' });
-    await this.#db
+    await this.db
       .insertInto('requests')
       .values({ ...request, requested_at: requestedAt.toString() })
       .execute();
@@ -53,7 +53,7 @@ export class RequestRepository {
     const monthStart = month.toInstant().toString();
     const monthEnd = month.add({ months: 1 }).toInstant().toString();
     const cost = sql`sum(cost_micros)`;
-    const totals = await this.#db
+    const totals = await this.db
       .selectFrom('requests')
       // A sum of bigints is numeric, and there's no sum at all when no request matches, hence the cast and coalesce.
       .select([

@@ -6,13 +6,13 @@ export type NewOrder = Insertable<OrdersTable>;
 
 /** Orders in the mock OMS. */
 export class OrderRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
   async create(order: NewOrder): Promise<Order> {
-    return this.#db.insertInto('orders').values(order).returningAll().executeTakeFirstOrThrow();
+    return this.db.insertInto('orders').values(order).returningAll().executeTakeFirstOrThrow();
   }
 }
