@@ -4,6 +4,7 @@
 import { type } from 'arktype';
 import { CommanderError } from 'commander';
 import { http, HttpResponse } from 'msw';
+import { graphql } from 'msw/graphql';
 import { setupServer } from 'msw/node';
 import { generateKeyPairSync } from 'node:crypto';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -45,6 +46,10 @@ export const github = setupServer(
   http.get('https://api.github.com/event-subscriptions', () =>
     HttpResponse.json({ message: 'Event subscriptions are not enabled for this account' }, { status: 403 }),
   ),
+  // No CI or review status for any pull request. statuses.test.ts has some.
+  graphql
+    .link('https://api.github.com/graphql')
+    .query('PullRequestStatuses', () => HttpResponse.json({ data: { repository: { pullRequests: { nodes: [] } } } })),
 );
 
 /** What a fake `gh` or `git` was called with. */

@@ -22,8 +22,8 @@ const checkedWith = (eventStreams: 'on' | 'no-access' | 'no-answer') =>
   JSON.stringify({
     checked: {
       pullRequests: [
-        { number: 45, title: 'feat(gateway): pass calls to claude' },
-        { number: 46, title: 'fix: a \u001B[31mred title' },
+        { number: 45, title: 'feat(gateway): pass calls to claude', status: { ci: 'running', review: 'waiting' } },
+        { number: 46, title: 'fix: a \u001B[31mred title', status: null },
       ],
       nextCheckInSeconds: 120,
       eventStreams,
@@ -353,7 +353,7 @@ test("the row doesn't promise another check after the watcher finds feedback or 
   await ui.unmount();
 });
 
-test('the panel opens on its Status tab, with the pull requests watched and what was found', async ($, on) => {
+test('the panel opens on its Status tab, with what was found', async ($, on) => {
   const clock = mock.clock(on);
   const prints = [`${CHECKED}\n${FOUND}\n`, `${CHECKED}\n`];
   on('command.register', () => ({ value: { command: 'pr-watch' } }));
@@ -379,15 +379,46 @@ test('the panel opens on its Status tab, with the pull requests watched and what
   expect(box).toMatchObject({
     text: [
       'Status',
+      'PRs',
       'Log',
       'pr-watch',
-      '#45 feat(gateway): pass calls to claude',
-      '#46 fix: a [31mred title',
       `Last check with nothing new: ${now}`,
       `Last new feedback: #45 at ${now}`,
       'Plans go to: chat',
     ].join(''),
   });
+});
+
+test('the PRs tab has a line for each pull request, and clicking one shows its status in words', async ($, on) => {
+  const clock = mock.clock(on);
+  on('command.register', () => ({ value: { command: 'pr-watch' } }));
+  on('session.start', (_, e) => ({ cwd: e.cwd }));
+  on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
+  on('process.spawn', async function* (_$, _e, _next) {
+    yield { stream: 'stdout', text: `${CHECKED}\n` };
+    // The watcher goes on watching until the test ends.
+    await new Promise(() => undefined);
+    return { value: { code: 0, signal: null } };
+  });
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: 'chat' });
+  await clock.settle();
+
+  const panel = await $.ui.mount(PANEL);
+  const now = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(clock.now());
+  const text = async () => (await panel.find({ type: 'Box' }))?.text;
+  const shows = (...lines: string[]) =>
+    ['Status', 'PRs', 'Log', ...lines, `As of the last check with nothing new: ${now}`].join('');
+  const first = '↻ ● #45 feat(gateway): pass calls to claude';
+  const second = '?   #46 fix: a [31mred title';
+
+  await panel.press({ key: 'prs' });
+  await panel.press({ key: 'pr-45' });
+  expect(await text()).toBe(shows(`▾ ${first}`, '↻ CI running · ● waiting for your review', `▸ ${second}`));
+  // Clicking it again hides the words. Each line opens by itself.
+  await panel.press({ key: 'pr-46' });
+  await panel.press({ key: 'pr-45' });
+  expect(await text()).toBe(shows(`▸ ${first}`, `▾ ${second}`, "? status missing: GitHub didn't give it"));
 });
 
 test('clicking the row opens and closes the panel, and stopping the watcher closes it too', async ($, on) => {

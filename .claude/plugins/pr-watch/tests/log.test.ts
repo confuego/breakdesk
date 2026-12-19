@@ -69,7 +69,7 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   await panel.press({ key: 'log' });
   const text = async () => (await panel.find({ type: 'Box' }))?.text;
   // A character that could change the terminal's colours is left out, and a message stays on one line.
-  expect(await text()).toBe(`StatusLog${TIME}  two${TIME}  ⚠ a [31mred name${TIME}  ✖ brokenOlderpage 1, live`);
+  expect(await text()).toBe(`StatusPRsLog${TIME}  two${TIME}  ⚠ a [31mred name${TIME}  ✖ brokenOlderpage 1, live`);
   expect(log.reads[0]?.path).toBe('/home/analyst/.local/state/pr-feedback/pr-feedback.log');
 
   // The second line is still being written, so it waits.
@@ -96,7 +96,7 @@ test('an older page stays still while the log grows, and Newer goes back to the 
   const text = async () => (await panel.find({ type: 'Box' }))?.text;
   await panel.press({ key: 'log' });
   await panel.press({ key: 'older' });
-  const older = `StatusLog${TIME}  é1${TIME}  é2Newerpage 2`;
+  const older = `StatusPRsLog${TIME}  é1${TIME}  é2Newerpage 2`;
   expect(await text()).toBe(older);
 
   log.text += line('é6');
@@ -104,7 +104,7 @@ test('an older page stays still while the log grows, and Newer goes back to the 
   expect(await text()).toBe(older);
 
   await panel.press({ key: 'newer' });
-  expect(await text()).toBe(`StatusLog${TIME}  é4${TIME}  é5${TIME}  é6Olderpage 1, live`);
+  expect(await text()).toBe(`StatusPRsLog${TIME}  é4${TIME}  é5${TIME}  é6Olderpage 1, live`);
 });
 
 test('a long log is read only near its end, and a long line takes the rows it needs', async ($, on) => {
@@ -116,7 +116,7 @@ test('a long log is read only near its end, and a long line takes the rows it ne
   await clock.settle();
   const panel = await $.ui.mount(PANEL);
   await panel.press({ key: 'log' });
-  expect((await panel.find({ type: 'Box' }))?.text).toBe(`StatusLog${TIME}  ${long}Olderpage 1, live`);
+  expect((await panel.find({ type: 'Box' }))?.text).toBe(`StatusPRsLog${TIME}  ${long}Olderpage 1, live`);
   expect(log.reads).toEqual([{ path: '/state/pr-feedback/pr-feedback.log', length: 64 * 1024 }]);
 });
 
