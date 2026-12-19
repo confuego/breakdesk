@@ -52,14 +52,21 @@ Feature: What calls to Claude cost is saved and added up
     When Claude answers, and the call really cost $0.03
     Then $0.03 has been spent today and $0.03 this month
 
-  Scenario: A call that Claude turns away costs nothing
+  Scenario: A call that Claude's API rejects costs nothing
     Given a call to Claude has started that could cost up to $0.50
-    When Claude turns the call away
+    Then $0.50 has been spent today and $0.50 this month
+    When Claude's API rejects the call
     Then $0.00 has been spent today and $0.00 this month
 
-  Scenario: A call still counts as the most it could cost when Claude fails, because nobody can tell what it cost
+  # An error from Claude's API doesn't say what the call cost.
+  Scenario: A call still counts as the most it could cost when Claude's API fails
     Given a call to Claude has started that could cost up to $0.50
-    When Claude fails during the call
+    When Claude's API fails during the call
+    Then $0.50 has been spent today and $0.50 this month
+
+  Scenario: Once a call has failed, its cost can't be changed
+    Given a call to Claude has started that could cost up to $0.50
+    When Claude's API fails during the call
     Then saving that it really cost $0.03 changes nothing
     And $0.50 has been spent today and $0.50 this month
 
@@ -70,15 +77,15 @@ Feature: What calls to Claude cost is saved and added up
     When Claude answers, and the call really cost $0.03
     Then $0.03 has been spent today and $0.03 this month
 
-  Scenario: An answer that's saved twice is counted once
+  Scenario: When the gateway saves an answer again after losing its connection, it counts once
     Given a call to Claude has started that could cost up to $0.50
     When Claude answers, and the call really cost $0.03
-    Then saving that it really cost $0.02 changes nothing
+    Then saving that it really cost $0.03 changes nothing
     And $0.03 has been spent today and $0.03 this month
 
-  Scenario: When two answers for one call are saved at once, only one of them counts
+  Scenario: When the gateway tries again while its first save is still running, the answer counts once
     Given a call to Claude has started that could cost up to $0.50
-    When two answers for the call are saved at once, at $0.03 and $0.03
+    When the gateway saves twice at once that the call really cost $0.03
     Then $0.03 has been spent today and $0.03 this month
 
   Scenario: A call counts on the day it started, even if Claude answers the next day
@@ -88,7 +95,7 @@ Feature: What calls to Claude cost is saved and added up
     And Claude answers, and the call really cost $0.03
     Then $0.00 has been spent today and $0.03 this month
 
-  Scenario: A finished call can't cost nothing or less, which would hide what it really cost
+  Scenario: A bug in the gateway can't save a finished call as free
     Given a call to Claude has started that could cost up to $0.50
     Then saving that the finished call cost nothing is refused
     And saving that the finished call had a negative cost is refused

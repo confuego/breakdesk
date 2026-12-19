@@ -67,11 +67,11 @@ When('Claude answers, and the call really cost {dollars}', async (world, micros)
   expect(await endCall(world, finishedAt(micros))).toBe(true);
 });
 
-When('Claude turns the call away', async (world) => {
+When("Claude's API rejects the call", async (world) => {
   expect(await endCall(world, { status: 'api_rejected' })).toBe(true);
 });
 
-When('Claude fails during the call', async (world) => {
+When("Claude's API fails during the call", async (world) => {
   expect(await endCall(world, { status: 'api_failed' })).toBe(true);
 });
 
@@ -79,8 +79,8 @@ When('the gateway gives up on the call', async (world) => {
   expect(await endCall(world, { status: 'gateway_stopped' })).toBe(true);
 });
 
-When('two answers for the call are saved at once, at {dollars} and {dollars}', async (world, one, other) => {
-  const saved = await Promise.all([endCall(world, finishedAt(one)), endCall(world, finishedAt(other))]);
+When('the gateway saves twice at once that the call really cost {dollars}', async (world, micros) => {
+  const saved = await Promise.all([endCall(world, finishedAt(micros)), endCall(world, finishedAt(micros))]);
   expect(saved.filter(Boolean)).toHaveLength(1);
 });
 

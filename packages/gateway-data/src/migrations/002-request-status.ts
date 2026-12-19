@@ -34,8 +34,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .execute();
 
   // The gateway finds a request by its ID, and only updates it if its status allows: RequestRepository.end() has those
-  // rules. The login still can't choose the status
-  // of a new request, which always starts as 'started', or change who made one, for which case, or when.
+  // rules. The login still can't choose the status of a new request, which always starts as 'started', or change who
+  // made one, for which case, or when.
   await sql`GRANT SELECT (request_id, status) ON gateway.requests TO gateway`.execute(db);
   await sql`
     GRANT UPDATE (

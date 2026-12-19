@@ -86,8 +86,8 @@ The gateway doesn't start with a price over $100 per million tokens, because tha
 ## Remove a wrong cost
 
 The gateway doesn't save what calls cost yet. The table for it, `gateway.requests`, is ready, and these steps are for
-when it does. The gateway only changes a call's cost when the call ends, and its login can't
-delete a call, so this takes the login of the database's owner, `breakdesk`.
+when it does. The gateway only changes a call's cost when the call ends, and its login can't delete a call, so this takes
+the login of the database's owner, `breakdesk`.
 
 1. If a price in `budget.yaml` caused it, correct the price and restart the gateway first. Otherwise the next call's
    cost is wrong too.
