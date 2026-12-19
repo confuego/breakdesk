@@ -60,7 +60,7 @@ export function registerPanel(on: Parameters<Register>[0]): void {
       return (
         <Box flexDirection="column" paddingX={1} gap={1}>
           {tabs}
-          {drawPullRequests({ Box, Text }, now)}
+          {await drawPullRequests($, { Box, Button, Text }, now)}
         </Box>
       );
     }

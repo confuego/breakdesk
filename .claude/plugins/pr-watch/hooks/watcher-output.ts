@@ -1,6 +1,6 @@
 // Reads what `pr-feedback watch --progress` prints, one JSON value a line, and what `pr-feedback cleanup --json` prints.
 import type { EventStreamUse, WatchedPullRequest } from '../types';
-import { CI_WORDS, REVIEW_WORDS, WHY_NOT_LIVE } from './words';
+import { CI_LOOKS, REVIEW_LOOKS, WHY_NOT_LIVE } from './words';
 
 /** How one run of the watcher ended. `reason` is one or more whole sentences. */
 export type Ended = { kind: 'found'; number: number } | { kind: 'failed'; reason: string };
@@ -55,10 +55,10 @@ function isStatus(status: unknown): status is NonNullable<WatchedPullRequest['st
   return (
     has(status, 'ci') &&
     typeof status.ci === 'string' &&
-    Object.hasOwn(CI_WORDS, status.ci) &&
+    Object.hasOwn(CI_LOOKS, status.ci) &&
     has(status, 'review') &&
     typeof status.review === 'string' &&
-    Object.hasOwn(REVIEW_WORDS, status.review)
+    Object.hasOwn(REVIEW_LOOKS, status.review)
   );
 }
 

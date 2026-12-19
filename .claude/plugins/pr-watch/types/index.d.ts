@@ -48,6 +48,9 @@ export type Details = {
 /** The panel's tabs. */
 export type Tab = 'status' | 'prs' | 'log';
 
+/** The numbers of the pull requests whose status the PRs tab shows in words, because the person clicked their line. */
+export type Expanded = number[];
+
 /** One line of pr-feedback's log, as the Log tab shows it. */
 export type LogLine = {
   /** Where the line starts in the log, in bytes. */
@@ -72,6 +75,6 @@ export type LogPage = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'pr-watch': { status: Status; details: Details; tab: Tab; log: LogPage };
+    'pr-watch': { status: Status; details: Details; tab: Tab; expanded: Expanded; log: LogPage };
   }
 }
