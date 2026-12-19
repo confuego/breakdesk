@@ -2,8 +2,37 @@ import { type } from 'arktype';
 import { sql, type Insertable, type Kysely } from 'kysely';
 import type { Database, RequestsTable } from '../schema.ts';
 
-/** A request Claude answered: who made it, the tokens it used, what it cost and when the gateway sent it. */
-export type AnsweredRequest = Omit<Insertable<RequestsTable>, 'requested_at'> & { requested_at: Temporal.Instant };
+/** A request about to be sent to Claude: who made it, the most it could cost, and when the gateway sent it. */
+export type StartedRequest = Omit<Insertable<RequestsTable>, 'requested_at'> & { requested_at: Temporal.Instant };
+
+// Kysely leaves a missing count out of the update without an error. It would stay 0, which looks real once the request is
+// finished, so every count is checked before it's saved.
+const TokensSchema = type({
+  input_tokens: 'number.integer >= 0',
+  cache_write_5m_tokens: 'number.integer >= 0',
+  cache_write_1h_tokens: 'number.integer >= 0',
+  cache_read_tokens: 'number.integer >= 0',
+  output_tokens: 'number.integer >= 0',
+  '+': 'reject',
+});
+
+/** The tokens Claude says a request used. Each kind has its own price. */
+export type Tokens = Readonly<typeof TokensSchema.infer>;
+
+/**
+ * How a request ended:
+ * - finished: Claude answered, so its tokens and real cost are known. The cost is more than zero;
+ * - api_rejected: Claude's API said no before doing the work, so it cost nothing;
+ * - api_failed: Claude's API, or the connection to it, failed. The most it could cost still counts;
+ * - gateway_stopped: the gateway gave up on it. The most still counts, unless it's ended again as finished.
+ *
+ * `claude_request_id` is Anthropic's ID for the request, if Claude sent one.
+ */
+export type RequestEnd = Readonly<{ claude_request_id?: string | undefined }> &
+  (
+    | Readonly<{ status: 'finished'; tokens: Tokens; cost_micros: number }>
+    | Readonly<{ status: 'api_rejected' | 'api_failed' | 'gateway_stopped' }>
+  );
 
 /** What requests have cost, in millionths of a dollar. */
 export type Spending = Readonly<{ todayMicros: number; thisMonthMicros: number }>;
@@ -17,7 +46,7 @@ const SpendingSchema = type({
   thisMonthMicros: 'string.integer.parse',
 });
 
-/** The requests Claude answered for the gateway, and what they cost. */
+/** The gateway's requests to Claude, and what they cost. */
 export class RequestRepository {
   private readonly db: Kysely<Database>;
 
@@ -26,18 +55,47 @@ export class RequestRepository {
   }
 
   /**
-   * Saves one request, for good: the gateway's login can't change or delete it. Rejects, with nothing saved, if the
-   * database refuses the request, for example because its cost is negative. Also rejects if the connection fails, and
-   * then the request may have been saved or not, so trying again could count it twice.
+   * Saves a request before it's sent to Claude, and returns its ID. `cost_micros` is the most it could cost, which counts
+   * as spent from now on. Rejects, with nothing saved, if the database refuses it, for example because its cost is
+   * negative. Also rejects if the connection fails, and then it may have been saved or not: don't send the request.
    */
-  async insert(request: AnsweredRequest): Promise<void> {
+  async start(request: StartedRequest): Promise<string> {
     // Postgres keeps microseconds and rounds to the nearest, which could move a request made just before midnight into
     // the next day. Rounding down first keeps it in its own.
     const requestedAt = request.requested_at.round({ smallestUnit: 'microsecond', roundingMode: 'floor' });
-    await this.db
+    const { request_id } = await this.db
       .insertInto('requests')
       .values({ ...request, requested_at: requestedAt.toString() })
-      .execute();
+      .returning('request_id')
+      .executeTakeFirstOrThrow();
+    return request_id;
+  }
+
+  /**
+   * Saves how a request ended. Returns true if it did, and false if nothing changed: the request had already ended, or
+   * there's none with this ID. The first end is final, except that a gateway_stopped request can still end as finished,
+   * in case its real cost turns up late. So it's safe to try again after a lost connection. Rejects, with nothing
+   * changed, if the end makes no sense, such as a finished request that cost nothing or
+   * is missing a token count.
+   */
+  async end(requestId: string, end: RequestEnd): Promise<boolean> {
+    const { status, claude_request_id } = end;
+    // Claude's answers always use tokens, so this is a bug in the gateway. Saving it would hide what the request cost.
+    if (end.status === 'finished' && !(end.cost_micros > 0)) {
+      throw new Error(`A finished request must cost more than $0, not ${end.cost_micros} millionths of a dollar`);
+    }
+    const result = await this.db
+      .updateTable('requests')
+      .set({
+        status,
+        ...(claude_request_id === undefined ? {} : { claude_request_id }),
+        ...(end.status === 'finished' ? { ...TokensSchema.assert(end.tokens), cost_micros: end.cost_micros } : {}),
+        ...(end.status === 'api_rejected' ? { cost_micros: 0 } : {}),
+      })
+      .where('request_id', '=', requestId)
+      .where('status', 'in', end.status === 'finished' ? ['started', 'gateway_stopped'] : ['started'])
+      .executeTakeFirst();
+    return result.numUpdatedRows > 0n;
   }
 
   /**
