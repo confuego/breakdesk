@@ -33,6 +33,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .alterColumn('output_tokens', (c) => c.dropNotNull())
     .execute();
 
+  // This replaces what 001-requests.ts says about the gateway's login: it can now change a request, not only add one.
   // The gateway finds a request by its ID, and only updates it if its status allows: RequestRepository.end() has those
   // rules. The login still can't choose the status of a new request, which always starts as 'started', or change who
   // made one, for which case, or when.

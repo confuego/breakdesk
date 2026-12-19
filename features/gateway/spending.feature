@@ -100,3 +100,8 @@ Feature: What calls to Claude cost is saved and added up
     Then saving that the finished call cost nothing is refused
     And saving that the finished call had a negative cost is refused
     And $0.50 has been spent today and $0.50 this month
+
+  Scenario: A bug in the gateway can't save a finished call without its token counts
+    Given a call to Claude has started that could cost up to $0.50
+    Then saving the finished call without its output tokens is refused
+    And $0.50 has been spent today and $0.50 this month

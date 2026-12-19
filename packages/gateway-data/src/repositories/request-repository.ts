@@ -5,14 +5,18 @@ import type { Database, RequestsTable } from '../schema.ts';
 /** A request about to be sent to Claude: who made it, the most it could cost, and when the gateway sent it. */
 export type StartedRequest = Omit<Insertable<RequestsTable>, 'requested_at'> & { requested_at: Temporal.Instant };
 
+// Kysely leaves a missing count out of the update without an error, so every count is checked before it's saved.
+const TokensSchema = type({
+  input_tokens: 'number.integer >= 0',
+  cache_write_5m_tokens: 'number.integer >= 0',
+  cache_write_1h_tokens: 'number.integer >= 0',
+  cache_read_tokens: 'number.integer >= 0',
+  output_tokens: 'number.integer >= 0',
+  '+': 'reject',
+});
+
 /** The tokens Claude says a request used. Each kind has its own price. */
-export type Tokens = Readonly<{
-  input_tokens: number;
-  cache_write_5m_tokens: number;
-  cache_write_1h_tokens: number;
-  cache_read_tokens: number;
-  output_tokens: number;
-}>;
+export type Tokens = Readonly<typeof TokensSchema.infer>;
 
 /**
  * How a request ended:
@@ -70,7 +74,8 @@ export class RequestRepository {
    * Saves how a request ended. Returns true if it did, and false if nothing changed: the request had already ended, or
    * there's none with this ID. The first end is final, except that a gateway_stopped request can still end as finished,
    * in case its real cost turns up late. So it's safe to try again after a lost connection. Rejects, with nothing
-   * changed, if the end makes no sense, such as a finished request that cost nothing.
+   * changed, if the end makes no sense, such as a finished request that cost nothing or
+   * is missing a token count.
    */
   async end(requestId: string, end: RequestEnd): Promise<boolean> {
     const { status, claude_request_id } = end;
@@ -83,7 +88,7 @@ export class RequestRepository {
       .set({
         status,
         ...(claude_request_id === undefined ? {} : { claude_request_id }),
-        ...(end.status === 'finished' ? { ...end.tokens, cost_micros: end.cost_micros } : {}),
+        ...(end.status === 'finished' ? { ...TokensSchema.assert(end.tokens), cost_micros: end.cost_micros } : {}),
         ...(end.status === 'api_rejected' ? { cost_micros: 0 } : {}),
       })
       .where('request_id', '=', requestId)

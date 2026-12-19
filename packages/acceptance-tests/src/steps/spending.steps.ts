@@ -96,6 +96,12 @@ Then('saving that the finished call had a negative cost is refused', async (worl
   await expect(endCall(world, finishedAt(-1))).rejects.toThrow(/must cost more than \$0/u);
 });
 
+Then('saving the finished call without its output tokens is refused', async (world) => {
+  const tokens = { ...SOME_TOKENS };
+  Reflect.deleteProperty(tokens, 'output_tokens');
+  await expect(endCall(world, { status: 'finished', tokens, cost_micros: 30_000 })).rejects.toThrow(/output_tokens/u);
+});
+
 Then('{dollars} has been spent today and {dollars} this month', async (world, todayMicros, thisMonthMicros) => {
   const spending = await world.requireGatewayData().requests.spendingAt(Temporal.Now.instant());
   expect(spending).toEqual({ todayMicros, thisMonthMicros });
