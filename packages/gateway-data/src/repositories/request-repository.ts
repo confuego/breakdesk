@@ -74,6 +74,10 @@ export class RequestRepository {
    */
   async end(requestId: string, end: RequestEnd): Promise<boolean> {
     const { status, claude_request_id } = end;
+    // Claude's answers always use tokens, so this is a bug in the gateway. Saving it would hide what the request cost.
+    if (end.status === 'finished' && !(end.cost_micros > 0)) {
+      throw new Error(`A finished request must cost more than $0, not ${end.cost_micros} millionths of a dollar`);
+    }
     const result = await this.db
       .updateTable('requests')
       .set({

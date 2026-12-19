@@ -86,8 +86,8 @@ The gateway doesn't start with a price over $100 per million tokens, because tha
 ## Remove a wrong cost
 
 The gateway doesn't save what calls cost yet. The table for it, `gateway.requests`, is ready, and these steps are for
-when it does. The gateway's own login can't correct a cost or delete a call, so this takes the login of the database's
-owner, `breakdesk`.
+when it does. The gateway only changes a call's cost when the call ends, and its login can't
+delete a call, so this takes the login of the database's owner, `breakdesk`.
 
 1. If a price in `budget.yaml` caused it, correct the price and restart the gateway first. Otherwise the next call's
    cost is wrong too.
@@ -98,22 +98,14 @@ owner, `breakdesk`.
    FROM gateway.requests ORDER BY cost_micros DESC LIMIT 20;
    ```
 
-   Leave a `started` call alone: it's still in progress, and its cost is the most it could be until it ends.
+   Leave a `started` call alone. It's still in progress, and it already counts towards the day and the month, at the
+   most it could cost. When it ends, the gateway puts in what it really cost.
 
-3. If the call was real, put in what it should have cost, so it still counts towards the day and the month. A trigger
-   (a function Postgres runs on every change) refuses this kind of change, even from the owner. These steps switch it
-   off for this one change:
+3. If the call was real, put in what it should have cost, so it still counts towards the day and the month:
 
    ```sql
-   BEGIN;
-   ALTER TABLE gateway.requests DISABLE TRIGGER check_request_update;
    UPDATE gateway.requests SET cost_micros = 4990000 WHERE request_id = 123;
-   ALTER TABLE gateway.requests ENABLE TRIGGER check_request_update;
-   COMMIT;
    ```
-
-   Run all five lines together. Until `COMMIT`, the gateway's own saves wait, so nothing else can change a cost while
-   the trigger is off.
 
    If there was no such call, delete the row:
 

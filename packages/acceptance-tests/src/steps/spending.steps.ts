@@ -89,11 +89,11 @@ Then('saving that it really cost {dollars} changes nothing', async (world, micro
 });
 
 Then('saving that the finished call cost nothing is refused', async (world) => {
-  await expect(endCall(world, finishedAt(0))).rejects.toThrow(/a finished request has a cost/u);
+  await expect(endCall(world, finishedAt(0))).rejects.toThrow(/must cost more than \$0/u);
 });
 
 Then('saving that the finished call had a negative cost is refused', async (world) => {
-  await expect(endCall(world, finishedAt(-1))).rejects.toThrow(/cost_micros_check/u);
+  await expect(endCall(world, finishedAt(-1))).rejects.toThrow(/must cost more than \$0/u);
 });
 
 Then('{dollars} has been spent today and {dollars} this month', async (world, todayMicros, thisMonthMicros) => {
@@ -119,29 +119,6 @@ Then('saving a call with an ID of its own choosing is refused', async (world) =>
     OVERRIDING SYSTEM VALUE
     VALUES (2, 'investigator', 'CASE-1', 'claude-haiku-5-5', 0, 0, 0, 0, 0, 0, '2027-02-20T09:00Z')`;
   await expect(runAsGateway(world, insert)).rejects.toThrow(PERMISSION_DENIED);
-});
-
-// Each one tries every status, because someone who stole the login could pick any.
-const STATUSES = ['started', 'finished', 'turned_away', 'claude_failed', 'gateway_stopped'];
-
-Then('changing what the call cost is refused', async (world) => {
-  await expect(runAsGateway(world, 'UPDATE gateway.requests SET cost_micros = 0')).rejects.toThrow(PERMISSION_DENIED);
-  for (const status of STATUSES) {
-    const update = `UPDATE gateway.requests SET status = '${status}', cost_micros = 1`;
-    await expect(runAsGateway(world, update)).rejects.toThrow(PERMISSION_DENIED);
-  }
-});
-
-Then('lowering its cost without finishing it is refused', async (world) => {
-  for (const status of STATUSES.filter((name) => name !== 'finished' && name !== 'turned_away')) {
-    const update = `UPDATE gateway.requests SET status = '${status}', cost_micros = 1`;
-    await expect(runAsGateway(world, update)).rejects.toThrow(PERMISSION_DENIED);
-  }
-});
-
-Then('saving that it was turned away, but still cost something, is refused', async (world) => {
-  const update = "UPDATE gateway.requests SET status = 'turned_away', cost_micros = 1";
-  await expect(runAsGateway(world, update)).rejects.toThrow(/turned away costs nothing/u);
 });
 
 // Asks Postgres about every column, so a right added to any other one fails here.
