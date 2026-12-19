@@ -142,9 +142,10 @@ Then, inside the worktree:
    `description` asks for (AGENTS.md). AGENTS.md says whether it can be a follow-up review or has to cover the whole
    branch. Don't push until `/verify` passes and each security finding is fixed, or the PR says why it doesn't apply. If
    you can't get there, stop and report why.
-4. Push as the bot to the PR's branch: `pnpm -s pr-feedback --pr <pr> git push origin HEAD:refs/heads/<branch>` ("these
-   commits, onto that branch on GitHub"). If GitHub rejects it because someone else pushed to the branch since,
-   merge `origin/<branch>` and push again. Never force-push: it would erase their commits.
+4. Push as the bot to the PR's branch: `pnpm -s pr-feedback --pr <pr> git push origin HEAD:refs/heads/<branch>`
+   ("these commits, onto that branch on GitHub"). If GitHub rejects it because someone else pushed to the branch
+   since, merge `origin/<branch>`, do step 3 again because nobody has reviewed the merge, then push. Never force-push:
+   it would erase their commits.
 
 ## 6. Reply on each item
 
