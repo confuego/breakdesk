@@ -83,7 +83,14 @@
       }
     ]
   },
-  "ignorePatterns": ["node_modules", "dist", "coverage", "study", "python"],
+  "ignorePatterns": [
+    "node_modules",
+    "dist",
+    "coverage",
+    "study",
+    "python",
+    "packages/oms-data/src/tables.generated.ts"
+  ],
   "overrides": [
     {
       "files": ["packages/*-data/**", "packages/migrations/**"],

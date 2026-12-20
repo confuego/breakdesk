@@ -1,5 +1,6 @@
 // Removes what finished pull requests leave behind in this clone: local branches and worktrees whose pull request
-// was merged or closed, and whose branch is gone from GitHub. It covers the bot's branches and your own.
+// was merged or closed, and whose branch is gone from GitHub. It covers the bot's branches and your own. It also deletes
+// pr-feedback's own log file for each pull request that was merged or closed (finished-logs.ts).
 //
 // It only deletes what GitHub already has: a branch goes only if its last commit is the pull request's last
 // commit, so nothing that was never pushed is lost. A worktree with uncommitted changes, the folder you're in, and
@@ -8,12 +9,20 @@
 // It works in three steps, so the rules sit apart from git and GitHub:
 //
 //   read ──── Facts ────▶ decide ──── Action[] ────▶ act
-//   git and GitHub;       the rules; no calls,        git: removes worktrees and deletes branches.
+//   git and GitHub;       the rules; no calls,        git: removes worktrees and deletes branches; deletes logs.
 //   changes nothing       so tests can feed it facts  Skipped in a dry run, which only reports the actions.
 import { RequestError } from '@octokit/request-error';
+import { rm } from 'node:fs/promises';
 import { type } from 'arktype';
 import { Result } from 'better-result';
-import { CommitCheckFailed, GitCommandFailed, GitHubRequestFailed, UnexpectedGitHubResponse } from './errors.ts';
+import {
+  CommitCheckFailed,
+  GitCommandFailed,
+  GitHubRequestFailed,
+  LogNotDeleted,
+  UnexpectedGitHubResponse,
+} from './errors.ts';
+import { finishedLogs } from './finished-logs.ts';
 import { git, lines, listWorktrees, localBranches, worktreeState, type BranchName, type Sha } from './git.ts';
 import type { BotSession } from './github-app.ts';
 import type { Logger } from './log.ts';
@@ -51,6 +60,10 @@ export function describe(action: Action, { dryRun }: { dryRun: boolean }): strin
   if (action.kind === 'deleteBranch') {
     return `${dryRun ? 'Would delete' : 'Deleted'} branch ${action.branch} (PR #${action.pullRequest})`;
   }
+  if (action.kind === 'deleteLogs') {
+    const numbers = action.logs.map(({ pullRequest }) => `#${pullRequest}`).join(', ');
+    return `${dryRun ? 'Would delete' : 'Deleted'} the log files of finished pull requests ${numbers}`;
+  }
   return `Kept ${action.name}: ${explain(action.reason)}`;
 }
 
@@ -58,12 +71,14 @@ export function describe(action: Action, { dryRun }: { dryRun: boolean }): strin
 export function report({ actions, onGitHub }: Cleaned, { dryRun }: { dryRun: boolean }): CleanupReport {
   const removed: CleanupReport['removed'] = [];
   const kept: CleanupReport['kept'] = [];
+  const deletedLogs: CleanupReport['deletedLogs'] = [];
   for (const action of actions) {
     const text = describe(action, { dryRun });
     if (action.kind === 'keep') kept.push({ text, pullRequests: action.pullRequests });
+    else if (action.kind === 'deleteLogs') deletedLogs.push(...action.logs.map(({ pullRequest }) => pullRequest));
     else removed.push({ text, pullRequests: [action.pullRequest] });
   }
-  return { removed, kept, onGitHub };
+  return { removed, kept, onGitHub, deletedLogs };
 }
 
 /** The words for each reason to keep something. TypeScript checks every reason has them. */
@@ -89,6 +104,7 @@ export function decide(facts: Facts): Action[] {
   return [
     ...facts.goneBranches.flatMap((branch) => decideBranch(branch, facts.checkedOut)),
     ...facts.detachedWorktrees.flatMap(decideDetachedWorktree),
+    ...decideLogs(facts.finishedLogs),
   ];
 }
 
@@ -129,6 +145,11 @@ function decideDetachedWorktree({ worktree, pullRequests }: DetachedWorktree): A
   return [removeWorktree(path, last)];
 }
 
+/** The finished pull requests' log files, all deleted in one action. None when there are none. */
+function decideLogs(logs: Facts['finishedLogs']): Action[] {
+  return logs.length === 0 ? [] : [{ kind: 'deleteLogs', logs }];
+}
+
 /** Makes the action that keeps something that was checked against `pullRequests`. */
 function keeping(pullRequests: Pick<PullRequest, 'number'>[]) {
   return (name: string, reason: KeepReason): Action[] => [
@@ -147,7 +168,7 @@ function deleteBranch(branch: BranchName, pullRequest: PullRequest): Action {
 // Act ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Carries out the actions in order, stopping at the first that fails, then tidies git's list of worktrees. */
-async function act(actions: Action[], log: Logger): Promise<Result<void, GitCommandFailed>> {
+async function act(actions: Action[], log: Logger): Promise<Result<void, GitCommandFailed | LogNotDeleted>> {
   return Result.gen(async function* () {
     for (const action of actions) {
       if (action.kind === 'removeWorktree') {
@@ -158,9 +179,26 @@ async function act(actions: Action[], log: Logger): Promise<Result<void, GitComm
         log.info(`Deleting branch ${action.branch} (PR #${action.pullRequest})`);
         yield* Result.await(git('.', ['branch', '-D', action.branch]));
       }
+      if (action.kind === 'deleteLogs') {
+        log.info(`Deleting the log files of ${action.logs.length} finished pull requests`);
+        for (const { path } of action.logs) yield* Result.await(deleteLog(path));
+      }
     }
     yield* Result.await(git('.', ['worktree', 'prune']));
     return Result.ok();
+  });
+}
+
+/** Deletes a log file. One that's gone already, such as one another cleanup deleted first, is fine. */
+async function deleteLog(path: string): Promise<Result<void, LogNotDeleted>> {
+  return Result.tryPromise({
+    try: async () => rm(path, { force: true }),
+    catch: (cause) =>
+      new LogNotDeleted({
+        path,
+        cause,
+        message: `Couldn't delete the log file ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      }),
   });
 }
 
@@ -215,6 +253,7 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
       onGitHub: branches.filter((branch) => isOnGitHub(branch)).map((branch) => branch.name),
       goneBranches,
       detachedWorktrees,
+      finishedLogs: await finishedLogs(session),
     });
   });
 }

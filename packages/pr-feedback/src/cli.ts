@@ -6,7 +6,7 @@
 //   pr-feedback git push ...         git, with the bot's token for github.com and the bot as commit author
 //   pr-feedback token                print a token (one hour, this repo only)
 //   pr-feedback feedback 12          the review feedback on PR 12 to act on, as JSON (see feedback.ts)
-//   pr-feedback cleanup              delete branches and worktrees whose PR is finished (see cleanup.ts)
+//   pr-feedback cleanup              delete branches, worktrees and log files whose PR is finished (see cleanup.ts)
 //   pr-feedback sync 12              merge the base branch into PR 12, once it's reviewed (see sync.ts)
 //   pr-feedback watch                wait for new feedback on the bot's open PRs, then print it as JSON (see watch.ts)
 //   pr-feedback setup                connect a GitHub App to this repo and save the settings (see setup.ts)
@@ -239,7 +239,7 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
     .command('cleanup')
     .description(
       'delete local branches and worktrees whose pull request was merged or closed and whose branch is gone from ' +
-        'GitHub; keeps anything with unpushed work',
+        'GitHub, and the log files of pull requests that were merged or closed; keeps anything with unpushed work',
     )
     .option('--dry-run', 'only say what would be deleted')
     .option('--json', 'print what was removed and what was kept as JSON, each with its pull requests')

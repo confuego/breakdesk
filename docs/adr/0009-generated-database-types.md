@@ -227,19 +227,11 @@ we don't have.
 - **A column with a fixed list of values is a Postgres enum**, not text with a `CHECK`. The list is then written once, in
   a migration, and the generated types follow it. An enum goes in the same schema as its table.
 - **`schema.ts` stays, and holds only what the generated types don't say:** which columns may be set when a row is added
-  or changed. Every ID that Postgres picks gets a line there. It builds on the generated types, through a helper that
-  refuses a column that doesn't exist, or one that reads as a different type:
+  or changed. Every ID that Postgres picks gets a line there. It builds on the generated types, through a helper,
+  `Narrow` (`packages/migrations/src/narrow.ts`). It refuses a column that doesn't exist, one that reads as a different
+  type, and one that would let code write more than the generated type allows:
 
   ```ts
-  type Narrow<
-    Table,
-    Stricter extends {
-      [C in keyof Stricter]: C extends keyof Selectable<Table>
-        ? ColumnType<Selectable<Table>[C], unknown, unknown>
-        : never;
-    },
-  > = Omit<Table, keyof Stricter> & Stricter;
-
   type AllocationsTable = Narrow<Allocations, { allocation_id: GeneratedAlways<number> }>;
   ```
 

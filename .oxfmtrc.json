@@ -8,6 +8,7 @@
     "mise.lock",
     "study/**",
     "python/**",
-    "**/CHANGELOG.md"
+    "**/CHANGELOG.md",
+    "packages/oms-data/src/tables.generated.ts"
   ]
 }

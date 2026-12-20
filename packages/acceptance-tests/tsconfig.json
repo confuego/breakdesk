@@ -9,5 +9,5 @@
     "module": "preserve",
     "moduleResolution": "bundler"
   },
-  "include": ["src", "vitest.config.ts", "../../features/**/*.ts"]
+  "include": ["src", "scripts/**/*.ts", "vitest.config.ts", "../../features/**/*.ts"]
 }

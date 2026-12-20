@@ -11,7 +11,8 @@
     "test": "vitest run --coverage",
     "lint": "cd ../.. && oxlint --type-aware packages/acceptance-tests features",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "trial": "node scripts/testcontainers-trial.mjs"
+    "trial": "node scripts/testcontainers-trial.mjs",
+    "table-types": "node scripts/table-types.ts"
   },
   "dependencies": {
     "arktype": "3.0.5",
@@ -26,7 +27,9 @@
     "@testcontainers/postgresql": "12.2.2",
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
+    "commander": "15.1.0",
     "hono": "5.0.1",
+    "kysely-codegen": "0.20.0",
     "pg": "8.23.1",
     "quickpickle": "1.11.2",
     "vitest": "5.1.2"
