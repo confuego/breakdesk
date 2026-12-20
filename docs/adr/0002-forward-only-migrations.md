@@ -28,6 +28,7 @@ merged. Only changes that would break the version still running need expand-then
 | Add a required column                              | Yes: old code doesn't fill it              | 2 (add optional, then require)  |
 | Remove a column or table                           | Yes: old code still uses it                | 2 (stop using, then drop)       |
 | Rename a column, change its type                   | Yes                                        | up to 4 (example below)         |
+| Change text to an enum of the same values          | No: old code sends and reads the same text | 1                               |
 | Tighten a constraint (e.g. a new check)            | It can: old code may write rows it rejects | 2 (code first, then constraint) |
 
 **Expand, then contract.** Say we want to rename `orders.symbol` to `ticker`. Today, version 1 of the app
