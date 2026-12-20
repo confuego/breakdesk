@@ -71,6 +71,13 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   // A character that could change the terminal's colours is left out, and a message stays on one line.
   expect(await text()).toBe(`StatusPRsLog${TIME}  two${TIME}  ⚠ a [31mred name${TIME}  ✖ brokenOlderpage 1, live`);
   expect(log.reads[0]?.path).toBe('/home/analyst/.local/state/pr-feedback/pr-feedback.log');
+  // Each line is coloured by its level, and its time is dimmed.
+  const colours = async (words: string) =>
+    (await panel.findAll({ type: 'Text', text: words })).map(({ props }) => props['color']);
+  expect(await colours('two')).toContain('text');
+  expect(await colours('⚠ a')).toContain('warning');
+  expect(await colours('✖ broken')).toContain('error');
+  expect(await colours(TIME)).toContain('inactive');
 
   // The second line is still being written, so it waits.
   log.text += line('new') + '{"level":30,';

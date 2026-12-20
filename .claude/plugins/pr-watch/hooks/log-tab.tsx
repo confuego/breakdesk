@@ -1,6 +1,6 @@
 // The Log tab of pr-watch's panel: pr-feedback's log, newest page first, with new lines added as they come.
 import { atom, read, update } from 'claude-code';
-import type { Elements, EngineInterface, RenderNode, Timer } from 'claude-code';
+import type { Elements, EngineInterface, RenderNode, ThemeKey, Timer } from 'claude-code';
 import type { LogLine, LogPage } from '../types';
 import { isLive, newer, newest, NEWEST, older } from './log';
 
@@ -10,8 +10,15 @@ const log = atom({ plugin: 'pr-watch', key: 'log' } as const, NEWEST);
 /** How often the Log tab looks for new lines, in milliseconds. */
 const LOG_EVERY = 1000;
 
-/** The mark before a line of the log, the same as pr-feedback's own in a terminal. */
-const MARKS = { info: '', warning: '⚠ ', error: '✖ ' } as const satisfies Record<LogLine['level'], string>;
+/**
+ * How a line of each level looks: the mark before it, the same as pr-feedback's own in a terminal, and its colour from
+ * the theme. A step keeps the theme's text colour, so it's easy to read.
+ */
+const LOOKS = {
+  info: { mark: '', color: 'text' },
+  warning: { mark: '⚠ ', color: 'warning' },
+  error: { mark: '✖ ', color: 'error' },
+} as const satisfies Record<LogLine['level'], { mark: string; color: ThemeKey }>;
 
 /** The rows below the log's lines: an empty one and the page buttons. */
 const BUTTONS_ROWS = 2;
@@ -61,8 +68,15 @@ export async function drawLog(
       <Box flexDirection="column">
         {page.problem !== null && <Text>{page.problem}</Text>}
         {page.problem === null && lines.length === 0 && <Text>Nothing in the log yet</Text>}
-        {lines.map((line) => (
-          <Text>{asText(line)}</Text>
+        {lines.map(({ time, level, message }) => (
+          <Text>
+            {/* The time is dimmed so the message stands out. */}
+            {time !== null && <Text color="inactive">{`${time}  `}</Text>}
+            <Text color={LOOKS[level].color}>
+              {LOOKS[level].mark}
+              {message}
+            </Text>
+          </Text>
         ))}
       </Box>
       <Box gap={2}>
@@ -89,9 +103,12 @@ async function showPage($: EngineInterface, page: LogPage): Promise<void> {
   await update($, log, () => page);
 }
 
-/** A line of the log as the panel shows it, such as "9:53:11 PM  ⚠ No answer from GitHub". */
+/**
+ * A line of the log as plain text, such as "9:53:11 PM  ⚠ No answer from GitHub". The panel draws it in colour; this
+ * text is for counting the rows it takes.
+ */
 function asText({ time, level, message: words }: LogLine): string {
-  return `${time === null ? '' : `${time}  `}${MARKS[level]}${words}`;
+  return `${time === null ? '' : `${time}  `}${LOOKS[level].mark}${words}`;
 }
 
 /** The last of `lines` that fit in `rows` rows of `columns` characters; the newest one even if it doesn't fit. */
