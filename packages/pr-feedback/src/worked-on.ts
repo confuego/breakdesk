@@ -5,11 +5,15 @@
 // can have a branch with the same name, so whoever reads this must match it only to pull requests from the repo itself.
 //
 // The list is a SQLite file on this computer, `<owner>/<repo>/worked-on.db` in pr-feedback's state folder (see log.ts).
-// Two sessions can push at the same moment, and SQLite makes one wait for the other. Nothing is noted when a person runs
+// Two sessions can write at the same moment, and SQLite makes one wait for the other. Nothing is noted when a person runs
 // pr-feedback themselves: Claude Code sets $CLAUDE_CODE_SESSION_ID only for the commands it runs.
+//
+// A note can be wrong in one case: if someone else pushes from this clone, or another worktree of it, while this
+// session's push is still running, their branch is noted for this session too. So a note alone must never be the reason
+// to skip a safety check.
 import { type } from 'arktype';
 import { Result } from 'better-result';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WorkNotSaved, type GitCommandFailed } from './errors.ts';
@@ -77,6 +81,8 @@ async function save(repo: string, branch: BranchName, sessionId: string): Promis
   return Result.tryPromise({
     try: async () => {
       await mkdir(dirname(path), { recursive: true });
+      // Only this user may read it, like the log files. SQLite would let everyone, so make the empty file first.
+      await (await open(path, 'a', 0o600)).close();
       const file = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
       try {
         file.exec(
@@ -102,7 +108,7 @@ async function save(repo: string, branch: BranchName, sessionId: string): Promis
 
 /** The branches on origin as this clone last saw them, and the commit each points at. Pushing updates them. */
 async function originBranches(): Promise<Result<Map<BranchName, string>, GitCommandFailed>> {
-  const args = ['for-each-ref', '--format=%(objectname) %(refname:strip=3)', 'refs/remotes/origin'];
+  const args = ['for-each-ref', '--format=%(objectname) %(refname:strip=3)', 'refs/remotes/origin/'];
   return (await git('.', args)).map(
     (text) =>
       new Map(

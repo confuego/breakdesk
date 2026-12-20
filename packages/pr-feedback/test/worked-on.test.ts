@@ -1,5 +1,5 @@
 // Which Claude session pushed which branch, with real git: each test gets a throwaway "origin" repo and a clone of it.
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { simpleGit } from 'simple-git';
@@ -38,6 +38,21 @@ test('a push notes the branch for this session, before it has a pull request', a
   expect(exitCode).toBe(0);
   expect(workedOn()).toEqual([{ branch: 'feat/a', session: 'session-1' }]);
   expect(stderr).toContain('Noted that this Claude session works on feat/a');
+});
+
+test('only this user can read the list', async () => {
+  inSession('session-1');
+  await pr('git', 'push', '-q', 'origin', 'feat/a');
+  const { mode } = await stat(stateFile(...repo.split('/'), 'worked-on.db'));
+  expect(mode & 0o777).toBe(0o600);
+});
+
+test('a remote branch with no name does not stop the push', async () => {
+  await git('.', 'update-ref', 'refs/remotes/origin', 'HEAD');
+  // git can't keep refs/remotes/origin/feat/a beside that one, so it only warns that it couldn't record the push.
+  inSession('session-1');
+  expect((await pr('git', 'push', '-q', 'origin', 'feat/a')).exitCode).toBe(0);
+  expect(await git(join(root, 'origin.git'), 'branch', '--list', 'feat/a')).not.toBe('');
 });
 
 test('the branch noted is the one pushed, not the one checked out', async () => {
