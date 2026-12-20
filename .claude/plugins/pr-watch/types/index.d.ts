@@ -57,7 +57,7 @@ export type LogLine = {
   start: number;
   /** A time of day, such as "9:53:11 PM". Null if the line doesn't say. */
   time: string | null;
-  level: 'info' | 'warning' | 'error';
+  level: 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'fatal';
   message: string;
 };
 

@@ -93,6 +93,22 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   expect(log.reads.length).toBe(reads);
 });
 
+test("each of pino's six levels has its own look, and a line without a level is a step", async ($, on) => {
+  const levels = [line('a trace', 10), line('a debug', 20), line('a fatal', 60), `{"time":"${AT}","msg":"no level"}\n`];
+  const { clock } = fakes(on, levels.join(''));
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.settle();
+  const panel = await $.ui.mount({ ...PANEL, props: { ...PANEL.props, scroll: { offset: 0, bodyRows: 9 } } });
+  await panel.press({ key: 'log' });
+  const looks = async (words: string) =>
+    (await panel.findAll({ type: 'Text', text: words })).map(({ props }) => [props['color'], props['weight']]);
+  expect(await looks('· a trace')).toContainEqual(['inactive', undefined]);
+  expect(await looks('· a debug')).toContainEqual(['inactive', undefined]);
+  expect(await looks('✖ a fatal')).toContainEqual(['error', 'bold']);
+  expect(await looks('no level')).toContainEqual(['text', undefined]);
+});
+
 test('an older page stays still while the log grows, and Newer goes back to the newest lines', async ($, on) => {
   // "é" takes two bytes, so places counted in characters would be wrong.
   const { clock, log } = fakes(on, ['é1', 'é2', 'é3', 'é4', 'é5'].map((msg) => line(msg)).join(''));

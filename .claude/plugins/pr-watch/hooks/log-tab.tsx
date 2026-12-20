@@ -11,14 +11,17 @@ const log = atom({ plugin: 'pr-watch', key: 'log' } as const, NEWEST);
 const LOG_EVERY = 1000;
 
 /**
- * How a line of each level looks: the mark before it, the same as pr-feedback's own in a terminal, and its colour from
- * the theme. A step keeps the theme's text colour, so it's easy to read.
+ * How a line of each level looks: the mark before it, the same as pr-feedback's own in a terminal, its colour from the
+ * theme, and whether it's bold. A step keeps the theme's text colour, so it's easy to read; detail below a step is dim.
  */
 const LOOKS = {
-  info: { mark: '', color: 'text' },
-  warning: { mark: '⚠ ', color: 'warning' },
-  error: { mark: '✖ ', color: 'error' },
-} as const satisfies Record<LogLine['level'], { mark: string; color: ThemeKey }>;
+  trace: { mark: '· ', color: 'inactive', bold: false },
+  debug: { mark: '· ', color: 'inactive', bold: false },
+  info: { mark: '', color: 'text', bold: false },
+  warning: { mark: '⚠ ', color: 'warning', bold: false },
+  error: { mark: '✖ ', color: 'error', bold: false },
+  fatal: { mark: '✖ ', color: 'error', bold: true },
+} as const satisfies Record<LogLine['level'], { mark: string; color: ThemeKey; bold: boolean }>;
 
 /** The rows below the log's lines: an empty one and the page buttons. */
 const BUTTONS_ROWS = 2;
@@ -72,7 +75,7 @@ export async function drawLog(
           <Text>
             {/* The time is dimmed so the message stands out. */}
             {time !== null && <Text color="inactive">{`${time}  `}</Text>}
-            <Text color={LOOKS[level].color}>
+            <Text color={LOOKS[level].color} weight={LOOKS[level].bold ? 'bold' : undefined}>
               {LOOKS[level].mark}
               {message}
             </Text>

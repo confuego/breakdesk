@@ -9,9 +9,18 @@ const READ_BYTES = 64 * 1024;
 /** The most lines one page keeps: more than fit in a panel. */
 const PAGE_LINES = 100;
 
-/** pino's numbers for a warning and an error, as pr-feedback's log has them (packages/pr-feedback/src/log.ts). */
-const WARNING = 40;
-const ERROR = 50;
+/**
+ * pino's number for each level, as pr-feedback's log has them (packages/pr-feedback/src/log.ts), highest first. Today
+ * pr-feedback writes only info and above to the file, but a line from any level is shown as its own.
+ */
+const LEVELS = [
+  { from: 60, level: 'fatal' },
+  { from: 50, level: 'error' },
+  { from: 40, level: 'warning' },
+  { from: 30, level: 'info' },
+  { from: 20, level: 'debug' },
+  { from: 0, level: 'trace' },
+] as const satisfies { from: number; level: LogLine['level'] }[];
 
 /** The page with the newest lines. */
 export const NEWEST: LogPage = { newerEnds: [], end: 0, lines: [], problem: null };
@@ -95,10 +104,11 @@ function parsedLine(line: string): Omit<LogLine, 'start'> {
   if (typeof entry !== 'object' || entry === null || !('msg' in entry)) {
     return { time: null, level: 'info', message: printable(line) };
   }
-  const level = 'level' in entry && typeof entry.level === 'number' ? entry.level : 0;
+  // A line that doesn't say its level is shown as a step.
+  const number = 'level' in entry && typeof entry.level === 'number' ? entry.level : 30;
   return {
     time: 'time' in entry && typeof entry.time === 'string' ? timeOf(entry.time) : null,
-    level: level >= ERROR ? 'error' : level >= WARNING ? 'warning' : 'info',
+    level: LEVELS.find(({ from }) => number >= from)?.level ?? 'trace',
     message: printable(String(entry.msg)),
   };
 }
