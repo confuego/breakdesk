@@ -1,6 +1,6 @@
 // The Log tab of pr-watch's panel: pr-feedback's log, newest page first, with new lines added as they come.
 import { atom, read, update } from 'claude-code';
-import type { Elements, EngineInterface, RenderNode, Timer } from 'claude-code';
+import type { Elements, EngineInterface, RenderNode, ThemeKey, Timer } from 'claude-code';
 import type { LogLine, LogPage } from '../types';
 import { isLive, newer, newest, NEWEST, older } from './log';
 
@@ -10,8 +10,19 @@ const log = atom({ plugin: 'pr-watch', key: 'log' } as const, NEWEST);
 /** How often the Log tab looks for new lines, in milliseconds. */
 const LOG_EVERY = 1000;
 
-/** The mark before a line of the log, the same as pr-feedback's own in a terminal. */
-const MARKS = { info: '', warning: '⚠ ', error: '✖ ' } as const satisfies Record<LogLine['level'], string>;
+/**
+ * How a line of each level looks: the mark before it, the same as pr-feedback's own in a terminal, its colour from the
+ * theme, and whether it's bold. A step keeps the theme's text colour, so it's easy to read; detail below a step is dim.
+ * A fatal line is also in capitals, so it still stands out from an error line that the pointer has made bold.
+ */
+const LOOKS = {
+  trace: { mark: '· ', color: 'inactive', bold: false, capitals: false },
+  debug: { mark: '· ', color: 'inactive', bold: false, capitals: false },
+  info: { mark: '', color: 'text', bold: false, capitals: false },
+  warning: { mark: '⚠ ', color: 'warning', bold: false, capitals: false },
+  error: { mark: '✖ ', color: 'error', bold: false, capitals: false },
+  fatal: { mark: '✖ ', color: 'error', bold: true, capitals: true },
+} as const satisfies Record<LogLine['level'], { mark: string; color: ThemeKey; bold: boolean; capitals: boolean }>;
 
 /** The rows below the log's lines: an empty one and the page buttons. */
 const BUTTONS_ROWS = 2;
@@ -61,8 +72,19 @@ export async function drawLog(
       <Box flexDirection="column">
         {page.problem !== null && <Text>{page.problem}</Text>}
         {page.problem === null && lines.length === 0 && <Text>Nothing in the log yet</Text>}
-        {lines.map((line) => (
-          <Text>{asText(line)}</Text>
+        {lines.map(({ start: at, time, level, message }) => (
+          // A Box with a key of its own is where the pointer makes its line bold. Where the line starts in the log
+          // is its key, as no two lines start at the same byte.
+          <Box key={`line-${at}`}>
+            <Text hover={{ bold: true }}>
+              {/* The time is dimmed so the message stands out. */}
+              {time !== null && <Text color="inactive">{`${time}  `}</Text>}
+              <Text color={LOOKS[level].color} weight={LOOKS[level].bold ? 'bold' : undefined}>
+                {LOOKS[level].mark}
+                {shown(level, message)}
+              </Text>
+            </Text>
+          </Box>
         ))}
       </Box>
       <Box gap={2}>
@@ -89,9 +111,17 @@ async function showPage($: EngineInterface, page: LogPage): Promise<void> {
   await update($, log, () => page);
 }
 
-/** A line of the log as the panel shows it, such as "9:53:11 PM  ⚠ No answer from GitHub". */
+/**
+ * A line of the log as plain text, such as "9:53:11 PM  ⚠ No answer from GitHub". The panel draws it in colour; this
+ * text is for counting the rows it takes.
+ */
 function asText({ time, level, message: words }: LogLine): string {
-  return `${time === null ? '' : `${time}  `}${MARKS[level]}${words}`;
+  return `${time === null ? '' : `${time}  `}${LOOKS[level].mark}${shown(level, words)}`;
+}
+
+/** A line's message as its level shows it: in capitals for a fatal line. */
+function shown(level: LogLine['level'], message: string): string {
+  return LOOKS[level].capitals ? message.toUpperCase() : message;
 }
 
 /** The last of `lines` that fit in `rows` rows of `columns` characters; the newest one even if it doesn't fit. */

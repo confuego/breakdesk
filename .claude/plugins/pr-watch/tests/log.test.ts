@@ -71,6 +71,17 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   // A character that could change the terminal's colours is left out, and a message stays on one line.
   expect(await text()).toBe(`StatusPRsLog${TIME}  two${TIME}  ⚠ a [31mred name${TIME}  ✖ brokenOlderpage 1, live`);
   expect(log.reads[0]?.path).toBe('/home/analyst/.local/state/pr-feedback/pr-feedback.log');
+  // Each line is coloured by its level, and its time is dimmed.
+  const colours = async (words: string) =>
+    (await panel.findAll({ type: 'Text', text: words })).map(({ props }) => props['color']);
+  expect(await colours('two')).toContain('text');
+  expect(await colours('⚠ a')).toContain('warning');
+  expect(await colours('✖ broken')).toContain('error');
+  expect(await colours(TIME)).toContain('inactive');
+  // Each line is in a Box of its own, keyed by where it starts, so pointing at it makes only that line bold. The test
+  // can't see the hover style itself, which Claude Code leaves out of what a test reads.
+  const keys = (await panel.findAll({ type: 'Box' })).flatMap(({ key }) => (key?.startsWith('line-') ? [key] : []));
+  expect(new Set(keys).size).toBe(3);
 
   // The second line is still being written, so it waits.
   log.text += line('new') + '{"level":30,';
@@ -84,6 +95,22 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   log.text += line('unseen');
   await clock.advance(3000);
   expect(log.reads.length).toBe(reads);
+});
+
+test("each of pino's six levels has its own look, and a line without a level is a step", async ($, on) => {
+  const levels = [line('a trace', 10), line('a debug', 20), line('a fatal', 60), `{"time":"${AT}","msg":"no level"}\n`];
+  const { clock } = fakes(on, levels.join(''));
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.settle();
+  const panel = await $.ui.mount({ ...PANEL, props: { ...PANEL.props, scroll: { offset: 0, bodyRows: 9 } } });
+  await panel.press({ key: 'log' });
+  const looks = async (words: string) =>
+    (await panel.findAll({ type: 'Text', text: words })).map(({ props }) => [props['color'], props['weight']]);
+  expect(await looks('· a trace')).toContainEqual(['inactive', undefined]);
+  expect(await looks('· a debug')).toContainEqual(['inactive', undefined]);
+  expect(await looks('✖ A FATAL')).toContainEqual(['error', 'bold']);
+  expect(await looks('no level')).toContainEqual(['text', undefined]);
 });
 
 test('an older page stays still while the log grows, and Newer goes back to the newest lines', async ($, on) => {
