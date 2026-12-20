@@ -2,6 +2,14 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-20
+- **How sure we are:** high. We ran the tools on our own tables, and our scenarios on enum columns.
+
+## In short
+
+kysely-codegen, an open source tool, writes the TypeScript types for our tables from a database that has only our
+migrations applied, and CI fails when they're out of date. A column with a fixed list of values becomes a Postgres enum (a
+type that allows only those values), so the list is written once. The main cost is one line of ours for each ID that
+Postgres picks. Without it, code that sets the ID compiles, and fails when it runs.
 
 ## Context
 
@@ -24,12 +32,14 @@ An answer must:
 
 ## Options
 
-| Option                          | Does CI notice when the types are out of date? | Does the compiler stop code from setting an ID that Postgres picks? | Where do our stricter types go?             |
-| ------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------- |
-| Keep writing types by hand      | No                                             | If we remember to say so                                            | In the same file                            |
-| kysely-codegen 0.20.0           | Yes, with its `--verify` option                | Only if we add a line for that ID                                   | In `schema.ts`, on top of the generated one |
-| Kanel 4.0.6, kanel-kysely 4.0.1 | Yes, if CI generates again and compares        | Yes                                                                 | In `schema.ts`, on top of the generated one |
-| kysely-typegen 2.1.0            | Yes                                            | No                                                                  | Not tried                                   |
+### Where the types come from
+
+| Option                          | Does CI notice when the types are out of date? | Does the compiler stop code from setting an ID that Postgres picks? | Can it match what each connection returns? |
+| ------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------ |
+| Keep writing types by hand      | No                                             | If we remember to say so                                            | If we write it correctly                   |
+| kysely-codegen 0.20.0           | Yes, with its `--verify` option                | Only if we add a line for that ID                                   | Yes, with a setting                        |
+| Kanel 4.0.6, kanel-kysely 4.0.1 | Yes, if CI generates again and compares        | Yes                                                                 | Yes, with a setting                        |
+| kysely-typegen 2.1.0            | Yes, if CI generates again and compares        | Only if we add a line for that ID                                   | Only with code of ours: it has no settings |
 
 How widely each tool is used, from GitHub and npm on 2026-12-19. All are MIT-licensed. Downloads are for 11 to 17 December.
 
@@ -39,11 +49,11 @@ How widely each tool is used, from GitHub and npm on 2026-12-19. All are MIT-lic
 | Kanel          | 1,183 | 480,096             | November 2026  |
 | kysely-typegen | 3     | 1,655               | October 2026   |
 
-The examples below are for our `orders` table, with `side` already an enum (a Postgres type that allows only a fixed
-list of values).
+Each example is our `orders` table, with `side` already an enum. The tools' output is real, cut down to that table.
 
 **By hand.** No new dependency, and fine while the tables are few and rarely change. Whoever writes a migration has to
-update this second file correctly, and the gateway's types show how that goes wrong.
+update this second file correctly, and the gateway's types show how that goes wrong. Don't use it once several people
+change the tables.
 
 ```ts
 export type Side = 'BUY' | 'SELL'; // the same list is written again in the migration
@@ -57,7 +67,8 @@ export interface OrdersTable {
 ```
 
 **kysely-codegen.** The most used, and the first that Kysely's own docs list. It's one command, and it writes one file
-for each package. `Generated` means that code may leave the column out, because Postgres fills it in.
+for each package. `Generated` means that code may leave the column out, because Postgres fills it in. Don't use it when
+many IDs are picked by Postgres, because each needs a line of ours.
 
 ```ts
 export type Side = 'BUY' | 'SELL'; // read from the database
@@ -73,7 +84,8 @@ export interface Orders {
 
 **Kanel.** Generates types for Postgres only, and its kanel-kysely add-on writes them for Kysely. It writes one file for
 each table and each enum. The three types in `ColumnType` are for reading, adding and updating a row. It would be the
-choice if we had many IDs that Postgres picks, because it protects each one by itself.
+choice if we had many IDs that Postgres picks, because it protects each one by itself. We have two, `allocation_id` and
+`request_id`, which doesn't make up for the extra files and a comparison step of our own.
 
 ```ts
 import type { default as Side } from './Side.ts';
@@ -87,26 +99,57 @@ export default interface OrdersTable {
 }
 ```
 
-**kysely-typegen.** Small, with no dependencies of its own, but too little used to rely on.
+**kysely-typegen.** Small, with no dependencies of its own. Don't use it here: too few people use it for us to rely on it,
+and it types a `bigint` as text, which is wrong for `oms-data`. Changing that means extending its code.
 
-### IDs that Postgres picks
+```ts
+export type Int8 = ColumnType<string, bigint | number | string, bigint | number | string>;
+export type side = 'BUY' | 'SELL';
 
-Postgres numbers `allocation_id` and `request_id` itself, and refuses a row that brings its own number. The two tools
-differ in when a programmer who sets one finds out:
+export interface orders {
+  filled_qty: Generated<Int8>;
+  order_id: string;
+  quantity: Int8;
+  side: side;
+  symbol: string;
+}
+```
+
+The two main tools differ in when a programmer who sets one of those IDs finds out:
 
 ```ts
 allocation_id: Generated<number>; // kysely-codegen: it compiles, and Postgres refuses it when it runs
 allocation_id: ColumnType<AllocationsAllocationId, never, never>; // Kanel: it doesn't compile
 ```
 
-### What each package and CI would have
+What each package and CI would have:
 
-|                                                           | kysely-codegen                             | Kanel                                       |
-| --------------------------------------------------------- | ------------------------------------------ | ------------------------------------------- |
-| Generated files in `oms-data`, with enums                 | 1                                          | 5: two tables, one enum, two that list them |
-| Generated files in `gateway-data`, with enums             | 1                                          | 4: one table, one enum, two that list them  |
-| CI step 1: start a throwaway Postgres, run our migrations | a script of ours                           | a script of ours                            |
-| CI step 2: compare with the committed types               | `--verify` fails and prints the difference | generate again, then `git diff`             |
+|                                                           | By hand      | kysely-codegen                             | Kanel                                       |
+| --------------------------------------------------------- | ------------ | ------------------------------------------ | ------------------------------------------- |
+| Generated files in `oms-data`, with enums                 | none         | 1                                          | 5: two tables, one enum, two that list them |
+| Generated files in `gateway-data`, with enums             | none         | 1                                          | 4: one table, one enum, two that list them  |
+| What `schema.ts` holds                                    | every column | only our stricter types                    | only our stricter types                     |
+| CI step 1: start a throwaway Postgres, run our migrations | no           | a script of ours                           | a script of ours                            |
+| CI step 2: compare with the committed types               | no           | `--verify` fails and prints the difference | generate again, then `git diff`             |
+
+### How a column with a fixed list of values is stored
+
+| Option                     | Do the generated types have the list? | How do we add a value?                                | How do we remove one?               |
+| -------------------------- | ------------------------------------- | ----------------------------------------------------- | ----------------------------------- |
+| Text with a `CHECK`, today | No, we write it again in `schema.ts`  | Replace the `CHECK`                                   | Replace the `CHECK`                 |
+| A Postgres enum            | Yes                                   | `ALTER TYPE ... ADD VALUE`, used by a later migration | Make a new type and move the column |
+| A table of allowed values  | No, the column is still text          | Add a row                                             | Delete the row                      |
+
+What kysely-codegen writes for `side`:
+
+```ts
+side: string; // text with CHECK (side IN ('BUY', 'SELL'))
+side: Side; // an enum, with: export type Side = 'BUY' | 'SELL'
+```
+
+**Text with a `CHECK`** is better when values are often removed. **A table of allowed values** is better when people add
+values while the program runs. Our lists change only together with the code that uses them. We didn't run the table of
+allowed values, because its column stays text.
 
 ## What we tested, and what we only read
 
@@ -120,17 +163,19 @@ Tested on 2026-12-19 and 2026-12-20, on Postgres 18 with our own migrations, Kys
   value to an enum.
 - **kysely-codegen's types can be made stricter in TypeScript**, with the helper in the Decision. The compiler refused
   code that set `request_id` or a new request's `status`, a column that doesn't exist, and a column of the wrong type.
-- **`--type-mapping` sets the type for a kind of column**, such as `number` for `bigint`. `--date-parser string` changed
-  nothing for our `timestamptz` column. `--overrides`, which makes single columns stricter, printed errors with
-  TypeScript 7, though it wrote the right types. We don't need either of those two.
+- **`--type-mapping` sets the type for a kind of column**, such as `number` for `bigint`. Two others don't work well
+  for us, and we don't need them: `--date-parser string` changed nothing for our `timestamptz` column, and `--overrides`
+  printed errors with TypeScript 7.
+- **Our code works on enum columns as it is.** We turned `side` and both `status` columns into enums in a copy of `main`,
+  and all 113 tests passed.
 - **A `timestamptz` can be read as text**, and `Temporal.Instant.from` accepts that text.
 - **A value can't be removed from an enum.** Postgres answers "dropping an enum value is not implemented".
 - **A new enum value can't be used in the transaction that adds it.** Postgres answers "New enum values must be committed
   before they can be used". The exception is an enum made in that same transaction, as happens in a new database.
 
 Only read: that Kysely's docs recommend generating types for production
-([Generating types](https://kysely.dev/docs/generating-types)). Not checked: how either tool handles views or arrays,
-which we don't have, and whether the code on `main` keeps working once our text columns become enums.
+([Generating types](https://kysely.dev/docs/generating-types)). Not checked: how the tools handle views or arrays, which
+we don't have.
 
 ## Decision
 
@@ -171,14 +216,24 @@ step, and move both packages over. The rule about enums goes into AGENTS.md with
 - We gain one development dependency, which brings 36 others. They never run in production.
 - The generated files are left out of linting and formatting, and nobody edits them.
 - Two branches that each add a migration can conflict in the generated file. Generate it again after merging main.
-- If someone forgets the line for an ID that Postgres picks, code that sets the ID compiles. Postgres refuses the row when
-  the code runs, so the cost is an error, not wrong data.
-- Removing a value from an enum takes a new type, and a migration that moves the column to it.
+- Forgetting the line for an ID that Postgres picks costs an error when the code runs, not wrong data.
 - A migration that uses a new enum value, such as one that fills in old rows, must wait for the release after the one that
   adds it, because `migrate()` runs all waiting migrations in one transaction. The tests don't catch this: they start
   from a new database, where it works. In the cluster the deploy would fail, and change nothing.
 - The generator can't see a wrong setting: if a connection's setup changes and kysely-codegen's settings don't, the types
-  are wrong and CI still passes. A scenario in each package must read back a row with every kind of column it has.
+  are wrong and `--verify` still passes. A scenario in each package must read back a row with every kind of column it has.
+
+## How we'll check it's followed
+
+None of these checks exist yet. The PRs that move the packages over add the first three.
+
+| Rule                                                          | What fails when it's broken                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| The types match the migrations, and nobody edits them by hand | The CI step that runs `kysely-codegen --verify`                          |
+| The settings match what the connection returns                | The scenario that reads back every kind of column                        |
+| Our stricter types only name columns that exist               | The type check, through `Narrow`                                         |
+| Every ID that Postgres picks has a line in `schema.ts`        | Nothing before the code runs, so a reviewer looks for it                 |
+| A fixed list of values is an enum, in the schema of its table | Nothing, so a reviewer looks for it. AGENTS.md will have a line about it |
 
 ## What would change this decision
 
