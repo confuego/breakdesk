@@ -78,6 +78,10 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   expect(await colours('⚠ a')).toContain('warning');
   expect(await colours('✖ broken')).toContain('error');
   expect(await colours(TIME)).toContain('inactive');
+  // Each line is in a Box of its own, keyed by where it starts, so pointing at it makes only that line bold. The test
+  // can't see the hover style itself, which Claude Code leaves out of what a test reads.
+  const keys = (await panel.findAll({ type: 'Box' })).flatMap(({ key }) => (key?.startsWith('line-') ? [key] : []));
+  expect(new Set(keys).size).toBe(3);
 
   // The second line is still being written, so it waits.
   log.text += line('new') + '{"level":30,';

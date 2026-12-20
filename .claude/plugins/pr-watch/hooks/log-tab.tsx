@@ -71,15 +71,19 @@ export async function drawLog(
       <Box flexDirection="column">
         {page.problem !== null && <Text>{page.problem}</Text>}
         {page.problem === null && lines.length === 0 && <Text>Nothing in the log yet</Text>}
-        {lines.map(({ time, level, message }) => (
-          <Text>
-            {/* The time is dimmed so the message stands out. */}
-            {time !== null && <Text color="inactive">{`${time}  `}</Text>}
-            <Text color={LOOKS[level].color} weight={LOOKS[level].bold ? 'bold' : undefined}>
-              {LOOKS[level].mark}
-              {message}
+        {lines.map(({ start: at, time, level, message }) => (
+          // A Box with a key of its own is where the pointer makes its line bold. Where the line starts in the log
+          // is its key, as no two lines start at the same byte.
+          <Box key={`line-${at}`}>
+            <Text hover={{ bold: true }}>
+              {/* The time is dimmed so the message stands out. */}
+              {time !== null && <Text color="inactive">{`${time}  `}</Text>}
+              <Text color={LOOKS[level].color} weight={LOOKS[level].bold ? 'bold' : undefined}>
+                {LOOKS[level].mark}
+                {message}
+              </Text>
             </Text>
-          </Text>
+          </Box>
         ))}
       </Box>
       <Box gap={2}>
