@@ -1,6 +1,6 @@
 postgres:
   # The single source of truth for the Postgres image: the tests read it from here too
-  # (packages/acceptance-tests/src/postgres.global-setup.ts; POSTGRES_IMAGE overrides it for a test run).
+  # (packages/acceptance-tests/src/test-postgres.ts; POSTGRES_IMAGE overrides it for a test run).
   image: pgvector/pgvector:0.8.1-pg18
   major: 18
   instances: 1
