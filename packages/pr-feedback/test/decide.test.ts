@@ -26,6 +26,7 @@ const open = (number: number, head = tip): BranchPull => ({ number, state: 'open
 function goneBranch(changes: Partial<GoneBranch>, checkedOut: BranchName[] = []): Facts {
   return {
     checkedOut,
+    onGitHub: [],
     goneBranches: [{ name: branch, tip, pullRequests: [merged(12)], unchecked: [], worktree: undefined, ...changes }],
     detachedWorktrees: [],
   };
@@ -106,6 +107,7 @@ describe('a worktree on no branch', () => {
   const worktree = { path: '/code/app-pr-12', clean: true };
   const detached = (pullRequests: PullRequest[] | 'not_on_github', clean = true): Facts => ({
     checkedOut: [],
+    onGitHub: [],
     goneBranches: [],
     detachedWorktrees: [{ worktree: { ...worktree, clean }, pullRequests }],
   });

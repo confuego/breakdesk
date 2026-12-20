@@ -6,7 +6,8 @@
 // something happened, if the bot has access to them (see waiting.ts). A pull request is only read again when
 // GitHub's `updated_at` for it has changed, which a new review or comment does, so most checks cost one request (two
 // while the watcher still waits for GitHub to say whether the bot has access to event streams). With `--progress`, a
-// check that finds nothing new makes one more, for each pull request's CI and review status (see statuses.ts).
+// check that finds nothing new makes one more, for each pull request's CI and review status (see statuses.ts), and one
+// for each pull request that was merged or closed since (see finished.ts).
 //
 // A check that an event asks for comes at least `gap` seconds (30 by default) after the last one. Anyone can review a
 // pull request in a public repo, and the gap keeps someone posting reviews non-stop from making the watcher check
@@ -33,6 +34,7 @@ import {
 } from './errors.ts';
 import type { EventStreamOptions } from './event-streams.ts';
 import { count, readFeedback, type Feedback, type FeedbackError } from './feedback.ts';
+import { readFinished, type FinishedPullRequest } from './finished.ts';
 import type { BotSession } from './github-app.ts';
 import { filesDir } from './log.ts';
 import { StatusReader, type PullRequestStatus } from './statuses.ts';
@@ -56,6 +58,8 @@ export type WatchedPullRequest = OpenPullRequest & { status: PullRequestStatus |
 export type Checked = {
   /** The bot's open pull requests, which are the ones it watches. */
   pullRequests: WatchedPullRequest[];
+  /** The bot's pull requests that were merged or closed since the last check that found nothing new. */
+  finished: FinishedPullRequest[];
   /** The longest until the next check. With event streams on, an event can bring it forward. */
   nextCheckInSeconds: number;
   eventStreams: EventStreamUse;
@@ -85,8 +89,9 @@ const SeenPullRequestSchema = type({
 type SeenPullRequest = typeof SeenPullRequestSchema.infer;
 
 /**
- * watch.json: for each repo ("owner/name"), the bot's open pull requests the watcher has seen, by number. Closed
- * pull requests are dropped, so the file doesn't grow forever. For example:
+ * watch.json: for each repo ("owner/name"), the bot's open pull requests the watcher has seen, by number. A pull
+ * request that was merged or closed is dropped by the next check that finds nothing new, which is the one that reports
+ * it, so the file doesn't grow forever. For example:
  *
  * ```json
  * {
@@ -135,15 +140,27 @@ async function waitForFeedback(
       const checked = await check(session, watchFile);
       // Save what this check saw before stopping on its error, so a failed check doesn't lose earlier ones.
       const saved = await saveWatchFile(path, watchFile);
-      const { found, pullRequests } = yield* checked;
+      const { found, pullRequests, gone } = yield* checked;
       yield* saved;
       if (found !== undefined) return Result.ok(found);
       // Only after looking for feedback, so reading the statuses never delays a review that's already there.
-      const statuses = onNothingNew === undefined ? undefined : await statusReader.read();
+      const [statuses, finished] =
+        onNothingNew === undefined
+          ? [undefined, []]
+          : await Promise.all([statusReader.read(), readFinished(session, gone)]);
+      if (gone.length > 0) {
+        forget(watchFile, repo, gone);
+        yield* await saveWatchFile(path, watchFile);
+      }
       const withStatus = pullRequests.map((pull) => ({ ...pull, status: statuses?.get(pull.number) ?? null }));
       const numbers = pullRequests.map(({ number }) => number);
       await waiting.untilNextCheck(numbers, (nextCheckInSeconds) => {
-        onNothingNew?.({ pullRequests: withStatus, nextCheckInSeconds, eventStreams: waiting.eventStreams });
+        onNothingNew?.({
+          pullRequests: withStatus,
+          finished,
+          nextCheckInSeconds,
+          eventStreams: waiting.eventStreams,
+        });
       });
     }
   };
@@ -156,12 +173,13 @@ async function waitForFeedback(
 
 /**
  * One check of every open pull request the bot opened; updates `watchFile` with what it saw and reports. Returns those
- * pull requests, and the new feedback, if there is any.
+ * pull requests, the new feedback, if there is any, and the numbers of the ones that are `gone`: seen before, and no
+ * longer open.
  */
 async function check(
   session: BotSession,
   watchFile: WatchFile,
-): Promise<Result<{ pullRequests: OpenPullRequest[]; found: NewFeedback | undefined }, WatchError>> {
+): Promise<Result<{ pullRequests: OpenPullRequest[]; found: NewFeedback | undefined; gone: number[] }, WatchError>> {
   return Result.gen(async function* () {
     const { github, owner, name, repo, log } = session;
     const data = yield* Result.await(
@@ -185,9 +203,10 @@ async function check(
       // A pull request opened since the last check starts with nothing seen.
       seen: before[String(pull.number)] ?? { updatedAt: '', reportedCommentIds: [] },
     }));
-    // Only open pull requests are kept, so the file doesn't grow forever. Each keeps its record until it has been read
-    // again, so a check that fails partway doesn't make the watcher forget it.
-    const now = Object.fromEntries(looks.map(({ pull, seen }) => [String(pull.number), seen]));
+    const gone = Object.entries(before).filter(([number]) => !mine.some((pull) => String(pull.number) === number));
+    // Each keeps its record until it has been read again, so a check that fails partway doesn't make the watcher forget
+    // it. The ones that are gone stay until they're reported (see `waitForFeedback`).
+    const now = Object.fromEntries([...gone, ...looks.map(({ pull, seen }) => [String(pull.number), seen] as const)]);
     watchFile[repo] = now;
     let found: NewFeedback | undefined;
     for (const { pull, seen } of looks) {
@@ -198,8 +217,19 @@ async function check(
       if (found !== undefined) break;
     }
     if (found === undefined) log.debug(`Nothing new on ${count(mine.length, 'open pull request')}`);
-    return Result.ok({ found, pullRequests: mine.map(({ number, title }) => ({ number, title })) });
+    return Result.ok({
+      found,
+      pullRequests: mine.map(({ number, title }) => ({ number, title })),
+      gone: gone.map(([number]) => Number(number)),
+    });
   });
+}
+
+/** Drops the records of these pull requests. */
+function forget(watchFile: WatchFile, repo: string, numbers: number[]): void {
+  watchFile[repo] = Object.fromEntries(
+    Object.entries(watchFile[repo] ?? {}).filter(([number]) => !numbers.includes(Number(number))),
+  );
 }
 
 /**
