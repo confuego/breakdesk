@@ -39,6 +39,8 @@ Then look through `docs/adr/` for one that already covers it. If there is one, g
   depends on it: reading the docs isn't enough to get those right.
 - **Run each serious option on something of ours,** such as our `orders` table, and keep what it printed or generated.
   Readers compare options faster from real output than from a description. If an option isn't worth running, write down why.
+  Run it in a throwaway container, with made-up data and no real passwords or keys: a package you're only trying
+  out can read whatever it can reach.
 - **List what each option would change here:** the files in each package, the steps in CI, and anything new to run.
 - **Ask the person** about anything that turns on their taste, money or risk. Don't write a guess down as a decision.
 
@@ -100,7 +102,10 @@ Facts that would make another option better, each specific enough to notice when
 - Give one concrete example for each pattern or rule, with made-up data.
 - Keep it as short as the decision allows. Most of ours are 40 to 115 lines. Instructions for doing something, such as how
   to restore a backup, go on their own page in `docs/`, with a link from the ADR.
-- **Never describe a security gap that's still open.** This repo is public. Tell the person instead.
+- **Before you paste output, take out** passwords, keys, connection strings, and the names of real people and computers
+  (a path such as `/home/<name>` has one). This repo is public.
+- **Never describe a security gap that's still open,** for the same reason. Tell the person instead. That includes "How
+  we'll check it's followed": if a security rule has no check yet, leave that out of the ADR.
 
 ## 4. Check it
 
