@@ -81,6 +81,8 @@ export class BreakdeskWorld extends QuickPickleWorld {
   gatewayData: GatewayData | undefined;
   /** Name of this scenario's database, so the After hook can drop it. */
   dbName: string | undefined;
+  /** What the last run of the gateway's migrations returned: the names it applied, or why it failed. */
+  migrationRun: Awaited<ReturnType<GatewayData['migrate']>> | undefined;
   /** The order the scenario is about. Generated: feature files describe orders, they don't name them. */
   orderId: string | undefined;
   /** The last call to Claude the scenario saved: its `request_id` in the `requests` table. Postgres makes it. */
@@ -133,6 +135,13 @@ export class BreakdeskWorld extends QuickPickleWorld {
   requireGatewayData(): GatewayData {
     if (!this.gatewayData) throw new Error('No database: tag the feature or scenario with @postgres');
     return this.gatewayData;
+  }
+
+  /** Why the last run of the gateway's migrations failed. */
+  requireMigrationFailure() {
+    if (this.migrationRun === undefined) throw new Error('No migrations have run: use "the gateway\'s migrations run"');
+    if (this.migrationRun.ok) throw new Error('The migrations did not fail');
+    return this.migrationRun.error;
   }
 
   requireOrderId(): string {

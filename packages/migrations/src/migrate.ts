@@ -18,7 +18,10 @@ export async function setMigrationTimeouts(db: Kysely<unknown>): Promise<void> {
   await sql`SET LOCAL statement_timeout = '60s'`.execute(db);
 }
 
-/** A migration failed, or the migrations folder holds something that isn't one. Nothing was applied. */
+/**
+ * A migration failed, or the migrations folder holds something that isn't one. The failed migration changed nothing.
+ * The ones this run applied before it stay applied, and the message names them.
+ */
 export class MigrationFailed extends Error {
   override readonly name = 'MigrationFailed';
   /** The migration (file name without extension) that failed, if the failure belongs to one. */
@@ -31,7 +34,9 @@ export class MigrationFailed extends Error {
 }
 
 /**
- * Applies every pending migration in `folder`, in one transaction: on failure nothing is applied.
+ * Applies every pending migration in `folder`, each in its own transaction, so one can use an enum value that the one
+ * before it added. Stops at the first that fails: that one changes nothing, and those before it stay applied. Running it
+ * again starts at the one that failed.
  * Returns the names of the migrations it applied (none if the database was up to date).
  * Every file in the folder is a migration, named by its file name and applied in name order.
  *
@@ -69,13 +74,19 @@ export async function migrate<DB>(
     // Always named. Without it, Kysely takes a table of this name in any schema for its own, then can't read it.
     migrationTableSchema: schema,
   });
-  const { error, results = [] } = await migrator.migrateToLatest();
-  if (error !== undefined) {
-    const failed = results.find((r) => r.status === 'Error')?.migrationName;
-    const message = `Migration ${failed ?? '(before any ran)'} failed`;
-    return { ok: false, error: new MigrationFailed(message, failed, error) };
+  const applied: string[] = [];
+  while (true) {
+    // Applies the next pending migration in a transaction of its own, or none when the database is up to date.
+    const { error, results = [] } = await migrator.migrateUp();
+    if (error !== undefined) {
+      const failed = results.find((r) => r.status === 'Error')?.migrationName;
+      const what = failed === undefined ? "Couldn't start the next migration" : `Migration ${failed} failed`;
+      const kept = applied.length > 0 ? `. Applied before it, and kept: ${applied.join(', ')}` : '';
+      return { ok: false, error: new MigrationFailed(`${what}${kept}`, failed, error) };
+    }
+    if (results.length === 0) return { ok: true, value: applied };
+    applied.push(...results.map((r) => r.migrationName));
   }
-  return { ok: true, value: results.map((r) => r.migrationName) };
 }
 
 /**
