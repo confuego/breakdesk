@@ -13,6 +13,9 @@ import type { ColumnType, InsertType, SelectType, UpdateType } from 'kysely';
  *   Narrow<Allocations, { allocation_id: GeneratedAlways<string> }>           // error: it reads as a number
  *   Narrow<Orders, { side: ColumnType<Side, string, string> }>                // error: it would accept any string
  *   Narrow<Orders, { side: ColumnType<'BUY', Side, Side> }>                   // error: it can read as 'SELL' too
+ *
+ * It can't refuse `never` or `any`, because both pass any type check. oxlint refuses `any` written in schema.ts, and a
+ * reviewer looks for `never` there.
  */
 export type Narrow<
   Table,
