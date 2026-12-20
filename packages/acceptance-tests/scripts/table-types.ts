@@ -1,0 +1,58 @@
+// Writes each data package's table types from a database that has only our migrations applied
+// (docs/adr/0009-generated-database-types.md). It starts the same throwaway Postgres as the tests, so it needs Docker
+// and no secret, and never connects to a shared database.
+//
+//   pnpm --filter @breakdesk/acceptance-tests table-types            # write the files
+//   pnpm --filter @breakdesk/acceptance-tests table-types --verify   # fail if a file is out of date (CI runs this)
+import { fileURLToPath } from 'node:url';
+import { Command } from 'commander';
+import { Cli } from 'kysely-codegen';
+import { startTestPostgres, withDatabase } from '../src/test-postgres.ts';
+
+const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
+
+/** One data package's generated file, and what its connection returns for each kind of column. */
+interface TablesFile {
+  /** From the repo's root. */
+  outFile: string;
+  /** The Postgres schema its tables are in. */
+  schema: string;
+  /**
+   * The TypeScript type for a Postgres type, where the package's connection doesn't return pg's default. Keep it in step
+   * with the connection's type parsers: kysely-codegen can't see them.
+   */
+  typeMapping: Record<string, string>;
+}
+
+const files: TablesFile[] = [
+  // OmsData.connect reads a bigint (int8) as a number.
+  { outFile: 'packages/oms-data/src/tables.generated.ts', schema: 'public', typeMapping: { int8: 'number' } },
+];
+
+const { verify } = new Command()
+  .description("Write each data package's table types from a freshly migrated throwaway database.")
+  .option('--verify', 'write nothing, and fail if a file differs from what would be written', false)
+  .parse()
+  .opts<{ verify: boolean }>();
+
+const postgres = await startTestPostgres();
+try {
+  const url = withDatabase(postgres.adminUrl, postgres.templateDb);
+  for (const file of files) {
+    // Throws when --verify finds a difference, after logging it.
+    await new Cli().generate({
+      url,
+      dialect: 'postgres',
+      outFile: `${workspaceRoot}${file.outFile}`,
+      defaultSchemas: [file.schema],
+      // Only this schema's tables, and not Kysely's own tables that record which migrations ran.
+      includePattern: `${file.schema}.*`,
+      excludePattern: `${file.schema}.kysely_migration*`,
+      typeMapping: file.typeMapping,
+      verify,
+      logLevel: 'info',
+    });
+  }
+} finally {
+  await postgres.container.stop();
+}

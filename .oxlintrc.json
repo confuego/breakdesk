@@ -83,7 +83,7 @@
       }
     ]
   },
-  "ignorePatterns": ["node_modules", "dist", "coverage", "study", "python"],
+  "ignorePatterns": ["node_modules", "dist", "coverage", "study", "python", "**/*.generated.ts"],
   "overrides": [
     {
       "files": ["packages/*-data/**", "packages/migrations/**"],
