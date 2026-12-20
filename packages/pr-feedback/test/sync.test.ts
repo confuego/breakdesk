@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { simpleGit } from 'simple-git';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { github, pr, repo } from './harness.ts';
+import { github, pr, repo, workedOn } from './harness.ts';
 
 // The harness puts fake `gh` and `git` first on PATH; sync needs the real git.
 const realPath = process.env['PATH'] ?? '';
@@ -156,6 +156,15 @@ describe('once the merge is reviewed', () => {
     expect(JSON.parse(stdout)).toEqual({ status: 'updated', head, folder: null });
     await git(clone, 'fetch', '-q', 'origin');
     expect(await git(clone, 'rev-parse', `${head}^{tree}`)).toBe(tree);
+  });
+
+  test('it is noted as worked on by this Claude session, but only once GitHub has merged', async () => {
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'session-1');
+    await push('main', 'new.txt', 'new on main\n');
+    const { tree } = await firstRun();
+    expect(workedOn()).toEqual([]);
+    await pr('sync', '12', '--reviewed', tree);
+    expect(workedOn()).toEqual([{ branch, session: 'session-1' }]);
   });
 
   test('its folder here is brought up to date', async () => {

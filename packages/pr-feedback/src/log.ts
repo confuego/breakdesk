@@ -21,8 +21,8 @@ export type { Logger } from 'pino';
 const LevelSchema = type("'debug' | 'info' | 'warn' | 'error'");
 
 /**
- * pr-feedback's folder for its log files and the watcher's record (`watch.json`): `$XDG_STATE_HOME/pr-feedback`,
- * or ~/.local/state/pr-feedback.
+ * pr-feedback's folder for its log files, the watcher's record (`watch.json`) and the list of who worked on
+ * what (`worked-on.db`): `$XDG_STATE_HOME/pr-feedback`, or ~/.local/state/pr-feedback.
  */
 export function filesDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'pr-feedback');

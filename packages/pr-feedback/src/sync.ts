@@ -20,6 +20,7 @@ import {
 } from './errors.ts';
 import { BranchNameSchema, git, lines, listWorktrees, ShaSchema, worktreeState, type Sha } from './git.ts';
 import type { BotSession } from './github-app.ts';
+import { rememberBranch } from './worked-on.ts';
 
 /** What GitHub says about the pull request, as far as sync needs it. `repo` is null if a fork was deleted. */
 const PullRequestSchema = type({
@@ -104,6 +105,7 @@ export async function sync(
     // Only if someone pushed to the pull request in the last moment: their commit was there already, not added by this.
     if (merged.commit.tree.sha !== reviewed) return Result.err(unreviewed(number, merged.sha));
     log.info({ before: head, after: merged.sha }, `Updated #${number} with the latest ${pull.base.ref}`);
+    await rememberBranch(session, pull.head.ref);
     const folder = worktree === undefined ? null : await updateFolder(session, worktree, pull.head.ref, merged.sha);
     return done({ status: 'updated', head: merged.sha, folder });
   });

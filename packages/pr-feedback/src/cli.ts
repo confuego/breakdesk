@@ -3,7 +3,8 @@
 // from the bot rather than from you (AGENTS.md: a PR's author can't approve it).
 //
 //   pr-feedback gh pr create ...     gh, with the bot's token
-//   pr-feedback git push ...         git, with the bot's token for github.com and the bot as commit author
+//   pr-feedback git push ...         git, with the bot's token for github.com and the bot as commit author;
+//                                    a push by Claude is also noted on this computer (see worked-on.ts)
 //   pr-feedback token                print a token (one hour, this repo only)
 //   pr-feedback feedback 12          the review feedback on PR 12 to act on, as JSON (see feedback.ts)
 //   pr-feedback cleanup              delete branches and worktrees whose PR is finished (see cleanup.ts)
@@ -40,6 +41,7 @@ import { botFor, readSettings } from './settings.ts';
 import { setup } from './setup.ts';
 import { sync } from './sync.ts';
 import { watch } from './watch.ts';
+import { rememberPushes } from './worked-on.ts';
 
 /** `owner/repo` from a GitHub remote URL in any form git accepts (https, ssh, scp-style), or undefined. */
 function repoFromRemote(url: string): string | undefined {
@@ -150,7 +152,7 @@ function passThrough(
   name: string,
   description: string,
   stderr: Writable,
-  runAsBot: (session: BotSession, args: string[]) => number,
+  runAsBot: (session: BotSession, args: string[]) => number | Promise<number>,
 ) {
   return new Command(name)
     .description(description)
@@ -164,7 +166,7 @@ function passThrough(
       // Your arguments, not the ones pr-feedback adds (git's credential helper).
       session.log.info(`Running ${name} ${args[0] ?? ''} as ${session.author.name}`);
       session.log.debug({ args }, `${name} arguments`);
-      process.exitCode = runAsBot(session, args);
+      process.exitCode = await runAsBot(session, args);
     });
 }
 
@@ -196,18 +198,20 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
           // `gh auth git-credential`: it hands git your own saved gh login and ignores GH_TOKEN, so pushes would
           // silently go out as you instead of the bot.
           const helper = '!f() { echo username=x-access-token; echo "password=$PR_FEEDBACK_TOKEN"; }; f';
-          return run(
-            'git',
-            ['-c', 'credential.helper=', '-c', `credential.https://github.com.helper=${helper}`, ...args],
-            {
-              PR_FEEDBACK_TOKEN: session.token,
-              GIT_AUTHOR_NAME: session.author.name,
-              GIT_AUTHOR_EMAIL: session.author.email,
-              GIT_COMMITTER_NAME: session.author.name,
-              GIT_COMMITTER_EMAIL: session.author.email,
-            },
-            session,
-          );
+          const runGit = () =>
+            run(
+              'git',
+              ['-c', 'credential.helper=', '-c', `credential.https://github.com.helper=${helper}`, ...args],
+              {
+                PR_FEEDBACK_TOKEN: session.token,
+                GIT_AUTHOR_NAME: session.author.name,
+                GIT_AUTHOR_EMAIL: session.author.email,
+                GIT_COMMITTER_NAME: session.author.name,
+                GIT_COMMITTER_EMAIL: session.author.email,
+              },
+              session,
+            );
+          return args.includes('push') ? rememberPushes(session, runGit) : runGit();
         },
       ),
     );

@@ -7,9 +7,11 @@ import { http, HttpResponse } from 'msw';
 import { graphql } from 'msw/graphql';
 import { setupServer } from 'msw/node';
 import { generateKeyPairSync } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { PassThrough, Writable } from 'node:stream';
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { createProgram } from '../src/cli.ts';
@@ -127,6 +129,8 @@ beforeEach(async () => {
   stateHome = join(dir, `state-${crypto.randomUUID()}`);
   vi.stubEnv('XDG_STATE_HOME', stateHome);
   vi.stubEnv('PR_FEEDBACK_LOG', undefined);
+  // As if a person ran it, even when Claude runs the tests. worked-on.test.ts sets one.
+  vi.stubEnv('CLAUDE_CODE_SESSION_ID', undefined);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -194,4 +198,19 @@ export async function pr(...argv: string[]) {
     .filter((line) => line !== '')
     .map((line) => CallSchema.assert(JSON.parse(line)));
   return { stdout, stderr, exitCode, calls };
+}
+
+/** Which Claude session worked on which branch, as pr-feedback saved it (see worked-on.ts). */
+export function workedOn(): { branch: string; session: string }[] {
+  const path = stateFile(...repo.split('/'), 'worked-on.db');
+  if (!existsSync(path)) return [];
+  const file = new DatabaseSync(path, { readOnly: true });
+  try {
+    const rows = file.prepare('SELECT branch, session_id AS session FROM worked_on ORDER BY branch, session_id').all();
+    return type({ branch: 'string', session: 'string' })
+      .array()
+      .assert(rows.map((row) => ({ ...row })));
+  } finally {
+    file.close();
+  }
 }

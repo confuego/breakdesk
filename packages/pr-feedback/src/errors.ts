@@ -45,6 +45,9 @@ export class WatchFileNotSaved extends TaggedError('WatchFileNotSaved')<{
   message: string;
 }> {}
 
+/** pr-feedback couldn't save that a Claude session worked on a branch (see worked-on.ts). */
+export class WorkNotSaved extends TaggedError('WorkNotSaved')<{ path: string; cause: unknown; message: string }> {}
+
 /** Another `pr-feedback watch` is running for this repo on this computer (see watch-lock.ts). */
 export class WatcherAlreadyRunning extends TaggedError('WatcherAlreadyRunning')<{ repo: string; message: string }> {}
 
