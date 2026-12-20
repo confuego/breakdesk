@@ -217,9 +217,10 @@ step, and move both packages over. The rule about enums goes into AGENTS.md with
 - The generated files are left out of linting and formatting, and nobody edits them.
 - Two branches that each add a migration can conflict in the generated file. Generate it again after merging main.
 - Forgetting the line for an ID that Postgres picks costs an error when the code runs, not wrong data.
-- A migration that uses a new enum value, such as one that fills in old rows, must wait for the release after the one that
-  adds it, because `migrate()` runs all waiting migrations in one transaction. The tests don't catch this: they start
-  from a new database, where it works. In the cluster the deploy would fail, and change nothing.
+- Adding an enum value and using it, such as to fill in old rows, takes two migrations. Both can go in one release once
+  `migrate()` gives each migration its own transaction. Today it runs all waiting ones in one, so a PR that changes this
+  comes before the first enum. If the previous release can't handle the new value, the migration that uses it waits for the
+  release after ([ADR 2](0002-forward-only-migrations.md)).
 - The generator can't see a wrong setting: if a connection's setup changes and kysely-codegen's settings don't, the types
   are wrong and `--verify` still passes. A scenario in each package must read back a row with every kind of column it has.
 
