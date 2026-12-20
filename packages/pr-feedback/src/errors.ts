@@ -71,6 +71,9 @@ export class CommitCheckFailed extends TaggedError('CommitCheckFailed')<{
   message: string;
 }> {}
 
+/** Cleanup couldn't delete a finished pull request's log file. */
+export class LogNotDeleted extends TaggedError('LogNotDeleted')<{ path: string; cause: unknown; message: string }> {}
+
 /** `sync` was given a merge to go ahead with, but the pull request or its base branch has changed since. */
 export class ReviewOutOfDate extends TaggedError('ReviewOutOfDate')<{ message: string }> {}
 
