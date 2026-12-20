@@ -2,7 +2,7 @@
 import { type } from 'arktype';
 import { Client } from 'pg';
 import { expect, inject } from 'vitest';
-import { OWNER, connectionConfig } from '../postgres.global-setup.ts';
+import { OWNER, connectionConfig } from '../test-postgres.ts';
 import { Then } from '../steps.ts';
 import type { BreakdeskWorld } from '../world.ts';
 

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { type } from 'arktype';
 import { Client } from 'pg';
 import { expect, inject } from 'vitest';
-import { withDatabase } from '../postgres.global-setup.ts';
+import { withDatabase } from '../test-postgres.ts';
 import { Given, Then, When } from '../steps.ts';
 import type { BreakdeskWorld } from '../world.ts';
 

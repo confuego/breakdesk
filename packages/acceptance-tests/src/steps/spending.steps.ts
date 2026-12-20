@@ -2,7 +2,7 @@
 import type { RequestEnd, StartedRequest, Tokens } from '@breakdesk/gateway-data';
 import { Client } from 'pg';
 import { expect, inject } from 'vitest';
-import { connectionConfig } from '../postgres.global-setup.ts';
+import { connectionConfig } from '../test-postgres.ts';
 import { Given, Then, When } from '../steps.ts';
 import type { BreakdeskWorld } from '../world.ts';
 
