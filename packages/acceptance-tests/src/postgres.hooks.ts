@@ -12,7 +12,8 @@ import { Before, After } from 'quickpickle';
 import { GatewayData } from '@breakdesk/gateway-data';
 import { OmsData } from '@breakdesk/oms-data';
 import { BreakdeskWorld } from './world.ts';
-import { OWNER, connectionConfig, type PostgresInfo } from './postgres.global-setup.ts';
+import type { PostgresInfo } from './postgres.global-setup.ts';
+import { OWNER, connectionConfig } from './test-postgres.ts';
 import { Seed } from './seed.ts';
 
 const sharedSeeds = fileURLToPath(new URL('./seeds/', import.meta.url));
