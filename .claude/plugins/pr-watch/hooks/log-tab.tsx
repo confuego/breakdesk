@@ -13,15 +13,16 @@ const LOG_EVERY = 1000;
 /**
  * How a line of each level looks: the mark before it, the same as pr-feedback's own in a terminal, its colour from the
  * theme, and whether it's bold. A step keeps the theme's text colour, so it's easy to read; detail below a step is dim.
+ * A fatal line is also in capitals, so it still stands out from an error line that the pointer has made bold.
  */
 const LOOKS = {
-  trace: { mark: '· ', color: 'inactive', bold: false },
-  debug: { mark: '· ', color: 'inactive', bold: false },
-  info: { mark: '', color: 'text', bold: false },
-  warning: { mark: '⚠ ', color: 'warning', bold: false },
-  error: { mark: '✖ ', color: 'error', bold: false },
-  fatal: { mark: '✖ ', color: 'error', bold: true },
-} as const satisfies Record<LogLine['level'], { mark: string; color: ThemeKey; bold: boolean }>;
+  trace: { mark: '· ', color: 'inactive', bold: false, capitals: false },
+  debug: { mark: '· ', color: 'inactive', bold: false, capitals: false },
+  info: { mark: '', color: 'text', bold: false, capitals: false },
+  warning: { mark: '⚠ ', color: 'warning', bold: false, capitals: false },
+  error: { mark: '✖ ', color: 'error', bold: false, capitals: false },
+  fatal: { mark: '✖ ', color: 'error', bold: true, capitals: true },
+} as const satisfies Record<LogLine['level'], { mark: string; color: ThemeKey; bold: boolean; capitals: boolean }>;
 
 /** The rows below the log's lines: an empty one and the page buttons. */
 const BUTTONS_ROWS = 2;
@@ -80,7 +81,7 @@ export async function drawLog(
               {time !== null && <Text color="inactive">{`${time}  `}</Text>}
               <Text color={LOOKS[level].color} weight={LOOKS[level].bold ? 'bold' : undefined}>
                 {LOOKS[level].mark}
-                {message}
+                {shown(level, message)}
               </Text>
             </Text>
           </Box>
@@ -115,7 +116,12 @@ async function showPage($: EngineInterface, page: LogPage): Promise<void> {
  * text is for counting the rows it takes.
  */
 function asText({ time, level, message: words }: LogLine): string {
-  return `${time === null ? '' : `${time}  `}${LOOKS[level].mark}${words}`;
+  return `${time === null ? '' : `${time}  `}${LOOKS[level].mark}${shown(level, words)}`;
+}
+
+/** A line's message as its level shows it: in capitals for a fatal line. */
+function shown(level: LogLine['level'], message: string): string {
+  return LOOKS[level].capitals ? message.toUpperCase() : message;
 }
 
 /** The last of `lines` that fit in `rows` rows of `columns` characters; the newest one even if it doesn't fit. */

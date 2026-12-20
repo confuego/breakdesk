@@ -109,7 +109,7 @@ test("each of pino's six levels has its own look, and a line without a level is 
     (await panel.findAll({ type: 'Text', text: words })).map(({ props }) => [props['color'], props['weight']]);
   expect(await looks('· a trace')).toContainEqual(['inactive', undefined]);
   expect(await looks('· a debug')).toContainEqual(['inactive', undefined]);
-  expect(await looks('✖ a fatal')).toContainEqual(['error', 'bold']);
+  expect(await looks('✖ A FATAL')).toContainEqual(['error', 'bold']);
   expect(await looks('no level')).toContainEqual(['text', undefined]);
 });
 
