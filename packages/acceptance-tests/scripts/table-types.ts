@@ -4,12 +4,12 @@
 //
 //   pnpm --filter @breakdesk/acceptance-tests table-types            # write the files
 //   pnpm --filter @breakdesk/acceptance-tests table-types --verify   # fail if a file is out of date (CI runs this)
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { Command } from 'commander';
 import { Cli } from 'kysely-codegen';
 import { startTestPostgres, withDatabase } from '../src/test-postgres.ts';
 
-const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const workspaceRoot = join(import.meta.dirname, '../../..');
 
 /** One data package's generated file, and what its connection returns for each kind of column. */
 interface TablesFile {
@@ -43,7 +43,7 @@ try {
     await new Cli().generate({
       url,
       dialect: 'postgres',
-      outFile: `${workspaceRoot}${file.outFile}`,
+      outFile: join(workspaceRoot, file.outFile),
       defaultSchemas: [file.schema],
       // Only this schema's tables, and not Kysely's own tables that record which migrations ran.
       includePattern: `${file.schema}.*`,
