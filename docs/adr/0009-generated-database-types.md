@@ -8,8 +8,12 @@
 
 kysely-codegen, an open source tool, writes the TypeScript types for our tables from a database that has only our
 migrations applied, and CI fails when they're out of date. A column with a fixed list of values becomes a Postgres enum (a
-type that allows only those values), so the list is written once. The main cost is one line of ours for each ID that
-Postgres picks. Without it, code that sets the ID compiles, and fails when it runs.
+type that allows only those values), so the list is written once.
+
+The main cost is about IDs. Postgres picks the ID of each new allocation and each new gateway request, by counting up. Our
+code must leave that ID out: if it sets one, Postgres refuses the row. kysely-codegen only marks such an ID as optional, so
+code that sets it still compiles, and the mistake shows up when it runs. To make the compiler catch it, we add one line to
+`schema.ts` for each of these IDs. There are two today: `allocation_id` and `request_id`.
 
 ## Context
 
@@ -132,6 +136,37 @@ What each package and CI would have:
 | CI step 1: start a throwaway Postgres, run our migrations | no           | a script of ours                           | a script of ours                            |
 | CI step 2: compare with the committed types               | no           | `--verify` fails and prints the difference | generate again, then `git diff`             |
 
+### How the types work with ArkType
+
+ArkType checks data from outside the program, such as a request. Our own rows don't need it: Postgres and Kysely's types
+cover them. No ArkType schema repeats a table's columns or lists today, so this didn't decide between the tools.
+
+|                                                                  | kysely-codegen       | Kanel                                                 |
+| ---------------------------------------------------------------- | -------------------- | ----------------------------------------------------- |
+| Does it write schemas that check data when the program runs?     | No                   | Only for Zod, another checking library, with a plugin |
+| Does an ID that ArkType checked as a string fit the column type? | Yes, it's a `string` | No, each table's ID has a type of its own             |
+
+When a schema does need a list that the database has, ArkType can compare the two. This doesn't compile if a value is
+missing or extra:
+
+```ts
+const SideSchema = type.declare<Side>().type("'BUY' | 'SELL'"); // Side is the generated type
+```
+
+We could write an ArkType plugin for Kanel. Its Zod plugin is about 600 lines, and Kanel's author
+[expects one for ArkType to be fairly trivial](https://github.com/kristiandupont/kanel/issues/771). We'd have to look
+after it, and nothing would use its schemas yet.
+
+### Whether kysely-codegen is still looked after
+
+Its last release, and the last change merged into it, were on 16 February 2026. We found no reason given. One person, its
+author, makes every release, and the two before that were in May and September 2025. They're still active: on 11 December
+2026 they opened [a large pull request of fixes](https://github.com/RobinBlomberg/kysely-codegen/pull/332). Fixes from other
+people are waiting.
+
+If it stops for good, the version we pin keeps working until a new Postgres or TypeScript breaks it. Moving to Kanel would
+then mean new settings and changes to `schema.ts`, but no change to the tables.
+
 ### How a column with a fixed list of values is stored
 
 | Option                     | Do the generated types have the list? | How do we add a value?                                | How do we remove one?               |
@@ -166,6 +201,12 @@ Tested on 2026-12-19 and 2026-12-20, on Postgres 18 with our own migrations, Kys
 - **`--type-mapping` sets the type for a kind of column**, such as `number` for `bigint`. Two others don't work well
   for us, and we don't need them: `--date-parser string` changed nothing for our `timestamptz` column, and `--overrides`
   printed errors with TypeScript 7.
+- **A settings file in TypeScript crashes kysely-codegen** with TypeScript 7 ("typescript.findConfigFile is not a
+  function"). A `.json` one works.
+- **`--runtime-enums` isn't usable here.** It writes TypeScript `enum`s, which would exist when the program runs, but Node
+  refuses to run that file the way we start the gateway ("TypeScript enum is not supported in strip-only mode").
+- **`type.declare` catches a list that differs**, with ArkType 3.0.5: leaving out `SELL` and adding `HOLD` both failed to
+  compile.
 - **Our code works on enum columns as it is.** We turned `side` and both `status` columns into enums in a copy of `main`,
   and all 113 tests passed.
 - **A `timestamptz` can be read as text**, and `Temporal.Instant.from` accepts that text.
@@ -202,7 +243,8 @@ we don't have.
   type AllocationsTable = Narrow<Allocations, { allocation_id: GeneratedAlways<number> }>;
   ```
 
-- **kysely-codegen's settings say what each package's connection returns.** A package that reads `bigint` as a number says
+- **kysely-codegen's settings are in a `.json` file**, because a `.ts` one crashes it with TypeScript 7.
+- **Those settings say what each package's connection returns.** A package that reads `bigint` as a number says
   so in both places. A time is read as text and turned into a `Temporal.Instant`, because AGENTS.md doesn't allow `Date`.
 - **CI runs `kysely-codegen --verify` for each package.** This is its own CI step, not a scenario. CI also runs main's
   scenarios on each PR's new tables, and there main's types are meant to be older.
@@ -238,7 +280,10 @@ None of these checks exist yet. The PRs that move the packages over add the firs
 
 ## What would change this decision
 
-- kysely-codegen goes a year without a release, or doesn't support the Postgres or TypeScript version we move to.
+- kysely-codegen goes a year without a release, which would be on 16 February 2027, or doesn't support the Postgres or
+  TypeScript version we move to.
 - We get many IDs that Postgres picks, and the line for one is forgotten more than once. Kanel needs no such line.
+- We need to check outside data that has the same shape as our tables, such as imported orders. Kanel with an ArkType
+  plugin could generate those schemas.
 - We often need to remove values from a list. Text with a `CHECK` is easier to shorten.
 - We stop using Kysely.
