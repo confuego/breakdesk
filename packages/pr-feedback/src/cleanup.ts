@@ -19,6 +19,7 @@ import type { BotSession } from './github-app.ts';
 import type { Logger } from './log.ts';
 import {
   type Action,
+  type Cleaned,
   type CleanupError,
   type CleanupReport,
   type DetachedWorktree,
@@ -33,11 +34,12 @@ import {
 export async function cleanUp(
   session: BotSession,
   { dryRun }: { dryRun: boolean },
-): Promise<Result<Action[], CleanupError>> {
+): Promise<Result<Cleaned, CleanupError>> {
   return Result.gen(async function* () {
-    const actions = decide(yield* Result.await(read(session)));
+    const facts = yield* Result.await(read(session));
+    const actions = decide(facts);
     if (!dryRun) yield* Result.await(act(actions, session.log));
-    return Result.ok(actions);
+    return Result.ok({ actions, onGitHub: facts.onGitHub });
   });
 }
 
@@ -52,8 +54,8 @@ export function describe(action: Action, { dryRun }: { dryRun: boolean }): strin
   return `Kept ${action.name}: ${explain(action.reason)}`;
 }
 
-/** The actions for a program to read: what was removed, and what was kept and why. In a dry run, what would be. */
-export function report(actions: Action[], { dryRun }: { dryRun: boolean }): CleanupReport {
+/** What cleanup did, for a program to read: what was removed, and what was kept and why. In a dry run, what would be. */
+export function report({ actions, onGitHub }: Cleaned, { dryRun }: { dryRun: boolean }): CleanupReport {
   const removed: CleanupReport['removed'] = [];
   const kept: CleanupReport['kept'] = [];
   for (const action of actions) {
@@ -61,7 +63,7 @@ export function report(actions: Action[], { dryRun }: { dryRun: boolean }): Clea
     if (action.kind === 'keep') kept.push({ text, pullRequests: action.pullRequests });
     else removed.push({ text, pullRequests: [action.pullRequest] });
   }
-  return { removed, kept };
+  return { removed, kept, onGitHub };
 }
 
 /** The words for each reason to keep something. TypeScript checks every reason has them. */
@@ -173,7 +175,7 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
     const defaultBranch = yield* Result.await(defaultBranchOf(session));
     const here = (yield* Result.await(git('.', ['rev-parse', '--show-toplevel']))).trim();
     const branches = yield* Result.await(localBranches());
-    const onGitHub = lines(
+    const remoteBranches = lines(
       yield* Result.await(git('.', ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin'])),
     );
     const [main, ...others] = yield* Result.await(listWorktrees());
@@ -182,9 +184,10 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
     const removable = others.filter((worktree) => worktree.path !== here);
     const checkedOut = branches.filter((branch) => pinned.some((worktree) => worktree?.branch === branch.name));
 
+    const isOnGitHub = ({ name }: { name: BranchName }) => remoteBranches.includes(`origin/${name}`);
     const goneBranches: GoneBranch[] = [];
     for (const branch of branches) {
-      if (branch.name === defaultBranch || onGitHub.includes(`origin/${branch.name}`)) continue;
+      if (branch.name === defaultBranch || isOnGitHub(branch)) continue;
       log.info(`Checking ${branch.name}, which isn't on GitHub, against its pull requests`);
       const listed = removable.find((worktree) => worktree.branch === branch.name);
       const pullRequests = yield* Result.await(pullRequestsForBranch(session, branch.name));
@@ -207,7 +210,12 @@ async function read(session: BotSession): Promise<Result<Facts, CleanupError>> {
       });
     }
 
-    return Result.ok({ checkedOut: checkedOut.map((branch) => branch.name), goneBranches, detachedWorktrees });
+    return Result.ok({
+      checkedOut: checkedOut.map((branch) => branch.name),
+      onGitHub: branches.filter((branch) => isOnGitHub(branch)).map((branch) => branch.name),
+      goneBranches,
+      detachedWorktrees,
+    });
   });
 }
 
