@@ -56,6 +56,7 @@ test('with --progress, prints one line of JSON for each check that finds nothing
   const nothingNew = {
     checked: {
       pullRequests: [{ number: 28, title: 'Pull request 28', status: null }],
+      finished: [],
       nextCheckInSeconds: 0.01,
       eventStreams: 'no-access',
     },

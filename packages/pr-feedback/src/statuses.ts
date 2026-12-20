@@ -3,9 +3,9 @@
 // reviews: if GitHub doesn't answer this one, the watcher (watch.ts) carries on without it.
 import { type } from 'arktype';
 import { Result } from 'better-result';
-import { once } from 'node:events';
 import { GitHubRequestFailed, UnexpectedGitHubResponse } from './errors.ts';
 import type { BotSession } from './github-app.ts';
+import { withTimeLimit } from './time-limit.ts';
 
 /** The last commit's CI checks, taken together. `none` when it has no checks. */
 export type Ci = 'none' | 'running' | 'passed' | 'failed' | 'unknown';
@@ -92,15 +92,8 @@ async function readStatuses({
   repo,
 }: BotSession): Promise<Result<Map<number, PullRequestStatus>, GitHubRequestFailed | UnexpectedGitHubResponse>> {
   const data = await Result.tryPromise({
-    try: (): Promise<unknown> => {
-      const signal = AbortSignal.timeout(TIMEOUT_MS);
-      // The signal only cancels the request itself. Octokit may renew the bot's token first, and it treats an answer
-      // cut off halfway as an empty one. So this also fails by itself when the time is up.
-      const timeIsUp = once(signal, 'abort').then(() => {
-        signal.throwIfAborted();
-      });
-      return Promise.race([timeIsUp, github.graphql(statusesQuery, { owner, name, request: { signal } })]);
-    },
+    try: (): Promise<unknown> =>
+      withTimeLimit(TIMEOUT_MS, (signal) => github.graphql(statusesQuery, { owner, name, request: { signal } })),
     catch: (cause) =>
       new GitHubRequestFailed({ cause, message: `Couldn't read the pull requests' CI and review status on ${repo}` }),
   });

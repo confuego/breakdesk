@@ -14,6 +14,8 @@ export type PullRequest = typeof PullRequestSchema.infer;
 export type Facts = {
   /** Branches checked out in this folder or in the main worktree, which must stay. */
   checkedOut: BranchName[];
+  /** Local branches that are still on GitHub, which are left alone. */
+  onGitHub: BranchName[];
   /** Local branches that are gone from GitHub, other than the default branch. */
   goneBranches: GoneBranch[];
   /**
@@ -63,6 +65,14 @@ export type Action =
 export type ReportLine = { text: string; pullRequests: number[] };
 
 /** What `cleanup --json` prints. */
-export type CleanupReport = { removed: ReportLine[]; kept: ReportLine[] };
+export type CleanupReport = {
+  removed: ReportLine[];
+  kept: ReportLine[];
+  /** Local branches it left alone because they're still on GitHub. People aren't told, because most are in review. */
+  onGitHub: BranchName[];
+};
+
+/** What cleanup did, and the local branches it left alone because they're still on GitHub. */
+export type Cleaned = { actions: Action[]; onGitHub: BranchName[] };
 
 export type CleanupError = GitCommandFailed | GitHubRequestFailed | UnexpectedGitHubResponse;

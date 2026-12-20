@@ -218,6 +218,7 @@ test('with --json, prints what was removed and what was kept, each with its pull
   const path = join(root, 'clone-done');
   await git(clone, 'worktree', 'add', '-q', path, 'feat/done');
   await finishedBranch('spike');
+  await finishedBranch('feat/in-review', { deleteOnOrigin: false });
   pullsByBranch['feat/done'] = [merged(12, done)];
   const { stdout, exitCode } = await pr('cleanup', '--json');
   expect(exitCode).toBe(0);
@@ -227,8 +228,9 @@ test('with --json, prints what was removed and what was kept, each with its pull
       { text: 'Deleted branch feat/done (PR #12)', pullRequests: [12] },
     ],
     kept: [{ text: 'Kept spike: no pull request was opened from it', pullRequests: [] }],
+    onGitHub: ['feat/in-review', 'main'],
   });
-  expect(await localBranches()).toEqual(['main', 'spike']);
+  expect(await localBranches()).toEqual(['feat/in-review', 'main', 'spike']);
 });
 
 test('a folder name with a space and a newline is read whole', async () => {
