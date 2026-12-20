@@ -74,9 +74,17 @@ export async function migrate<DB>(
     // Always named. Without it, Kysely takes a table of this name in any schema for its own, then can't read it.
     migrationTableSchema: schema,
   });
+  let pending: number;
+  try {
+    pending = (await migrator.getMigrations()).filter(({ executedAt }) => executedAt === undefined).length;
+  } catch (error) {
+    return { ok: false, error: new MigrationFailed("Couldn't read which migrations have run", undefined, error) };
+  }
   const applied: string[] = [];
-  while (true) {
-    // Applies the next pending migration in a transaction of its own, or none when the database is up to date.
+  // Runs at least once, even with nothing to apply: only a run makes Kysely check that the migrations the database has had
+  // are all still in the folder, in the same order.
+  for (let run = 0; run < Math.max(pending, 1); run++) {
+    // Applies the next pending migration in a transaction of its own, or none if another deploy applied it meanwhile.
     const { error, results = [] } = await migrator.migrateUp();
     if (error !== undefined) {
       const failed = results.find((r) => r.status === 'Error')?.migrationName;
@@ -84,9 +92,9 @@ export async function migrate<DB>(
       const kept = applied.length > 0 ? `. Applied before it, and kept: ${applied.join(', ')}` : '';
       return { ok: false, error: new MigrationFailed(`${what}${kept}`, failed, error) };
     }
-    if (results.length === 0) return { ok: true, value: applied };
     applied.push(...results.map((r) => r.migrationName));
   }
+  return { ok: true, value: applied };
 }
 
 /**

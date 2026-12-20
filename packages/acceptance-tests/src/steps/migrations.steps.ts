@@ -13,6 +13,9 @@ import type { BreakdeskWorld } from '../world.ts';
 
 const migrationsFolder = fileURLToPath(new URL('../../../gateway-data/src/migrations/', import.meta.url));
 
+/** A migration that's in no folder, as if a newer version of the gateway had brought it. */
+const NEWER_MIGRATION = '999-from-a-newer-version';
+
 const NamesSchema = type({ name: 'string' }).array();
 
 /** The names of the gateway's migrations, in the order they run. */
@@ -60,6 +63,13 @@ Given("the database refuses changes to the gateway's tables once they exist", as
   );
 });
 
+Given("a newer version has added a migration that this one doesn't have", async (world) => {
+  await asAdmin(
+    world,
+    `INSERT INTO gateway.kysely_migration (name, timestamp) VALUES ('${NEWER_MIGRATION}', '2099-01-01T00:00:00.000Z')`,
+  );
+});
+
 When("the database accepts changes to the gateway's tables again", async (world) => {
   await asAdmin(world, 'DROP EVENT TRIGGER refuse_change');
 });
@@ -93,4 +103,9 @@ Then('that run has applied every migration except the first', async (world) => {
 Then('running the migrations once more applies nothing', async (world) => {
   await runMigrations(world);
   expect(world.migrationRun).toEqual({ ok: true, value: [] });
+});
+
+Then("the run fails, and says which migration this version doesn't have", (world) => {
+  const { cause } = world.requireMigrationFailure();
+  expect(String(cause)).toContain(`${NEWER_MIGRATION} is missing`);
 });
