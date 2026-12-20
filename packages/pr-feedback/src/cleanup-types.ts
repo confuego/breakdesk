@@ -1,7 +1,7 @@
 // The types cleanup works with: the facts it reads from git and GitHub, the actions it decides on, and the checks
 // on what GitHub returns. Kept apart from cleanup.ts so that file holds only the steps.
 import { type } from 'arktype';
-import type { GitCommandFailed, GitHubRequestFailed, UnexpectedGitHubResponse } from './errors.ts';
+import type { GitCommandFailed, GitHubRequestFailed, LogNotDeleted, UnexpectedGitHubResponse } from './errors.ts';
 import { ShaSchema, type BranchName, type Sha, type Worktree } from './git.ts';
 
 /** A pull request, as far as cleanup needs it. */
@@ -23,7 +23,12 @@ export type Facts = {
    * `'not_on_github'` if the commit was never pushed.
    */
   detachedWorktrees: DetachedWorktree[];
+  /** The log files of pull requests that were merged or closed, oldest pull request first. */
+  finishedLogs: FinishedLog[];
 };
+
+/** A finished pull request's own log file (log.ts). */
+export type FinishedLog = { path: string; pullRequest: number };
 
 /**
  * A local branch that's gone from GitHub, with the pull requests opened from it and its worktree, if any. For each
@@ -58,6 +63,8 @@ export type KeepReason =
 export type Action =
   | { kind: 'removeWorktree'; path: string; pullRequest: number }
   | { kind: 'deleteBranch'; branch: BranchName; pullRequest: number }
+  /** One action for all the log files, so they take one line, however many there are. */
+  | { kind: 'deleteLogs'; logs: FinishedLog[] }
   /** `pullRequests` are the ones it was checked against, by number. Empty when there are none. */
   | { kind: 'keep'; name: string; reason: KeepReason; pullRequests: number[] };
 
@@ -70,9 +77,14 @@ export type CleanupReport = {
   kept: ReportLine[];
   /** Local branches it left alone because they're still on GitHub. People aren't told, because most are in review. */
   onGitHub: BranchName[];
+  /**
+   * The pull requests whose log files it deleted. Kept apart from `removed`, which the pr-watch plugin shows in a toast:
+   * the first cleanup after an upgrade can delete dozens of old logs, which nobody needs to be told about one by one.
+   */
+  deletedLogs: number[];
 };
 
 /** What cleanup did, and the local branches it left alone because they're still on GitHub. */
 export type Cleaned = { actions: Action[]; onGitHub: BranchName[] };
 
-export type CleanupError = GitCommandFailed | GitHubRequestFailed | UnexpectedGitHubResponse;
+export type CleanupError = GitCommandFailed | GitHubRequestFailed | UnexpectedGitHubResponse | LogNotDeleted;

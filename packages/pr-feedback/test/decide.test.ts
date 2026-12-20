@@ -29,6 +29,7 @@ function goneBranch(changes: Partial<GoneBranch>, checkedOut: BranchName[] = [])
     onGitHub: [],
     goneBranches: [{ name: branch, tip, pullRequests: [merged(12)], unchecked: [], worktree: undefined, ...changes }],
     detachedWorktrees: [],
+    finishedLogs: [],
   };
 }
 
@@ -110,6 +111,7 @@ describe('a worktree on no branch', () => {
     onGitHub: [],
     goneBranches: [],
     detachedWorktrees: [{ worktree: { ...worktree, clean }, pullRequests }],
+    finishedLogs: [],
   });
 
   test.each<[string, Facts, ReturnType<typeof decide>]>([

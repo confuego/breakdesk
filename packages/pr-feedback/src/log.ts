@@ -38,7 +38,12 @@ export type LogFor = { repo: string; pullRequest: number };
 export function logPath(logFor?: LogFor, env: NodeJS.ProcessEnv = process.env): string {
   return logFor === undefined
     ? join(filesDir(env), 'pr-feedback.log')
-    : join(filesDir(env), ...logFor.repo.split('/'), `pr-${logFor.pullRequest}.log`);
+    : join(repoFilesDir(logFor.repo, env), `pr-${logFor.pullRequest}.log`);
+}
+
+/** The folder of `repo` (`owner/name`) inside `filesDir`, which holds its pull requests' log files. */
+export function repoFilesDir(repo: string, env: NodeJS.ProcessEnv = process.env): string {
+  return join(filesDir(env), ...repo.split('/'));
 }
 
 /**

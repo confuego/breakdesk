@@ -1,12 +1,12 @@
 // `pr-feedback cleanup`, with real git: each test gets a fresh clone of a throwaway "origin" repo, and the fake
 // GitHub says which branches' pull requests are finished.
 import { http, HttpResponse } from 'msw';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { simpleGit } from 'simple-git';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { github, pr } from './harness.ts';
+import { github, pr, repo, stateFile } from './harness.ts';
 
 // The harness puts fake `gh` and `git` first on PATH; cleanup needs the real git.
 const realPath = process.env['PATH'] ?? '';
@@ -229,6 +229,7 @@ test('with --json, prints what was removed and what was kept, each with its pull
     ],
     kept: [{ text: 'Kept spike: no pull request was opened from it', pullRequests: [] }],
     onGitHub: ['feat/in-review', 'main'],
+    deletedLogs: [],
   });
   expect(await localBranches()).toEqual(['feat/in-review', 'main', 'spike']);
 });
@@ -289,4 +290,46 @@ test("a failing git command is reported with the command and git's reason", asyn
     /^pr-feedback: git fetch --prune origin failed: fatal: 'origin' does not appear to be a git repository/mu,
   );
   expect(exitCode).toBe(1);
+});
+
+/** Puts a file in this repo's log folder, and says what GitHub answers about each pull request. */
+async function logs(files: string[], states: Record<number, 'open' | 'closed' | 'error'>): Promise<void> {
+  await mkdir(stateFile(repo), { recursive: true });
+  for (const file of files) await writeFile(stateFile(repo, file), 'a line\n');
+  github.use(
+    http.get('https://api.github.com/repos/:owner/:repo/pulls/:number', ({ params }) => {
+      const number = Number(params['number']);
+      const state = states[number] ?? 'error';
+      if (state === 'error') return HttpResponse.json({ message: 'Server Error' }, { status: 500 });
+      return HttpResponse.json({ number, title: 'A change', state, merged: state === 'closed', head: { ref: 'x' } });
+    }),
+  );
+}
+
+describe("pull requests' log files", () => {
+  test("a finished pull request's log is deleted; an open one's, an unread one's and other files stay", async () => {
+    await logs(['pr-7.log', 'pr-12.log', 'pr-13.log', 'pr-14.log', 'watch.lock'], {
+      7: 'closed',
+      12: 'closed',
+      13: 'open',
+    });
+    const { stdout, stderr, exitCode } = await pr('cleanup');
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe('Deleted the log files of finished pull requests #7, #12\n');
+    expect(stderr).toMatch(/Couldn't read whether example-owner\/example-repo#14 was merged/u);
+    expect((await readdir(stateFile(repo))).toSorted()).toEqual(['pr-13.log', 'pr-14.log', 'watch.lock']);
+  });
+
+  test('with --json, they are listed apart from what was removed; a dry run deletes none', async () => {
+    await logs(['pr-12.log'], { 12: 'closed' });
+    const { stdout } = await pr('cleanup', '--json', '--dry-run');
+    expect(JSON.parse(stdout)).toEqual({ removed: [], kept: [], onGitHub: ['main'], deletedLogs: [12] });
+    expect(await readdir(stateFile(repo))).toEqual(['pr-12.log']);
+  });
+
+  test('with no log folder yet, there is nothing to clean up', async () => {
+    const { stdout, exitCode } = await pr('cleanup');
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe('Nothing to clean up.\n');
+  });
 });
