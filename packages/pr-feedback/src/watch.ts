@@ -90,8 +90,8 @@ type SeenPullRequest = typeof SeenPullRequestSchema.infer;
 
 /**
  * watch.json: for each repo ("owner/name"), the bot's open pull requests the watcher has seen, by number. A pull
- * request that was merged or closed is dropped by the next check that finds nothing new, which is the one that reports
- * it, so the file doesn't grow forever. For example:
+ * request that was merged or closed is dropped, so the file doesn't grow forever: with `--progress`, by the check that
+ * reports it (see finished.ts); without, by the next check that finds nothing new. For example:
  *
  * ```json
  * {
@@ -148,8 +148,11 @@ async function waitForFeedback(
         onNothingNew === undefined
           ? [undefined, []]
           : await Promise.all([statusReader.read(), readFinished(session, gone)]);
-      if (gone.length > 0) {
-        forget(watchFile, repo, gone);
+      // Without --progress, nothing reports them, so they're forgotten straight away. With it, only the ones GitHub said
+      // were merged or closed are, so one that's open after all, or couldn't be read, keeps its record.
+      const done = onNothingNew === undefined ? gone : finished.map(({ number }) => number);
+      if (done.length > 0) {
+        forget(watchFile, repo, done);
         yield* await saveWatchFile(path, watchFile);
       }
       const withStatus = pullRequests.map((pull) => ({ ...pull, status: statuses?.get(pull.number) ?? null }));

@@ -28,14 +28,15 @@ const PullRequestSchema = type({
 });
 
 /**
- * Reads these pull requests, which are no longer in GitHub's list of open ones. Leaves out one that can't be read, with
- * a warning in the log, and one that is open after all: the list has only the newest 100.
+ * Reads these pull requests, which are no longer in GitHub's list of open ones, and returns the ones that were merged or
+ * closed. Leaves out one that is open after all (the list has only the newest 100), and one that can't be read, with a
+ * warning in the log. The watcher keeps its record of those two, so it reads them again at the next check.
  */
 export async function readFinished(session: BotSession, numbers: number[]): Promise<FinishedPullRequest[]> {
   const pulls = await Promise.all(numbers.map((number) => readPullRequest(session, number)));
   return pulls.flatMap((pull) => {
     if (pull.isErr()) {
-      session.log.warn({ err: pull.error }, `${pull.error.message}. Still watching for reviews`);
+      session.log.warn({ err: pull.error }, `${pull.error.message}. Will ask again at the next check`);
       return [];
     }
     const { number, title, state, merged, head } = pull.value;

@@ -79,7 +79,7 @@ test('a merged or closed pull request is printed once, and then forgotten', asyn
   expect(await remembers()).toEqual({ [repo]: {} });
 });
 
-test('one that is open after all, because it is older than the newest 100, is left out', async () => {
+test('one that is open after all, because it is older than the newest 100, is left out and still remembered', async () => {
   openAtEachCheck = [[9]];
   github.use(
     onePull((number) =>
@@ -88,23 +88,29 @@ test('one that is open after all, because it is older than the newest 100, is le
   );
   const { checks } = await watch();
   expect(checks).toMatchObject([withFinished()]);
+  expect(await remembers()).toEqual({ [repo]: { '7': seen, '9': seen } });
 });
 
 test.each([
   { why: 'GitHub fails', answer: () => new HttpResponse(null, { status: 502 }) },
   { why: "the answer isn't as expected", answer: () => HttpResponse.json({ number: 'seven' }) },
-])("one that can't be read is left out with a warning, and the rest are printed: $why", async ({ answer }) => {
-  openAtEachCheck = [[], []];
-  github.use(
-    http.get(`${pulls}/7`, answer),
-    http.get(`${pulls}/9`, () => finished(9, false)),
-  );
-  const { checks, stderr } = await watch();
-  expect(checks).toMatchObject([withFinished(closed9), withFinished()]);
-  expect(stderr).toContain('warning: ');
-  expect(stderr).toContain(`${repo}#7`);
-  expect(stderr.match(/Still watching for reviews/gu)).toHaveLength(1);
-});
+])(
+  "one that can't be read is left out with a warning and asked about again, and the rest are printed: $why",
+  async ({ answer }) => {
+    openAtEachCheck = [[], []];
+    github.use(
+      http.get(`${pulls}/7`, answer),
+      http.get(`${pulls}/9`, () => finished(9, false)),
+    );
+    const { checks, stderr } = await watch();
+    expect(checks).toMatchObject([withFinished(closed9), withFinished()]);
+    expect(stderr).toContain('warning: ');
+    expect(stderr).toContain(`${repo}#7`);
+    // Once at each check.
+    expect(stderr.match(/Will ask again at the next check/gu)).toHaveLength(2);
+    expect(await remembers()).toEqual({ [repo]: { '7': seen } });
+  },
+);
 
 test('one merged just as feedback comes in on another is printed by the next run', async () => {
   openAtEachCheck = [[9]];
