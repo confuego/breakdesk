@@ -80,11 +80,15 @@ that reshapes the schema or the data.
 
 - Kysely refuses to run a migration whose name sorts before one already applied, so an out-of-order deploy
   fails before it changes anything.
-- Kysely takes a lock in the database before migrating (a Postgres advisory lock), so two deploys starting
-  together run their migrations one after the other. The second waits until the first finishes, for up to an
-  hour, then fails without changing anything.
-- Kysely runs all pending migrations in one transaction, so a failure part-way leaves the schema as it was. The
-  cost: until that transaction commits, tables it altered are locked against the app's queries. So
+- Kysely takes a lock in the database before each migration (a Postgres advisory lock), so when two deploys start
+  together, each migration still runs once. The other deploy waits for the lock for up to an hour, then fails.
+- `migrate()` runs each pending migration in its own transaction (changed on 2026-12-20; before that, one
+  transaction held them all). A migration can then use an enum value that the one before it added, which Postgres
+  refuses in a single transaction, and locks on tables are held for less time. The cost: if the third of three
+  fails, the first two stay, and the next deploy starts at the third. So every migration, not only the last one in a
+  release, must keep the previous version working. CI runs `main`'s code only after all of a PR's migrations, so when a PR
+  adds several, a reviewer checks the steps in between.
+- Until a migration's transaction commits, tables it altered are locked against the app's queries. So
   `migrate()` runs `SET LOCAL lock_timeout = '5s'` before every migration (give up rather than wait more than 5 s for a table
   lock, while every app query queues behind the wait) and `SET LOCAL statement_timeout = '60s'` (no single
   statement runs longer than a minute). A migration that hits either fails and changes nothing; it's then
