@@ -15,8 +15,9 @@ plus uncommitted ones) and, if a PR exists, its description's checklist (`gh pr 
    - `@ui` scenarios that ran only at API level
 3. **Check the diff against the library-or-custom skill** (its "Before opening a PR" step): new helpers,
    regular expressions, string-built formats and `child_process` calls that a library in the repo (or a new one)
-   should handle. List each one.
-4. **Report** as a short table: check, scenario, result. Then one line: "Verified" only if every check has a passing scenario, all affected suites pass and step 3 found nothing. Otherwise "Not verified" plus the list of gaps.
+   should handle. List each one as a gap. Also list each thing the diff relies on a library or tool to do, with the
+   source line or experiment that shows it. One without either is a gap.
+4. **Report** as a short table: check, scenario, result. Then one line: "Verified" only if every check has a passing scenario, all affected suites pass and step 3 found no gaps. Otherwise "Not verified" plus the list of gaps.
 5. **Don't fix anything in this skill.** Offer to fill the gaps; the user decides.
 
 Never count a check as covered by a test that is skipped, `.todo`, or passes only on retry. Report retries as flaky.
