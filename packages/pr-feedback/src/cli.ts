@@ -256,7 +256,7 @@ export function createProgram(input: Readable = process.stdin, stderr: Writable 
         process.stdout.write(`${JSON.stringify(report(cleanup.value, { dryRun }))}\n`);
         return;
       }
-      const lines = cleanup.value.map((action) => describe(action, { dryRun }));
+      const lines = cleanup.value.actions.map((action) => describe(action, { dryRun }));
       process.stdout.write(lines.length === 0 ? 'Nothing to clean up.\n' : `${lines.join('\n')}\n`);
     });
   program
