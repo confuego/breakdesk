@@ -1,27 +1,17 @@
 // The mock OMS tables as TypeScript types. Kysely checks every query against these at compile time.
-// Keep them in step with src/migrations/; the acceptance tests run the real migrations, so a drift fails there.
-// Whole numbers are bigint in Postgres and number here: OmsData.connect reads them back as numbers (see there).
-import type { Generated } from 'kysely';
+// tables.generated.ts holds the types kysely-codegen writes from the migrated tables
+// (`pnpm --filter @breakdesk/acceptance-tests table-types`); CI fails when it's out of date. This file adds only what the
+// generated types can't say (docs/adr/0009-generated-database-types.md).
+import type { GeneratedAlways } from 'kysely';
+import type { Narrow } from '@breakdesk/migrations';
+import type { Allocations, Orders } from './tables.generated.ts';
 
-export type Side = 'BUY' | 'SELL';
-export type AllocationStatus = 'ACCEPTED' | 'REJECTED';
+export type { AllocationStatus, Side } from './tables.generated.ts';
 
-export interface OrdersTable {
-  order_id: string;
-  symbol: string;
-  side: Side;
-  quantity: number;
-  filled_qty: Generated<number>;
-}
+export type OrdersTable = Orders;
 
-export interface AllocationsTable {
-  allocation_id: Generated<number>;
-  order_id: string;
-  account_id: string;
-  quantity: number;
-  status: AllocationStatus;
-  reject_reason: string | null;
-}
+/** Postgres picks every allocation's ID, and refuses a row that sets one. */
+export type AllocationsTable = Narrow<Allocations, { allocation_id: GeneratedAlways<number> }>;
 
 export interface Database {
   orders: OrdersTable;
