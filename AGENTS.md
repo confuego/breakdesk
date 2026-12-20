@@ -119,9 +119,10 @@ Rules for anyone changing this repo, people and AI agents alike.
   package's migrations. A new query is a new repository method.
 - A data package's table types are generated from its migrations by kysely-codegen, into `src/tables.generated.ts`
   ([ADR 0009](docs/adr/0009-generated-database-types.md)). After changing a migration, run
-  `pnpm --filter @breakdesk/acceptance-tests table-types` (it needs Docker) and commit the file; CI fails when it's out
-  of date. Nobody edits it by hand. `src/schema.ts` adds only what the generated types can't say, with `Narrow`: every
-  ID that Postgres picks gets a line there, so the compiler refuses code that sets one.
+  `pnpm --filter @breakdesk/acceptance-tests table-types` and commit the file; CI fails when it's out of date. The
+  command needs Docker already running: it starts a throwaway Postgres container, not Docker itself. Nobody edits the
+  file by hand. `src/schema.ts` adds only what the generated types can't say, with `Narrow`: every ID that Postgres
+  picks gets a line there, so the compiler refuses code that sets one.
 - A column with a fixed list of values is a Postgres enum, in the same schema as its table, not text with a `CHECK`:
   the list is then written once, and the generated types follow it. Adding a value and using it takes two migrations,
   because Postgres can't use a new value in the transaction that adds it.

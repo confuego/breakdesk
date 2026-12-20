@@ -1,6 +1,7 @@
 // Writes each data package's table types from a database that has only our migrations applied
-// (docs/adr/0009-generated-database-types.md). It starts the same throwaway Postgres as the tests, so it needs Docker
-// and no secret, and never connects to a shared database.
+// (docs/adr/0009-generated-database-types.md). It starts the same throwaway Postgres container as the tests, so it
+// needs no secret and never connects to a shared database. Docker must already be running. Testcontainers, the
+// library that starts the container, stops with an error if it can't find Docker. It never starts Docker itself.
 //
 //   pnpm --filter @breakdesk/acceptance-tests table-types            # write the files
 //   pnpm --filter @breakdesk/acceptance-tests table-types --verify   # fail if a file is out of date (CI runs this)
