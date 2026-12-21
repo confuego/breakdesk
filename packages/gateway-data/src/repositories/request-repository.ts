@@ -74,7 +74,10 @@ export class RequestRepository {
     return request_id;
   }
 
-  /** The request with this ID, or null if there's none. */
+  /**
+   * The request with this ID, every column of it, or null if there's none. Only the database owner's login can call it. The
+   * gateway's login may read only a request's ID, status, cost and time, so Postgres refuses this query for it.
+   */
   async byId(requestId: string): Promise<SavedRequest | null> {
     const request = await this.db
       .selectFrom('requests')

@@ -179,6 +179,12 @@ Then('it can read nothing about a call except its ID, status, cost and time', as
   expect(readable).toEqual([]);
 });
 
+Then('reading a whole call back is refused', async (world) => {
+  const requests = world.requireGatewayData().requests;
+  const requestId = await requests.start(callUpTo(100_000));
+  await expect(requests.byId(requestId)).rejects.toThrow(PERMISSION_DENIED);
+});
+
 Then('looking up the allocations for the order is refused', async (world) => {
   await expect(world.requireOms().allocations.summaryFor(world.requireOrderId())).rejects.toThrow(PERMISSION_DENIED);
 });
