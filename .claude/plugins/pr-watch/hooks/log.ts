@@ -59,7 +59,11 @@ export async function newer($: EngineInterface, page: LogPage): Promise<LogPage>
 
 async function pageEndingAt($: EngineInterface, end: number, newerEnds: number[]): Promise<LogPage> {
   try {
-    return { newerEnds, end, lines: await linesBefore($, await logPath($), end), problem: null };
+    const path = await logPath($);
+    // pr-feedback starts a new, shorter log once it reaches 1 MB (packages/pr-feedback/src/log-file.ts). A page that
+    // ends past its end belonged to the old log, so the newest lines are shown instead.
+    if (end > (await $.fs.stat(path)).size) return await newest($, NEWEST);
+    return { newerEnds, end, lines: await linesBefore($, path, end), problem: null };
   } catch (err) {
     return { newerEnds, end, lines: [], problem: problemWith(err) };
   }
