@@ -18,8 +18,8 @@ const KEEP_COPIES = Temporal.Duration.from({ hours: 14 * 24 });
 /** pino's number for a warning. */
 const warnLevel = 40;
 
-/** Something that went wrong while keeping the file small: what was being done, and the error. */
-type Problem = { doing: string; error: string };
+/** Something that went wrong while keeping the file small: what was being done, the error, and what it leads to. */
+type Problem = { doing: string; error: string; effect?: string };
 
 /** A time as pino writes it in the log file, to the millisecond: `2026-12-21T15:04:05.123Z`. */
 const logTime = (at: Temporal.Instant) => at.toString({ smallestUnit: 'millisecond' });
@@ -32,17 +32,33 @@ const logTime = (at: Temporal.Instant) => at.toString({ smallestUnit: 'milliseco
 export function rotatingFile(path: string): DestinationStream {
   const file = pino.destination({ dest: path, sync: true, mode: 0o600 });
   let first = true;
+  // After a reopen fails, the process keeps writing to the file it has open, and doesn't try again in this run. Each
+  // try leaves sonic-boom waiting to close the old file, so many tries would close it many times, and by then its file
+  // number may belong to another file.
+  let canReopen = true;
   // Each kind of problem is logged once a run, so one that lasts (a folder you can't write to) doesn't fill the log.
   const reported = new Set<string>();
+  const report = (problems: Problem[]) => {
+    const unreported = problems.filter((problem) => !reported.has(problem.doing));
+    for (const { doing, error, effect = 'the log file may grow past 1 MB' } of unreported) {
+      reported.add(doing);
+      const msg = `Couldn't ${doing}, so ${effect}: ${error}`;
+      file.write(`${JSON.stringify({ level: warnLevel, time: logTime(Temporal.Now.instant()), msg })}\n`);
+    }
+  };
+  // sonic-boom also sends a failed open as an 'error' event, just after `reopen` throws. pino's own listener passes on
+  // every error but EPIPE, and an error nobody handles ends the process. A failed open was already logged when it threw;
+  // anything else (closing the old file after a reopen) is logged here.
+  file.on('error', (err: Error) => {
+    if ('syscall' in err && err.syscall === 'open') return;
+    report([{ doing: 'close the old log file', error: err.message, effect: 'it stays open until the process ends' }]);
+  });
   return {
     write(line: string) {
-      const problems = keepCurrent(file, path, first).filter(({ doing }) => !reported.has(doing));
+      const problems = keepCurrent(file, path, { first, canReopen });
       first = false;
-      for (const { doing, error } of problems) {
-        reported.add(doing);
-        const msg = `Couldn't ${doing}, so the log file may grow past 1 MB: ${error}`;
-        file.write(`${JSON.stringify({ level: warnLevel, time: logTime(Temporal.Now.instant()), msg })}\n`);
-      }
+      if (problems.some(({ doing }) => doing === reopenStep)) canReopen = false;
+      report(problems);
       file.write(line);
     },
   };
@@ -50,12 +66,15 @@ export function rotatingFile(path: string): DestinationStream {
 
 type OpenFile = ReturnType<typeof pino.destination>;
 
+/** What `keepCurrent` says it was doing when opening the new log file failed. */
+const reopenStep = 'open the new log file';
+
 /**
  * Before a line is written: renames `path` once it has reached `ROTATE_AT_BYTES`, opens `path` again if it isn't the
  * file this process has open (renamed or deleted by any process), and deletes old copies after a rename or when the
- * process writes its first line. Returns what went wrong, for the log.
+ * process writes its first line. Opens nothing when `canReopen` is false. Returns what went wrong, for the log.
  */
-function keepCurrent(file: OpenFile, path: string, first: boolean): Problem[] {
+function keepCurrent(file: OpenFile, path: string, run: { first: boolean; canReopen: boolean }): Problem[] {
   const problems: Problem[] = [];
   const attempt = <T>(doing: string, call: () => T) => tryFs(problems, doing, call);
   const onDisk = attempt('check the log file', () => statSync(path, { throwIfNoEntry: false }));
@@ -70,12 +89,12 @@ function keepCurrent(file: OpenFile, path: string, first: boolean): Problem[] {
   // SonicBoom's types leave out `fd`, the file it has open, which it sets in `openFile` (sonic-boom/index.js).
   const fd = 'fd' in file && typeof file.fd === 'number' ? file.fd : undefined;
   const open = fd === undefined ? undefined : attempt('check the open log file', () => fstatSync(fd));
-  if (now === undefined || open === undefined || now.ino !== open.ino) {
-    attempt('open the new log file', () => {
+  if (run.canReopen && (now === undefined || open === undefined || now.ino !== open.ino)) {
+    attempt(reopenStep, () => {
       file.reopen();
     });
   }
-  if (full || first) deleteOldCopies(path, attempt);
+  if (full || run.first) deleteOldCopies(path, attempt);
   return problems;
 }
 

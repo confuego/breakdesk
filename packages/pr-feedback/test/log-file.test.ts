@@ -2,6 +2,7 @@
 // on (the watcher) follows a rename made by another.
 import { chmod, mkdir, readdir, readFile, rename, utimes, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { describe, expect, test } from 'vitest';
 import { createLogger } from '../src/log.ts';
 import { ROTATE_AT_BYTES } from '../src/log-file.ts';
@@ -71,6 +72,31 @@ describe('the shared log file', () => {
     const now = await readFile(sharedLog(), 'utf8');
     expect(now).toContain('after the rename');
     expect(now).not.toContain('before the rename');
+  });
+
+  test("when the new log file can't be opened, says so once and goes on writing to the one it has open", async () => {
+    const leaks: Error[] = [];
+    const onWarning = (warning: Error) => {
+      leaks.push(warning);
+    };
+    process.on('warning', onWarning);
+    try {
+      const log = createLogger(undefined);
+      log.info('before the rename');
+      const copy = stateFile('pr-feedback.2026-12-21T09-00-00Z.log');
+      await rename(sharedLog(), copy);
+      // A folder where the log file should be: opening it fails each time.
+      await mkdir(sharedLog());
+      for (let line = 1; line <= 20; line += 1) log.info(`line ${line}`);
+      // Node gives the leak warning, and sonic-boom the open error, a little later: let them arrive.
+      await setImmediate();
+      const text = await readFile(copy, 'utf8');
+      expect(text).toContain('line 20');
+      expect(text.match(/Couldn't open the new log file/gu)).toHaveLength(1);
+      expect(leaks.map(({ name }) => name)).not.toContain('MaxListenersExceededWarning');
+    } finally {
+      process.off('warning', onWarning);
+    }
   });
 
   test("when the full log can't be renamed, says so once in each run and goes on writing to it", async () => {
