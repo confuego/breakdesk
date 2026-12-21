@@ -20,6 +20,10 @@ From the request (before starting) or the branch (`git diff --stat main...HEAD`,
 one line per thing it does, e.g. "add `AllocationRepository.byAccount`", "rename the trial script", "update
 Vitest". Each line is a candidate PR.
 
+For each line that acts on a value from outside the program (a library's log levels, GitHub's answer about a PR, a
+file), list every value it can take, from the source's own type or docs, plus "no answer", and say what the code does
+with each. Put the list in the plan, so the person can see it was done.
+
 ## 2. Group the lines
 
 Merge two lines into one PR only if one can't land without the other:
