@@ -48,10 +48,16 @@ export function rotatingFile(path: string): DestinationStream {
   };
   // sonic-boom also sends a failed open as an 'error' event, just after `reopen` throws. pino's own listener passes on
   // every error but EPIPE, and an error nobody handles ends the process. A failed open was already logged when it threw;
-  // anything else (closing the old file after a reopen) is logged here.
+  // a failed close (of the old file, after a reopen) or write is logged here. A write warning goes to the same file, so
+  // it may be lost too (a full disk), but the process goes on.
   file.on('error', (err: Error) => {
-    if ('syscall' in err && err.syscall === 'open') return;
-    report([{ doing: 'close the old log file', error: err.message, effect: 'it stays open until the process ends' }]);
+    const syscall = 'syscall' in err ? err.syscall : undefined;
+    if (syscall === 'open') return;
+    report([
+      syscall === 'close'
+        ? { doing: 'close the old log file', error: err.message, effect: 'it stays open until the process ends' }
+        : { doing: 'write to the log file', error: err.message, effect: 'some lines may be missing from it' },
+    ]);
   });
   return {
     write(line: string) {
