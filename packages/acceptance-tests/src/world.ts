@@ -12,6 +12,7 @@ import type { Seed } from './seed.ts';
 const BUDGET: BudgetFile = {
   limits: { monthly_usd: 50, daily_usd: 5 },
   max_call_mb: 8,
+  calls_a_minute_per_agent: 60,
   anthropic: {
     models: {
       'claude-haiku-5-5': {
@@ -39,6 +40,8 @@ type ScenarioGateway = {
   agentToken: string;
   /** The token the agent had before a step swapped it. */
   oldAgentToken: string | undefined;
+  /** The token of a second agent, "another-agent", once a step adds one to the agents file. */
+  anotherAgentToken: string | undefined;
   /**
    * The agent's `expires`, as written in the agents file: a day such as 2027-03-01, or an exact time. A year from
    * now, unless the scenario says otherwise.
@@ -101,6 +104,7 @@ export class BreakdeskWorld extends QuickPickleWorld {
     agentsFileText: undefined,
     agentToken: randomBytes(32).toString('base64url'),
     oldAgentToken: undefined,
+    anotherAgentToken: undefined,
     agentTokenExpires: Temporal.Now.plainDateISO('UTC').add({ years: 1 }).toString(),
     agentsFile: undefined,
     agentsFileMount: 'file',

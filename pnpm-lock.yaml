@@ -270,6 +270,9 @@ importers:
       hono:
         specifier: 5.0.1
         version: 5.0.1
+      hono-rate-limiter:
+        specifier: 0.5.5
+        version: 0.5.5(hono@5.0.1)
       pino:
         specifier: 10.4.0
         version: 10.4.0
@@ -2923,6 +2926,15 @@ packages:
 
   headers-polyfill@5.0.1:
     resolution: {integrity: sha512-1TJ6Fih/b8h5TIcv+1+Hw0PDQWJTKDKzFZzcKOiW1wJza3XoAQlkCuXLbymPYB8+ZQyw8mHvdw560e8zVFIWyA==}
+
+  hono-rate-limiter@0.5.5:
+    resolution: {integrity: sha512-ukmCVpYmc70QNetah5FzMoHRVEp9JvqqpONm1G1GycWdvQ4q6vl0r53S5HTkNlIcue/On/u3FY6k/0+pWwPfzA==}
+    peerDependencies:
+      hono: ^4.10.8 || ^5.0.0
+      unstorage: ^1.17.3
+    peerDependenciesMeta:
+      unstorage:
+        optional: true
 
   hono@5.0.1:
     resolution: {integrity: sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw==}
@@ -6615,6 +6627,10 @@ snapshots:
     dependencies:
       '@types/set-cookie-parser': 2.4.10
       set-cookie-parser: 3.2.3
+
+  hono-rate-limiter@0.5.5(hono@5.0.1):
+    dependencies:
+      hono: 5.0.1
 
   hono@5.0.1: {}
 

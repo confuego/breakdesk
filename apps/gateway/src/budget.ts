@@ -1,7 +1,7 @@
-// The gateway's budget: the monthly and daily limits on spending with Claude, what each model costs, and the largest
-// call it takes. They're read from the budget file (YAML) when the gateway starts. BUDGET_MONTHLY_USD and
-// BUDGET_DAILY_USD in the environment replace the file's limits on spending, so a deployment can change one without
-// changing the file.
+// The gateway's budget: the monthly and daily limits on spending with Claude, what each model costs, the largest call
+// it takes, and how many calls each agent may make in a minute. They're read from the budget file (YAML) when the
+// gateway starts. BUDGET_MONTHLY_USD and BUDGET_DAILY_USD in the environment replace the file's limits on spending,
+// so a deployment can change one without changing the file.
 //
 // Amounts are whole millionths of a dollar ("micros"), never fractions of a dollar, so adding them up is exact:
 // $0.10 + $0.20 is 300_000 micros, where in dollars it would be 0.30000000000000004.
@@ -66,6 +66,9 @@ const ModelPricesSchema = TokenPricesSchema.and({
 /** The largest call to take, in MB. Anthropic refuses calls over 128, so a higher limit would be no use. */
 const CallSizeSchema = type('1 <= number.integer <= 128').describe('a whole number of MB from 1 to 128');
 
+/** How many calls each agent may make in a minute: a whole number, at least 1. */
+const CallsAMinuteSchema = type('number.integer >= 1').describe('a whole number of calls, at least 1');
+
 /** A model agents can call: what it costs, and the largest call to take for it. */
 export type Model = Readonly<{ prices: typeof ModelPricesSchema.infer; maxCallMb: number }>;
 
@@ -73,7 +76,13 @@ export type Model = Readonly<{ prices: typeof ModelPricesSchema.infer; maxCallMb
 export type Models = ReadonlyMap<string, Model>;
 
 /** The limits in force, and the models. The limits are whole micros, and the daily one is never above the monthly. */
-export type Budget = Readonly<{ monthlyLimitMicros: number; dailyLimitMicros: number; models: Models }>;
+export type Budget = Readonly<{
+  monthlyLimitMicros: number;
+  dailyLimitMicros: number;
+  /** How many calls each agent may make in a minute. */
+  callsAMinutePerAgent: number;
+  models: Models;
+}>;
 
 /**
  * The budget file's shape. The limits' values are checked one by one below, to say exactly what's wrong.
@@ -85,6 +94,7 @@ const BudgetFileSchema = type({
   'limits?': { 'monthly_usd?': 'unknown', 'daily_usd?': 'unknown' },
   /** For every model that doesn't have its own. */
   'max_call_mb?': CallSizeSchema,
+  'calls_a_minute_per_agent?': CallsAMinuteSchema,
   'anthropic?': {
     models: { '[string]': { prices_usd_per_million_tokens: ModelPricesSchema, 'max_call_mb?': CallSizeSchema } },
   },
@@ -124,13 +134,17 @@ export async function readBudget(
     if (listed.length === 0) return Result.err(invalid("the budget file must list at least one model's prices"));
     const { max_call_mb: forEveryModel } = file;
     if (forEveryModel === undefined) return Result.err(invalid('the budget file must set max_call_mb'));
+    const { calls_a_minute_per_agent: callsAMinutePerAgent } = file;
+    if (callsAMinutePerAgent === undefined) {
+      return Result.err(invalid('the budget file must set calls_a_minute_per_agent'));
+    }
     const models = new Map(
       listed.map(([id, { prices_usd_per_million_tokens: prices, max_call_mb: maxCallMb = forEveryModel }]) => [
         id,
         { prices, maxCallMb },
       ]),
     );
-    return Result.ok({ monthlyLimitMicros: monthly, dailyLimitMicros: daily, models });
+    return Result.ok({ monthlyLimitMicros: monthly, dailyLimitMicros: daily, callsAMinutePerAgent, models });
   });
 }
 

@@ -6,10 +6,11 @@
 import { createAdaptorServer } from '@hono/node-server';
 import { Result } from 'better-result';
 import { Hono } from 'hono';
+import { MemoryStore } from 'hono-rate-limiter';
 import { once } from 'node:events';
 import { watchAgents } from './agents.ts';
 import { readBudget, type Budget } from './budget.ts';
-import { claudeRoutes, type Anthropic } from './claude.ts';
+import { claudeRoutes, type Anthropic, type CallEnv } from './claude.ts';
 import {
   SettingInvalid,
   type AgentsFileUnreadable,
@@ -54,12 +55,14 @@ export async function startGateway(options: StartOptions): Promise<Result<Gatewa
     const anthropic = yield* anthropicSettings(env);
     // Last of the checks, because it starts watching the agents file, which must stop if the gateway doesn't start.
     const agents = yield* Result.await(watchAgents(agentsFile, log));
-    const app = routes(budget).route('/', claudeRoutes(agents, budget.models, anthropic, log));
+    const callCounts = new MemoryStore<CallEnv>();
+    const app = routes(budget).route('/', claudeRoutes({ agents, budget, anthropic, callCounts, log }));
     const server = createAdaptorServer({ fetch: app.fetch });
     server.listen(port);
     // Rejects if the port can't be used (e.g. it's taken): broken infrastructure, so it's thrown (ADR 0004), after
     // the watch is stopped.
     await once(server, 'listening').catch(async (err: unknown) => {
+      callCounts.shutdown();
       await agents.close();
       throw err;
     });
@@ -77,6 +80,7 @@ export async function startGateway(options: StartOptions): Promise<Result<Gatewa
       url: `http://localhost:${address.port}`,
       budget,
       close: async () => {
+        callCounts.shutdown();
         await agents.close();
         await server[Symbol.asyncDispose]();
       },

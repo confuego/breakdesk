@@ -77,6 +77,12 @@ anthropic:
         # and its other prices
 ```
 
+It also refuses, with status 429, a call from an agent that has already made `calls_a_minute_per_agent` calls in
+the last minute (60 in [`budget.yaml`](budget.yaml)), so one agent sending calls in a loop can't crowd out the others.
+The refusal's `retry-after` header says how many seconds until the agent's minute is up, and Anthropic's SDK waits
+that long and tries again by itself. Each gateway counts in its own memory, so with two gateways an agent could make
+twice as many calls; the limit is for fairness between agents, not to save money.
+
 When Anthropic changes a price, change it in `budget.yaml` too, or the gateway counts the wrong cost. Claude's answers
 say how many tokens a call used, not what it cost, so the gateway can't notice a price change by itself.
 

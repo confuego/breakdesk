@@ -10,6 +10,11 @@ limits:
 # rest is room for images and PDFs. A model can have its own `max_call_mb`, beside its prices, which replaces this one.
 max_call_mb: 8
 
+# How many calls each agent may make in a minute, so one agent can't crowd out the others. Over it, the agent is
+# refused with status 429 and told how many seconds to wait; Anthropic's SDK waits and tries again by itself. Each
+# gateway counts on its own, so two gateways would each allow this many.
+calls_a_minute_per_agent: 60
+
 # The models agents can call, and what each costs in US dollars per million tokens. Copied on
 # 2026-12-15 from https://platform.claude.com/docs/en/about-claude/pricing: when Anthropic changes a price, change it
 # here too, or the gateway counts the wrong cost.
