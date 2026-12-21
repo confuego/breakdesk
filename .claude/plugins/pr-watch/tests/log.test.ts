@@ -134,6 +134,22 @@ test('an older page stays still while the log grows, and Newer goes back to the 
   expect(await text()).toBe(`StatusPRsLog${TIME}  é4${TIME}  é5${TIME}  é6Olderpage 1, live`);
 });
 
+test('once pr-feedback starts a new log, an older page that ends past it goes back to the newest lines', async ($, on) => {
+  const { clock, log } = fakes(on, ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'].map((msg) => line(msg)).join(''));
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.settle();
+  const panel = await $.ui.mount(PANEL);
+  const text = async () => (await panel.find({ type: 'Box' }))?.text;
+  await panel.press({ key: 'log' });
+  await panel.press({ key: 'older' });
+  await panel.press({ key: 'older' });
+
+  log.text = line('b1');
+  await panel.press({ key: 'newer' });
+  expect(await text()).toBe(`StatusPRsLog${TIME}  b1page 1, live`);
+});
+
 test('a long log is read only near its end, and a long line takes the rows it needs', async ($, on) => {
   // 115 characters, which would fit in two rows of 58 if words could be cut anywhere. Between words it takes three.
   const long = ['x'.repeat(40), 'y'.repeat(30), 'z'.repeat(30)].join(' ');

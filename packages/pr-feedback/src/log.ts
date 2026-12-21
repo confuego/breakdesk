@@ -6,7 +6,8 @@
 // - The log files keep `info` and above as JSON lines (pino's format), in `$XDG_STATE_HOME/pr-feedback/`, or
 //   `~/.local/state/pr-feedback/` when XDG_STATE_HOME isn't set (the Linux standard folder for logs and other
 //   state). A run for one pull request writes to that pull request's own file, `<owner>/<repo>/pr-<number>.log`;
-//   every other run writes to `pr-feedback.log`.
+//   every other run writes to `pr-feedback.log`, which is kept under 1 MB, with dated copies for 14 days
+//   (log-file.ts). A pull request's file is deleted when the pull request is merged or closed (cleanup).
 // - Tokens and keys never reach either: any field named `token`, `privateKey` or `authorization` is hidden.
 import { type } from 'arktype';
 import { mkdirSync } from 'node:fs';
@@ -15,6 +16,7 @@ import { dirname, join } from 'node:path';
 import type { Writable } from 'node:stream';
 import { styleText } from 'node:util';
 import { pino, type Logger } from 'pino';
+import { rotatingFile } from './log-file.ts';
 
 export type { Logger } from 'pino';
 
@@ -70,7 +72,10 @@ export function createLogger(
     },
     pino.multistream([
       ...(stderr === undefined ? [] : [{ level: stderrLevel, stream: forPeople(stderr, stderrLevel === 'debug') }]),
-      { level: 'info', stream: pino.destination({ dest: path, sync: true, mode: 0o600 }) },
+      {
+        level: 'info',
+        stream: logFor === undefined ? rotatingFile(path) : pino.destination({ dest: path, sync: true, mode: 0o600 }),
+      },
     ]),
   );
   if (wanted instanceof type.errors) {
