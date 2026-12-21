@@ -179,6 +179,12 @@ Then('it can read nothing about a call except its ID, status, cost and time', as
   expect(readable).toEqual([]);
 });
 
+Then('reading a whole call back is refused', async (world) => {
+  const requests = world.requireGatewayData().requests;
+  const requestId = await requests.start(callUpTo(100_000));
+  await expect(requests.byId(requestId)).rejects.toThrow(PERMISSION_DENIED);
+});
+
 Then('looking up the allocations for the order is refused', async (world) => {
   await expect(world.requireOms().allocations.summaryFor(world.requireOrderId())).rejects.toThrow(PERMISSION_DENIED);
 });
@@ -191,4 +197,34 @@ Then('looking up what has been spent is refused', async (world) => {
 
 Then('saving what a call cost is refused', async (world) => {
   await expect(world.requireGatewayData().requests.start(callUpTo(100_000))).rejects.toThrow(PERMISSION_DENIED);
+});
+
+Then('a saved and finished request reads back with the same values, as the same types', async (world) => {
+  // Text, bigints, an enum and a moment with microseconds. toStrictEqual tells the number 1000 from the text '1000'.
+  const requests = world.requireGatewayData().requests;
+  const requestedAt = Temporal.Instant.from('2027-02-20T09:00:00.123456Z');
+  const requestId = await requests.start({ ...callUpTo(400_000), requested_at: requestedAt });
+  await requests.end(requestId, finishedAt(250_000));
+
+  const saved = await requests.byId(requestId);
+  if (saved === null) throw new Error('The saved request was not found');
+  const { requested_at: savedAt, ...rest } = saved;
+  expect(rest).toStrictEqual({
+    request_id: requestId,
+    agent: 'investigator',
+    case_id: 'CASE-1',
+    model: 'claude-haiku-5-5',
+    status: 'finished',
+    claude_request_id: 'req_synthetic',
+    input_tokens: '1000',
+    cache_write_5m_tokens: '0',
+    cache_write_1h_tokens: '0',
+    cache_read_tokens: '0',
+    output_tokens: '100',
+    cost_micros: '250000',
+  });
+  // Postgres writes the moment in the session's time zone, so compare moments, not text.
+  expect(typeof savedAt).toBe('string');
+  expect(Temporal.Instant.from(savedAt).equals(requestedAt)).toBe(true);
+  expect(await requests.byId('0')).toBeNull();
 });

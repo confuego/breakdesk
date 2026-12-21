@@ -44,7 +44,7 @@ jobs:
 
       # docs/adr/0009-generated-database-types.md. A step of its own, not a scenario: CI also runs main's scenarios
       # on this PR's tables, and there main's types are meant to be older.
-      - name: Check oms-data's generated table types match its migrations (kysely-codegen)
+      - name: Check each data package's generated table types match its migrations (kysely-codegen)
         run: pnpm --filter @breakdesk/acceptance-tests table-types --verify
 
       - name: Run business tests against real Postgres (fail under 80% coverage), and tooling tests
