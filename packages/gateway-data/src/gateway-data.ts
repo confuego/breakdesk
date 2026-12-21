@@ -37,6 +37,7 @@ export class GatewayData {
     return migrate(this.db, join(import.meta.dirname, 'migrations'), { schema: 'gateway' });
   }
 
+  /** Closes this program's connections to Postgres. The database and its data stay. */
   async close(): Promise<void> {
     await this.db.destroy();
   }
