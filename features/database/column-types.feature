@@ -8,3 +8,6 @@ Feature: Rows read back as their generated types say
 
   Scenario: An order reads back with the values it was saved with
     Then a saved order reads back with the same values, as the same types
+
+  Scenario: A request to Claude reads back with the values it was saved with
+    Then a saved and finished request reads back with the same values, as the same types

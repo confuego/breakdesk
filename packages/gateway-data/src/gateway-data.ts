@@ -1,7 +1,7 @@
 import { migrate, type MigrationFailed, type Result } from '@breakdesk/migrations';
 import { Kysely, PostgresDialect } from 'kysely';
 import { join } from 'node:path';
-import { Pool, type PoolConfig } from 'pg';
+import { Pool, type CustomTypesConfig, type PoolConfig, types } from 'pg';
 import { RequestRepository } from './repositories/request-repository.ts';
 import type { Database } from './schema.ts';
 
@@ -25,7 +25,8 @@ export class GatewayData {
   }
 
   static connect(config: PoolConfig): GatewayData {
-    return new GatewayData(new Kysely<Database>({ dialect: new PostgresDialect({ pool: new Pool(config) }) }));
+    const pool = new Pool({ ...config, types: timestamptzAsText });
+    return new GatewayData(new Kysely<Database>({ dialect: new PostgresDialect({ pool }) }));
   }
 
   /**
@@ -40,3 +41,16 @@ export class GatewayData {
     await this.db.destroy();
   }
 }
+
+/**
+ * pg reads a timestamptz as a JavaScript Date, which this repo doesn't use (AGENTS.md). This pool keeps Postgres's text
+ * instead, such as 2027-02-20 09:00:00+00, for `Temporal.Instant.from` to read. Every other type reads as pg's default.
+ */
+type TypeId = Parameters<typeof types.getTypeParser>[0];
+type TypeFormat = Parameters<typeof types.getTypeParser>[1];
+const timestamptzAsText: CustomTypesConfig = {
+  getTypeParser: (oid: TypeId, format?: TypeFormat) =>
+    // pg types its own getTypeParser as returning `any`; this passes pg's parser on unchanged.
+    // oxlint-disable-next-line typescript/no-unsafe-return
+    oid === types.builtins.TIMESTAMPTZ ? (text: string) => text : types.getTypeParser(oid, format),
+};

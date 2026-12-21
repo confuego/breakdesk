@@ -1,5 +1,5 @@
 import { type } from 'arktype';
-import { sql, type Insertable, type Kysely } from 'kysely';
+import { sql, type Insertable, type Kysely, type Selectable } from 'kysely';
 import type { Database, RequestsTable } from '../schema.ts';
 
 /** A request about to be sent to Claude: who made it, the most it could cost, and when the gateway sent it. */
@@ -33,6 +33,9 @@ export type RequestEnd = Readonly<{ claude_request_id?: string | undefined }> &
     | Readonly<{ status: 'finished'; tokens: Tokens; cost_micros: number }>
     | Readonly<{ status: 'api_rejected' | 'api_failed' | 'gateway_stopped' }>
   );
+
+/** A saved request, as it reads back. */
+export type SavedRequest = Selectable<RequestsTable>;
 
 /** What requests have cost, in millionths of a dollar. */
 export type Spending = Readonly<{ todayMicros: number; thisMonthMicros: number }>;
@@ -69,6 +72,16 @@ export class RequestRepository {
       .returning('request_id')
       .executeTakeFirstOrThrow();
     return request_id;
+  }
+
+  /** The request with this ID, or null if there's none. */
+  async byId(requestId: string): Promise<SavedRequest | null> {
+    const request = await this.db
+      .selectFrom('requests')
+      .selectAll()
+      .where('request_id', '=', requestId)
+      .executeTakeFirst();
+    return request ?? null;
   }
 
   /**
