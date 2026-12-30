@@ -247,7 +247,7 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
       // Its steps are in its log, so only a problem with the log itself needs showing.
       const lines = (stderrRest + text).split('\n');
       stderrRest = lines.pop() ?? '';
-      for (const problem of lines.map(logProblem)) if (problem !== undefined) $.ui.toast(printable(problem));
+      showLogProblems($, lines);
       continue;
     }
     const lines = (rest + text).split('\n');
@@ -265,6 +265,11 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
       reason: `it ended with ${signal ?? `code ${code}`} and didn't say why: see ${LOG}.`,
     }
   );
+}
+
+/** Shows a toast for each line of pr-feedback's stderr that's about a problem with its log file. */
+function showLogProblems($: EngineInterface, lines: string[]): void {
+  for (const problem of lines.map(logProblem)) if (problem !== undefined) $.ui.toast(printable(problem));
 }
 
 /** Says in the row above the prompt how the watcher waits, how many pull requests are open, and when it checks next. */
@@ -285,7 +290,10 @@ async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
 async function cleanup($: EngineInterface): Promise<void> {
   await show($, { kind: 'working', doing: 'cleaning up old branches' });
-  const { exitCode, stdout } = await $.process.run([...PR_FEEDBACK, 'cleanup', '--json'], { timeoutMs: 120_000 });
+  const { exitCode, stdout, stderr } = await $.process.run([...PR_FEEDBACK, 'cleanup', '--json'], {
+    timeoutMs: 120_000,
+  });
+  showLogProblems($, stderr.split('\n'));
   if (exitCode !== 0) {
     // Cleanup only tidies up: watching goes on without it, and the toast says it failed.
     $.ui.toast(`Couldn't clean up old branches. Watching anyway; ${LOG} says why.`);

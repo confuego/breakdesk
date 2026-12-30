@@ -83,8 +83,8 @@ function isFailure(printed: unknown): printed is Failure {
 }
 
 /**
- * The warning in a line of the watcher's stderr, if it's about the log file itself, such as "Couldn't write to the log
- * file, so it misses lines: …" (packages/pr-feedback/src/log-file.ts). Every other step is in the log; these can't be.
+ * The warning in a line of pr-feedback's stderr, if it's about the log file itself, such as "Couldn't write to the log
+ * file, so it misses lines: …" (packages/pr-feedback/src/log-file.ts). Every other step is in the log; these aren't.
  */
 export function logProblem(line: string): string | undefined {
   return /^pr-feedback: warning: (Couldn't (?:write to the log file|delete some old log files).*)$/.exec(line)?.[1];

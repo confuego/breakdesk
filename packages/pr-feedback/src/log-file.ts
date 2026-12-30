@@ -21,7 +21,8 @@ const OLD_SHARED_LOG = 'pr-feedback.log';
  * by you. On a run's first line, and on the first line of each new day, it also deletes the old logs.
  *
  * A failure never stops the run. A line that can't be written is lost, and `problems` gets one warning a run; the next
- * line is still tried. Logs that can't be deleted get one warning too, and the others are still deleted.
+ * line is still tried. Logs that can't be deleted get one warning each time deleting is tried (on each run, and on each
+ * new day), and the others are still deleted.
  */
 export function dailyFile(folder: string, problems: Logger): DestinationStream {
   let lastDay: string | undefined;

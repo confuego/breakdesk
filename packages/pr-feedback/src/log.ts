@@ -2,7 +2,8 @@
 // what it did, including runs nobody was watching (the watcher's).
 //
 // - stderr shows `info` and above by default: one line per step, `pr-feedback: <what it's doing>`. Set
-//   PR_FEEDBACK_LOG to `debug` for more detail, or to `warn` or `error` for less. Errors always show.
+//   PR_FEEDBACK_LOG to `debug` for more detail, or to `warn` or `error` for less. Errors always show, and
+//   so do problems with the shared log file.
 // - The log files keep `info` and above as JSON lines (pino's format), in `$XDG_STATE_HOME/pr-feedback/`, or
 //   `~/.local/state/pr-feedback/` when XDG_STATE_HOME isn't set (the Linux standard folder for logs and other
 //   state). A run for one pull request writes to that pull request's own file, `<owner>/<repo>/pr-<number>.log`;
@@ -67,7 +68,7 @@ export function createLogger(
     },
     pino.multistream([
       ...(people === undefined ? [] : [{ level: stderrLevel, stream: people }]),
-      { level: 'info', stream: logFor === undefined ? sharedLog(people, stderrLevel, env) : ownLog(logFor, env) },
+      { level: 'info', stream: logFor === undefined ? sharedLog(people, env) : ownLog(logFor, env) },
     ]),
   );
   if (wanted instanceof type.errors) {
@@ -78,12 +79,15 @@ export function createLogger(
   return log;
 }
 
-/** The shared log. Its own problems go only to `people`: going through the logger would write them to the same log. */
-function sharedLog(people: DestinationStream | undefined, level: string, env: NodeJS.ProcessEnv): DestinationStream {
+/**
+ * The shared log. Its own problems go only to `people`, because going through the logger would write them to the same
+ * log. They show even when PR_FEEDBACK_LOG is `error`: nothing else says that the log misses lines.
+ */
+function sharedLog(people: DestinationStream | undefined, env: NodeJS.ProcessEnv): DestinationStream {
   mkdirSync(filesDir(env), { recursive: true });
   return dailyFile(
     filesDir(env),
-    people === undefined ? pino({ enabled: false }) : pino({ level, base: undefined }, people),
+    people === undefined ? pino({ enabled: false }) : pino({ level: 'warn', base: undefined }, people),
   );
 }
 

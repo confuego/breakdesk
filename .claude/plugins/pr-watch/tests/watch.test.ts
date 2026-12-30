@@ -232,13 +232,20 @@ test('when the watcher ends without saying why, the question says where its log 
   ]);
 });
 
-test("a problem with the watcher's log file is shown in a toast, and its other steps aren't", async ($, on) => {
+test("a problem with the log file, in cleanup or the watcher, is shown in a toast, and other steps aren't", async ($, on) => {
   const toasts: string[] = [];
   const asked = new Promise<void>((resolve) => {
     on('command.register', () => ({ value: { command: 'pr-watch' } }));
     on('session.start', (_, e) => ({ cwd: e.cwd }));
     on('ui.toast', (_, e) => (toasts.push(e.text ?? ''), { value: undefined }));
-    on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
+    on('process.run', () => ({
+      value: {
+        exitCode: 0,
+        stdout: NOTHING_REMOVED,
+        stderr:
+          "pr-feedback: Fetching from origin\npr-feedback: warning: Couldn't write to the log file: from cleanup\n",
+      },
+    }));
     on('process.spawn', async function* (_$, _e, _next) {
       yield { stream: 'stderr', text: "pr-feedback: Fetching from origin\npr-feedback: warning: Couldn't wri" };
       yield { stream: 'stderr', text: 'te to the log file, so it misses lines: a \u001B[31mfull disk\n' };
@@ -257,6 +264,7 @@ test("a problem with the watcher's log file is shown in a toast, and its other s
   await asked;
 
   expect(toasts).toEqual([
+    "Couldn't write to the log file: from cleanup",
     "Couldn't write to the log file, so it misses lines: a [31mfull disk",
     "Couldn't delete some old log files: EACCES",
   ]);

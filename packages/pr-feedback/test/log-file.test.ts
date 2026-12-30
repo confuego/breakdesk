@@ -84,6 +84,16 @@ describe('the shared log', () => {
     expect(stderr.match(/warning: Couldn't write to the log file, so it misses lines: EISDIR/gu)).toHaveLength(1);
   });
 
+  test('PR_FEEDBACK_LOG=error still shows problems with the log file', async () => {
+    vi.stubEnv('PR_FEEDBACK_LOG', 'error');
+    // Folders where today's file and an old one should be.
+    for (const path of [sharedLog(), sharedLog(15)]) await mkdir(path, { recursive: true });
+    const { stderr } = await pr('git', 'status');
+    expect(stderr).toContain("warning: Couldn't write to the log file");
+    expect(stderr).toContain("warning: Couldn't delete some old log files");
+    expect(stderr).not.toContain('Running git status');
+  });
+
   test('once a file that could not be written can be, the lines that follow are kept', async () => {
     await write(sharedLog());
     await chmod(sharedLog(), 0o400);
