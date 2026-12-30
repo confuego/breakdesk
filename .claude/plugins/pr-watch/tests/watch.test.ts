@@ -227,8 +227,46 @@ test('when the watcher ends without saying why, the question says where its log 
   await asked;
 
   expect(questions).toEqual([
-    "pr-watch failed: it ended with code 1 and didn't say why. " +
-      'Its log is ~/.local/state/pr-feedback/pr-feedback.log. What now?',
+    "pr-watch failed: it ended with code 1 and didn't say why: " +
+      "see today's log in ~/.local/state/pr-feedback. What now?",
+  ]);
+});
+
+test("a problem with the log file, in cleanup or the watcher, is shown in a toast, and other steps aren't", async ($, on) => {
+  const toasts: string[] = [];
+  const asked = new Promise<void>((resolve) => {
+    on('command.register', () => ({ value: { command: 'pr-watch' } }));
+    on('session.start', (_, e) => ({ cwd: e.cwd }));
+    on('ui.toast', (_, e) => (toasts.push(e.text ?? ''), { value: undefined }));
+    on('process.run', () => ({
+      value: {
+        exitCode: 0,
+        stdout: NOTHING_REMOVED,
+        stderr:
+          "pr-feedback: Fetching from origin\npr-feedback: warning: Couldn't write to the log file: from cleanup\n",
+      },
+    }));
+    on('process.spawn', async function* (_$, _e, _next) {
+      yield { stream: 'stderr', text: "pr-feedback: Fetching from origin\npr-feedback: warning: Couldn't wri" };
+      yield { stream: 'stderr', text: 'te to the log file, so it misses lines: a \u001B[31mfull disk\n' };
+      yield { stream: 'stderr', text: "pr-feedback: warning: Couldn't delete some old log files: EACCES\n" };
+      yield { stream: 'stderr', text: 'pr-feedback: warning: No answer from GitHub\n' };
+      return { value: { code: 1, signal: null } };
+    });
+    on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+      resolve();
+      return { result: { questions: e.questions, answers: { [e.questions[0]?.question ?? '']: 'Stop watching' } } };
+    });
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await asked;
+
+  expect(toasts).toEqual([
+    "Couldn't write to the log file: from cleanup",
+    "Couldn't write to the log file, so it misses lines: a [31mfull disk",
+    "Couldn't delete some old log files: EACCES",
   ]);
 });
 

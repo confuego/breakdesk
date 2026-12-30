@@ -15,13 +15,13 @@ import type { EngineInterface, Register } from 'claude-code';
 import { printable } from './log';
 import { closePanel, isPanelOpen, registerPanel, togglePanel } from './panel';
 import { note, readStatus, show, timeOfDay } from './state';
-import { isChecked, isCleaned, parsed, reported, type Checked, type Ended } from './watcher-output';
+import { isChecked, isCleaned, logProblem, parsed, reported, type Checked, type Ended } from './watcher-output';
 
 /** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
 
 /** Where pr-feedback keeps its log, unless XDG_STATE_HOME says otherwise (packages/pr-feedback/src/log.ts). */
-const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
+const LOG = "today's log in ~/.local/state/pr-feedback";
 
 /** The narrowest terminal where Claude Code puts a panel beside the chat. In a narrower one it goes above the prompt. */
 const PANEL_COLUMNS = 110;
@@ -238,11 +238,18 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   await show($, { kind: 'working', doing: 'checking GitHub' });
   // With `--progress` the watcher prints one JSON value a line, and a line can arrive in pieces. `rest` is the line
   // still arriving, and `last` the newest whole one, which ends up being what it found or why it failed.
+  // `stderrRest` is the same for stderr.
   let rest = '';
+  let stderrRest = '';
   let last: unknown;
   for await (const { stream, text } of child) {
-    // Its steps, on stderr, are in its log.
-    if (stream !== 'stdout') continue;
+    if (stream !== 'stdout') {
+      // Its steps are in its log, so only a problem with the log itself needs showing.
+      const lines = (stderrRest + text).split('\n');
+      stderrRest = lines.pop() ?? '';
+      showLogProblems($, lines);
+      continue;
+    }
     const lines = (rest + text).split('\n');
     rest = lines.pop() ?? '';
     for (const line of lines) {
@@ -255,9 +262,14 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   return (
     reported(last) ?? {
       kind: 'failed',
-      reason: `it ended with ${signal ?? `code ${code}`} and didn't say why. Its log is ${LOG}.`,
+      reason: `it ended with ${signal ?? `code ${code}`} and didn't say why: see ${LOG}.`,
     }
   );
+}
+
+/** Shows a toast for each line of pr-feedback's stderr that's about a problem with its log file. */
+function showLogProblems($: EngineInterface, lines: string[]): void {
+  for (const problem of lines.map(logProblem)) if (problem !== undefined) $.ui.toast(printable(problem));
 }
 
 /** Says in the row above the prompt how the watcher waits, how many pull requests are open, and when it checks next. */
@@ -278,7 +290,10 @@ async function showNextCheck($: EngineInterface, { checked }: Checked): Promise<
 /** Runs `pr-feedback cleanup`, and says in a toast which branches and worktrees it deleted, if any. */
 async function cleanup($: EngineInterface): Promise<void> {
   await show($, { kind: 'working', doing: 'cleaning up old branches' });
-  const { exitCode, stdout } = await $.process.run([...PR_FEEDBACK, 'cleanup', '--json'], { timeoutMs: 120_000 });
+  const { exitCode, stdout, stderr } = await $.process.run([...PR_FEEDBACK, 'cleanup', '--json'], {
+    timeoutMs: 120_000,
+  });
+  showLogProblems($, stderr.split('\n'));
   if (exitCode !== 0) {
     // Cleanup only tidies up: watching goes on without it, and the toast says it failed.
     $.ui.toast(`Couldn't clean up old branches. Watching anyway; ${LOG} says why.`);
@@ -287,7 +302,7 @@ async function cleanup($: EngineInterface): Promise<void> {
   const cleaned = parsed(stdout);
   if (!isCleaned(cleaned)) {
     // It worked, but printed something else. (A pr-feedback too old for --json fails instead, which is handled above.)
-    $.ui.toast(`Cleaned up old branches, but pr-feedback didn't say which. ${LOG} does.`);
+    $.ui.toast(`Cleaned up old branches, but pr-feedback didn't say which: ${LOG} does.`);
     return;
   }
   // A folder's name can have a line break or an escape code in it.

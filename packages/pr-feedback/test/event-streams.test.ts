@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { http, HttpResponse } from 'msw';
 import { graphql } from 'msw/graphql';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { botToken, github, pr, repo, stateFile } from './harness.ts';
+import { botToken, github, pr, repo, sharedLog } from './harness.ts';
 
 const subscriptions = 'https://api.github.com/event-subscriptions';
 const githubGraphql = graphql.link('https://api.github.com/graphql');
@@ -290,7 +290,7 @@ describe("pr-feedback watch with GitHub's event streams", () => {
     expect(stderr.match(/GitHub refused this bot event streams/gu)).toHaveLength(1);
     expect(readSubscriptions).toHaveBeenCalledTimes(1);
     expect(subscribe).not.toHaveBeenCalled();
-    expect(await readFile(stateFile('pr-feedback.log'), 'utf8')).toContain("this bot can't");
+    expect(await readFile(sharedLog(), 'utf8')).toContain("this bot can't");
   });
 
   test('when GitHub takes access away while it runs, closes the streams, says so once and polls', async () => {
@@ -343,7 +343,7 @@ describe("pr-feedback watch with GitHub's event streams", () => {
       expect(JSON.parse(stdout)).toMatchObject(found);
       expect(stderr.match(/warning: Couldn't listen for events on example-owner\/example-repo#7/gu)).toHaveLength(1);
       expect(subscribe.mock.calls.length > 1).toBe(more);
-      const log = await readFile(stateFile('pr-feedback.log'), 'utf8');
+      const log = await readFile(sharedLog(), 'utf8');
       expect(log).toContain(reason);
       expect(log).not.toContain(botToken);
     },

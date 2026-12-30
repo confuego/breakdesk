@@ -91,7 +91,7 @@ export class BreakdeskWorld extends QuickPickleWorld {
   /** The order the scenario is about. Generated: feature files describe orders, they don't name them. */
   orderId: string | undefined;
   /** The last call to Claude the scenario saved: its `request_id` in the `requests` table. Postgres makes it. */
-  requestId: string | undefined;
+  requestId: number | undefined;
   /** Claude's last answer, as the gateway saved it: its tokens and cost. Lets a step save the same one again. */
   answer: RequestEnd | undefined;
   /** Accounts the scenario mentioned, by role ("a client account", "an unknown account") → generated ID. */
@@ -157,7 +157,7 @@ export class BreakdeskWorld extends QuickPickleWorld {
     return this.orderId;
   }
 
-  requireRequestId(): string {
+  requireRequestId(): number {
     if (this.requestId === undefined)
       throw new Error('No call yet: start with "Given a call to Claude has started ..."');
     return this.requestId;
