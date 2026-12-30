@@ -24,9 +24,20 @@ const TIME = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' }).format(
 /** One line of the log, as pr-feedback writes it. Level 30 is a step, 40 a warning and 50 an error. */
 const line = (msg: string, level = 30) => `${JSON.stringify({ level, time: AT, msg })}\n`;
 
-/** Stands for Claude Code, with a watcher that never finishes cleaning up, and the log holding `text`; null is no log. */
+/** The day's log that `fakes` starts with. */
+const DAY = 'pr-feedback.2026-12-18.log';
+
+/**
+ * Stands for Claude Code, with a watcher that never finishes cleaning up, and one day's log holding `text`. `log.files` has
+ * each file in pr-feedback's folder by its name; with `text` null there's no folder.
+ */
 function fakes(on: On, text: string | null, env: Record<string, string> = { HOME: '/home/analyst' }) {
-  const log = { text: text ?? '', reads: [] as { path: string; length: number | undefined }[], isOpen: true };
+  const log = {
+    files: { [DAY]: text ?? '' } as Record<string, string>,
+    reads: [] as { path: string; length: number | undefined }[],
+    isOpen: true,
+  };
+  const contents = (path: string) => new TextEncoder().encode(log.files[path.split('/').at(-1) ?? '']);
   const clock = mock.clock(on);
   mock.env(on, env);
   on('command.register', () => ({ value: { command: 'pr-watch' } }));
@@ -38,23 +49,26 @@ function fakes(on: On, text: string | null, env: Record<string, string> = { HOME
       ? [{ id: 'pr-watch-details', title: 'pr-watch', isShown: true, isFocused: false, isPlaced: true }]
       : [],
   }));
-  on('fs.stat', () =>
+  on('fs.list', () =>
     text === null
       ? { deny: 'no such file' }
       : {
-          value: {
-            kind: 'file',
-            size: new TextEncoder().encode(log.text).length,
+          value: Object.keys(log.files).map((name) => ({
+            name,
+            kind: 'file' as const,
+            size: contents(name).length,
             mtimeMs: 0,
             isLink: false,
-            version: 1,
-          },
+          })),
         },
   );
+  on('fs.stat', (_, e) => ({
+    value: { kind: 'file', size: contents(e.path).length, mtimeMs: 0, isLink: false, version: 1 },
+  }));
   on('fs.read', (_, e) => {
     log.reads.push({ path: e.path, length: e.length });
     const from = e.offset ?? 0;
-    const bytes = new TextEncoder().encode(log.text).slice(from, from + (e.length ?? Infinity));
+    const bytes = contents(e.path).slice(from, from + (e.length ?? Infinity));
     return { value: new TextDecoder().decode(bytes) };
   });
   return { clock, log };
@@ -70,7 +84,7 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   const text = async () => (await panel.find({ type: 'Box' }))?.text;
   // A character that could change the terminal's colours is left out, and a message stays on one line.
   expect(await text()).toBe(`StatusPRsLog${TIME}  two${TIME}  ⚠ a [31mred name${TIME}  ✖ brokenOlderpage 1, live`);
-  expect(log.reads[0]?.path).toBe('/home/analyst/.local/state/pr-feedback/pr-feedback.log');
+  expect(log.reads[0]?.path).toBe(`/home/analyst/.local/state/pr-feedback/${DAY}`);
   // Each line is coloured by its level, and its time is dimmed.
   const colours = async (words: string) =>
     (await panel.findAll({ type: 'Text', text: words })).map(({ props }) => props['color']);
@@ -84,7 +98,7 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   expect(new Set(keys).size).toBe(3);
 
   // The second line is still being written, so it waits.
-  log.text += line('new') + '{"level":30,';
+  log.files[DAY] += line('new') + '{"level":30,';
   await clock.advance(1000);
   expect(await text()).toContain(`✖ broken${TIME}  newOlder`);
 
@@ -92,7 +106,7 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   const reads = log.reads.length;
   await clock.advance(3000);
   log.isOpen = false;
-  log.text += line('unseen');
+  log.files[DAY] += line('unseen');
   await clock.advance(3000);
   expect(log.reads.length).toBe(reads);
 });
@@ -126,7 +140,7 @@ test('an older page stays still while the log grows, and Newer goes back to the 
   const older = `StatusPRsLog${TIME}  é1${TIME}  é2Newerpage 2`;
   expect(await text()).toBe(older);
 
-  log.text += line('é6');
+  log.files[DAY] += line('é6');
   await clock.advance(2000);
   expect(await text()).toBe(older);
 
@@ -134,20 +148,39 @@ test('an older page stays still while the log grows, and Newer goes back to the 
   expect(await text()).toBe(`StatusPRsLog${TIME}  é4${TIME}  é5${TIME}  é6Olderpage 1, live`);
 });
 
-test('once pr-feedback starts a new log, an older page that ends past it goes back to the newest lines', async ($, on) => {
-  const { clock, log } = fakes(on, ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'].map((msg) => line(msg)).join(''));
+test("once a new day's log starts, page 1 follows it, and an older page stays in the day it was opened in", async ($, on) => {
+  const { clock, log } = fakes(on, ['a1', 'a2', 'a3', 'a4'].map((msg) => line(msg)).join(''));
+  // Neither is a day's log: the single log that pr-feedback wrote before, and a file of the person's own.
+  log.files['pr-feedback.log'] = line('old');
+  log.files['pr-feedback.notes.log'] = line('notes');
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
   await $.command.run({ command: 'pr-watch', args: '' });
   await clock.settle();
   const panel = await $.ui.mount(PANEL);
   const text = async () => (await panel.find({ type: 'Box' }))?.text;
   await panel.press({ key: 'log' });
-  await panel.press({ key: 'older' });
-  await panel.press({ key: 'older' });
+  // As long as the first day's log, so only the file's name says it's a new one.
+  log.files['pr-feedback.2026-12-19.log'] = ['b1', 'b2', 'b3', 'b4'].map((msg) => line(msg)).join('');
+  await clock.advance(1000);
+  expect(await text()).toBe(`StatusPRsLog${TIME}  b2${TIME}  b3${TIME}  b4Olderpage 1, live`);
 
-  log.text = line('b1');
+  await panel.press({ key: 'older' });
+  log.files['pr-feedback.2026-12-20.log'] = line('c1');
+  await clock.advance(1000);
+  expect(await text()).toBe(`StatusPRsLog${TIME}  b1Newerpage 2`);
   await panel.press({ key: 'newer' });
-  expect(await text()).toBe(`StatusPRsLog${TIME}  b1page 1, live`);
+  expect(await text()).toBe(`StatusPRsLog${TIME}  c1page 1, live`);
+});
+
+test('before pr-feedback has written a log, the Log tab says there is nothing in it', async ($, on) => {
+  const { clock, log } = fakes(on, '');
+  log.files = {};
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.settle();
+  const panel = await $.ui.mount(PANEL);
+  await panel.press({ key: 'log' });
+  expect((await panel.find({ type: 'Box' }))?.text).toBe('StatusPRsLogNothing in the log yetpage 1, live');
 });
 
 test('a long log is read only near its end, and a long line takes the rows it needs', async ($, on) => {
@@ -160,7 +193,7 @@ test('a long log is read only near its end, and a long line takes the rows it ne
   const panel = await $.ui.mount(PANEL);
   await panel.press({ key: 'log' });
   expect((await panel.find({ type: 'Box' }))?.text).toBe(`StatusPRsLog${TIME}  ${long}Olderpage 1, live`);
-  expect(log.reads).toEqual([{ path: '/state/pr-feedback/pr-feedback.log', length: 64 * 1024 }]);
+  expect(log.reads).toEqual([{ path: `/state/pr-feedback/${DAY}`, length: 64 * 1024 }]);
 });
 
 test("the Log tab says why when the log can't be read", async ($, on) => {

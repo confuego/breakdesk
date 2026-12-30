@@ -63,6 +63,8 @@ export type LogLine = {
 
 /** One page of the log. Page 1 has the newest lines. */
 export type LogPage = {
+  /** The log file the page is from, one day's. Null when there's no log yet, or it couldn't be found. */
+  path: string | null;
   /** Where each newer page ends, page 1 first, to go back to them. Empty on page 1. */
   newerEnds: number[];
   /** Where this page ends in the log, in bytes. */

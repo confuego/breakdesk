@@ -21,7 +21,7 @@ import { isChecked, isCleaned, parsed, reported, type Checked, type Ended } from
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
 
 /** Where pr-feedback keeps its log, unless XDG_STATE_HOME says otherwise (packages/pr-feedback/src/log.ts). */
-const LOG = '~/.local/state/pr-feedback/pr-feedback.log';
+const LOG = "today's log in ~/.local/state/pr-feedback";
 
 /** The narrowest terminal where Claude Code puts a panel beside the chat. In a narrower one it goes above the prompt. */
 const PANEL_COLUMNS = 110;
@@ -255,7 +255,7 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   return (
     reported(last) ?? {
       kind: 'failed',
-      reason: `it ended with ${signal ?? `code ${code}`} and didn't say why. Its log is ${LOG}.`,
+      reason: `it ended with ${signal ?? `code ${code}`} and didn't say why: see ${LOG}.`,
     }
   );
 }
@@ -287,7 +287,7 @@ async function cleanup($: EngineInterface): Promise<void> {
   const cleaned = parsed(stdout);
   if (!isCleaned(cleaned)) {
     // It worked, but printed something else. (A pr-feedback too old for --json fails instead, which is handled above.)
-    $.ui.toast(`Cleaned up old branches, but pr-feedback didn't say which. ${LOG} does.`);
+    $.ui.toast(`Cleaned up old branches, but pr-feedback didn't say which: ${LOG} does.`);
     return;
   }
   // A folder's name can have a line break or an escape code in it.

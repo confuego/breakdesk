@@ -88,6 +88,9 @@ export function willAnswer(...pairs: [question: string, keys: string][]): void {
 let stateHome = '';
 /** A file in pr-feedback's state folder for this test, e.g. `stateFile('watch.json')`. */
 export const stateFile = (...parts: string[]): string => join(stateHome, 'pr-feedback', ...parts);
+/** The shared log of the day `daysAgo` days before today, e.g. `pr-feedback.2026-12-30.log`; today's by default. */
+export const sharedLog = (daysAgo = 0): string =>
+  stateFile(`pr-feedback.${Temporal.Now.plainDateISO().subtract({ days: daysAgo }).toString()}.log`);
 
 export const key = { enter: '\r', ctrlC: '\u0003', backspace: '\u007F' };
 

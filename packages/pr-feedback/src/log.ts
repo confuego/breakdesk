@@ -6,7 +6,7 @@
 // - The log files keep `info` and above as JSON lines (pino's format), in `$XDG_STATE_HOME/pr-feedback/`, or
 //   `~/.local/state/pr-feedback/` when XDG_STATE_HOME isn't set (the Linux standard folder for logs and other
 //   state). A run for one pull request writes to that pull request's own file, `<owner>/<repo>/pr-<number>.log`;
-//   every other run writes to `pr-feedback.log`, which is kept under 1 MB, with dated copies for 14 days
+//   every other run writes to the shared log, one file per day, such as `pr-feedback.2026-12-30.log`, kept for 14 days
 //   (log-file.ts). A pull request's file is deleted when the pull request is merged or closed (cleanup).
 // - Tokens and keys never reach either: any field named `token`, `privateKey` or `authorization` is hidden.
 import { type } from 'arktype';
@@ -15,8 +15,8 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Writable } from 'node:stream';
 import { styleText } from 'node:util';
-import { pino, type Logger } from 'pino';
-import { rotatingFile } from './log-file.ts';
+import { pino, type DestinationStream, type Logger } from 'pino';
+import { dailyFile } from './log-file.ts';
 
 export type { Logger } from 'pino';
 
@@ -33,14 +33,9 @@ export function filesDir(env: NodeJS.ProcessEnv = process.env): string {
 /** The pull request a run is for, whose own log file it writes to. */
 export type LogFor = { repo: string; pullRequest: number };
 
-/**
- * Where the log file is: the pull request's own, e.g. `…/pr-feedback/example-owner/example-repo/pr-27.log`, or
- * `…/pr-feedback/pr-feedback.log` for a run that isn't for one pull request.
- */
-export function logPath(logFor?: LogFor, env: NodeJS.ProcessEnv = process.env): string {
-  return logFor === undefined
-    ? join(filesDir(env), 'pr-feedback.log')
-    : join(repoFilesDir(logFor.repo, env), `pr-${logFor.pullRequest}.log`);
+/** A pull request's own log file, e.g. `…/pr-feedback/example-owner/example-repo/pr-27.log`. */
+function pullRequestLog(logFor: LogFor, env: NodeJS.ProcessEnv): string {
+  return join(repoFilesDir(logFor.repo, env), `pr-${logFor.pullRequest}.log`);
 }
 
 /** The folder of `repo` (`owner/name`) inside `filesDir`, which holds its pull requests' log files. */
@@ -49,9 +44,10 @@ export function repoFilesDir(repo: string, env: NodeJS.ProcessEnv = process.env)
 }
 
 /**
- * A logger writing to `stderr` and to the log file (see `logPath`); with `stderr` undefined, only to the file (for
- * the setup screen, which owns the terminal). An unknown PR_FEEDBACK_LOG value is reported and treated as `info`, so a typo
- * can't hide errors.
+ * A logger writing to `stderr` and to the log file: the pull request's own, or today's shared log without `logFor`. With
+ * `stderr` undefined, it writes only to the file (for the setup screen, which owns the terminal), and a problem with the
+ * shared log is shown nowhere. An unknown PR_FEEDBACK_LOG value is reported and treated as `info`, so a typo can't hide
+ * errors.
  */
 export function createLogger(
   stderr: Writable | undefined,
@@ -60,8 +56,7 @@ export function createLogger(
 ): Logger {
   const wanted = LevelSchema(env['PR_FEEDBACK_LOG'] ?? 'info');
   const stderrLevel = wanted instanceof type.errors ? 'info' : wanted;
-  const path = logPath(logFor, env);
-  mkdirSync(dirname(path), { recursive: true });
+  const people = stderr === undefined ? undefined : forPeople(stderr, stderrLevel === 'debug');
   const log = pino(
     {
       level: stderrLevel === 'debug' ? 'debug' : 'info',
@@ -71,11 +66,8 @@ export function createLogger(
       redact: { paths: ['token', '*.token', 'privateKey', '*.authorization'], censor: '[hidden]' },
     },
     pino.multistream([
-      ...(stderr === undefined ? [] : [{ level: stderrLevel, stream: forPeople(stderr, stderrLevel === 'debug') }]),
-      {
-        level: 'info',
-        stream: logFor === undefined ? rotatingFile(path) : pino.destination({ dest: path, sync: true, mode: 0o600 }),
-      },
+      ...(people === undefined ? [] : [{ level: stderrLevel, stream: people }]),
+      { level: 'info', stream: logFor === undefined ? sharedLog(people, stderrLevel, env) : ownLog(logFor, env) },
     ]),
   );
   if (wanted instanceof type.errors) {
@@ -84,6 +76,21 @@ export function createLogger(
     );
   }
   return log;
+}
+
+/** The shared log. Its own problems go only to `people`: going through the logger would write them to the same log. */
+function sharedLog(people: DestinationStream | undefined, level: string, env: NodeJS.ProcessEnv): DestinationStream {
+  mkdirSync(filesDir(env), { recursive: true });
+  return dailyFile(
+    filesDir(env),
+    people === undefined ? pino({ enabled: false }) : pino({ level, base: undefined }, people),
+  );
+}
+
+function ownLog(logFor: LogFor, env: NodeJS.ProcessEnv): DestinationStream {
+  const path = pullRequestLog(logFor, env);
+  mkdirSync(dirname(path), { recursive: true });
+  return pino.destination({ dest: path, sync: true, mode: 0o600 });
 }
 
 const PinoLineSchema = type({ level: 'number', msg: 'string', '[string]': 'unknown' });

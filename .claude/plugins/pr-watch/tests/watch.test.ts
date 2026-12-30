@@ -227,8 +227,8 @@ test('when the watcher ends without saying why, the question says where its log 
   await asked;
 
   expect(questions).toEqual([
-    "pr-watch failed: it ended with code 1 and didn't say why. " +
-      'Its log is ~/.local/state/pr-feedback/pr-feedback.log. What now?',
+    "pr-watch failed: it ended with code 1 and didn't say why: " +
+      "see today's log in ~/.local/state/pr-feedback. What now?",
   ]);
 });
 
