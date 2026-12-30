@@ -27,8 +27,8 @@ type SetAtEnd<Read, Update> = ColumnType<Read, never, Update>;
 type TokenCount = SetAtEnd<string, number>;
 
 /**
- * One request to Claude. Its columns are explained in src/migrations/. `requested_at` reads as the text Postgres writes
- * for a time, such as 2027-02-20 09:00:00+00, which `Temporal.Instant.from` accepts.
+ * One request to Claude. Its columns are explained in src/migrations/. `requested_at` reads as a Temporal.Instant, and
+ * is written as text, such as 2027-02-20T09:00:00Z.
  */
 export type RequestsTable = Narrow<
   Requests,

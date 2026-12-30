@@ -223,8 +223,7 @@ Then('a saved and finished request reads back with the same values, as the same 
     output_tokens: '100',
     cost_micros: '250000',
   });
-  // Postgres writes the moment in the session's time zone, so compare moments, not text.
-  expect(typeof savedAt).toBe('string');
-  expect(Temporal.Instant.from(savedAt).equals(requestedAt)).toBe(true);
+  expect(savedAt).toBeInstanceOf(Temporal.Instant);
+  expect(savedAt.equals(requestedAt)).toBe(true);
   expect(await requests.byId('0')).toBeNull();
 });

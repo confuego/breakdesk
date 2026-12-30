@@ -28,12 +28,13 @@ interface TablesFile {
 const files: TablesFile[] = [
   // OmsData.connect reads a bigint (int8) as a number.
   { outFile: 'packages/oms-data/src/tables.generated.ts', schema: 'public', typeMapping: { int8: 'number' } },
-  // GatewayData.connect reads a timestamptz as text, such as 2027-02-20 09:00:00+00. A bigint stays
-  // text, pg's default.
+  // GatewayData.connect reads a timestamptz as a Temporal.Instant. It's still written as text: pg doesn't know an
+  // Instant, and sends it as JSON, the text in quote marks. Postgres happens to read that, but nothing promises it.
+  // A bigint stays text, pg's default.
   {
     outFile: 'packages/gateway-data/src/tables.generated.ts',
     schema: 'gateway',
-    typeMapping: { timestamptz: 'string' },
+    typeMapping: { timestamptz: 'ColumnType<Temporal.Instant, string, string>' },
   },
 ];
 

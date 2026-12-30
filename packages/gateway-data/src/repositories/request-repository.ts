@@ -49,6 +49,15 @@ const SpendingSchema = type({
   thisMonthMicros: 'string.integer.parse',
 });
 
+/**
+ * A moment to compare `requested_at` with. Kysely wants the type the column reads as, a Temporal.Instant. pg doesn't
+ * know an Instant, and would send it as JSON, the text in quote marks, which Postgres happens to read but doesn't
+ * promise to. So this sends the moment as plain text, such as 2027-03-01T00:00:00Z, and has Postgres read it as a time.
+ */
+function moment(instant: Temporal.Instant) {
+  return sql<Temporal.Instant>`${instant.toString()}::timestamptz`;
+}
+
 /** The gateway's requests to Claude, and what they cost. */
 export class RequestRepository {
   private readonly db: Kysely<Database>;
@@ -122,10 +131,10 @@ export class RequestRepository {
   async spendingAt(now: Temporal.Instant): Promise<Spending> {
     const day = now.toZonedDateTimeISO('UTC').startOfDay();
     const month = day.with({ day: 1 });
-    const dayStart = day.toInstant().toString();
-    const dayEnd = day.add({ days: 1 }).toInstant().toString();
-    const monthStart = month.toInstant().toString();
-    const monthEnd = month.add({ months: 1 }).toInstant().toString();
+    const dayStart = moment(day.toInstant());
+    const dayEnd = moment(day.add({ days: 1 }).toInstant());
+    const monthStart = moment(month.toInstant());
+    const monthEnd = moment(month.add({ months: 1 }).toInstant());
     const cost = sql`sum(cost_micros)`;
     const totals = await this.db
       .selectFrom('requests')

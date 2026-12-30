@@ -25,7 +25,7 @@ export interface Requests {
   model: string;
   output_tokens: Generated<Int8>;
   request_id: Generated<Int8>;
-  requested_at: string;
+  requested_at: ColumnType<Temporal.Instant, string, string>;
   status: Generated<RequestStatus>;
 }
 
