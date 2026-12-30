@@ -11,8 +11,12 @@ import type { Requests, RequestStatus } from './tables.generated.ts';
 export type { RequestStatus } from './tables.generated.ts';
 
 /**
- * Set when the request ends, not when it's saved. ColumnType's three types are for reading, adding and updating a row.
- * `never` for adding means TypeScript refuses code that sets the column when the request is saved.
+ * A column that's filled in when the request ends, not when it's first saved. Kysely's ColumnType takes three types:
+ * what reading the column gives back, what adding a row may set it to, and what updating a row may set it to. `never`
+ * for adding means code that sets the column when the row is added doesn't compile:
+ *
+ *   insertInto('requests').values({ output_tokens: 5, ... })  // refused
+ *   updateTable('requests').set({ output_tokens: 5 })         // accepted
  */
 type SetAtEnd<Read, Update> = ColumnType<Read, never, Update>;
 
