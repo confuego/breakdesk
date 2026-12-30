@@ -75,6 +75,14 @@ export type LogPage = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'pr-watch': { status: Status; details: Details; tab: Tab; expanded: Expanded; log: LogPage };
+    'pr-watch': {
+      status: Status;
+      details: Details;
+      tab: Tab;
+      expanded: Expanded;
+      log: LogPage;
+      /** The newest line of the log when the person pressed Clear in the Log tab, or null. */
+      cleared: LogLine | null;
+    };
   }
 }

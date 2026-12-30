@@ -69,7 +69,7 @@ test('the Log tab shows the newest lines and adds new ones as they come', async 
   await panel.press({ key: 'log' });
   const text = async () => (await panel.find({ type: 'Box' }))?.text;
   // A character that could change the terminal's colours is left out, and a message stays on one line.
-  expect(await text()).toBe(`StatusPRsLog${TIME}  two${TIME}  ⚠ a [31mred name${TIME}  ✖ brokenOlderpage 1, live`);
+  expect(await text()).toBe(`StatusPRsLog${TIME}  two${TIME}  ⚠ a [31mred name${TIME}  ✖ brokenOlderClearpage 1, live`);
   expect(log.reads[0]?.path).toBe('/home/analyst/.local/state/pr-feedback/pr-feedback.log');
   // Each line is coloured by its level, and its time is dimmed.
   const colours = async (words: string) =>
@@ -131,7 +131,7 @@ test('an older page stays still while the log grows, and Newer goes back to the 
   expect(await text()).toBe(older);
 
   await panel.press({ key: 'newer' });
-  expect(await text()).toBe(`StatusPRsLog${TIME}  é4${TIME}  é5${TIME}  é6Olderpage 1, live`);
+  expect(await text()).toBe(`StatusPRsLog${TIME}  é4${TIME}  é5${TIME}  é6OlderClearpage 1, live`);
 });
 
 test('a long log is read only near its end, and a long line takes the rows it needs', async ($, on) => {
@@ -143,7 +143,7 @@ test('a long log is read only near its end, and a long line takes the rows it ne
   await clock.settle();
   const panel = await $.ui.mount(PANEL);
   await panel.press({ key: 'log' });
-  expect((await panel.find({ type: 'Box' }))?.text).toBe(`StatusPRsLog${TIME}  ${long}Olderpage 1, live`);
+  expect((await panel.find({ type: 'Box' }))?.text).toBe(`StatusPRsLog${TIME}  ${long}OlderClearpage 1, live`);
   expect(log.reads).toEqual([{ path: '/state/pr-feedback/pr-feedback.log', length: 64 * 1024 }]);
 });
 
@@ -157,4 +157,44 @@ test("the Log tab says why when the log can't be read", async ($, on) => {
   const text = (await panel.find({ type: 'Box' }))?.text;
   expect(text).toContain("Can't read the log:");
   expect(text).toContain('no such file');
+});
+
+test('Clear hides the lines shown, new lines still come, and Older shows the hidden ones again', async ($, on) => {
+  const { clock, log } = fakes(on, line('one') + line('two'));
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.settle();
+  const panel = await $.ui.mount(PANEL);
+  const text = async () => (await panel.find({ type: 'Box' }))?.text;
+  await panel.press({ key: 'log' });
+  await panel.press({ key: 'clear' });
+  // Nothing is left to clear, so the button goes, and the file isn't changed.
+  expect(await text()).toBe('StatusPRsLogNothing new since you cleared the logOlderpage 1, live');
+  expect(log.text).toBe(line('one') + line('two'));
+  await panel.press({ key: 'older' });
+  expect(await text()).toBe(`StatusPRsLog${TIME}  one${TIME}  twoNewerpage 2`);
+  await panel.press({ key: 'newer' });
+
+  log.text += line('three');
+  await clock.advance(1000);
+  expect(await text()).toBe(`StatusPRsLog${TIME}  threeOlderClearpage 1, live`);
+
+  await panel.press({ key: 'older' });
+  expect(await text()).toBe(`StatusPRsLog${TIME}  one${TIME}  twoNewerpage 2`);
+  await panel.press({ key: 'newer' });
+  expect(await text()).toBe(`StatusPRsLog${TIME}  threeOlderClearpage 1, live`);
+});
+
+test('after Clear, a log that pr-feedback replaced with a new one shows all its lines', async ($, on) => {
+  const { clock, log } = fakes(on, line('old one') + line('old two'));
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.settle();
+  const panel = await $.ui.mount(PANEL);
+  await panel.press({ key: 'log' });
+  await panel.press({ key: 'clear' });
+  // A new log starts short. It still has a line where the cleared one was, but a different one.
+  log.text = line('new one') + line('two');
+  await clock.advance(1000);
+  expect((await panel.find({ type: 'Box' }))?.text).toBe(`StatusPRsLog${TIME}  new one${TIME}  twoClearpage 1, live`);
 });

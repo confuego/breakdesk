@@ -7,6 +7,9 @@ import { isLive, newer, newest, NEWEST, older } from './log';
 /** The page of the log that the Log tab shows. */
 const log = atom({ plugin: 'pr-watch', key: 'log' } as const, NEWEST);
 
+/** The newest line when the person pressed Clear, or null until they do. Page 1 shows only the lines after it. */
+const cleared = atom({ plugin: 'pr-watch', key: 'cleared' } as const, null);
+
 /** How often the Log tab looks for new lines, in milliseconds. */
 const LOG_EVERY = 1000;
 
@@ -65,13 +68,17 @@ export async function drawLog(
   columns: number,
 ): Promise<RenderNode> {
   const page = await read($, log);
-  const lines = lastThatFit(page.lines, rows - BUTTONS_ROWS, Math.max(1, columns));
-  const start = lines[0]?.start ?? 0;
+  const shownLines = isLive(page) ? afterClear(page.lines, await read($, cleared)) : page.lines;
+  const lines = lastThatFit(shownLines, rows - BUTTONS_ROWS, Math.max(1, columns));
+  // Older starts from the first line shown, or, when Clear hid them all, from the end of the page.
+  const start = lines[0]?.start ?? (shownLines.length < page.lines.length ? page.end : 0);
   return (
     <Box flexDirection="column" gap={1}>
       <Box flexDirection="column">
         {page.problem !== null && <Text>{page.problem}</Text>}
-        {page.problem === null && lines.length === 0 && <Text>Nothing in the log yet</Text>}
+        {page.problem === null && lines.length === 0 && (
+          <Text>{page.lines.length === 0 ? 'Nothing in the log yet' : 'Nothing new since you cleared the log'}</Text>
+        )}
         {lines.map(({ start: at, time, level, message }) => (
           // A Box with a key of its own is where the pointer makes its line bold. Where the line starts in the log
           // is its key, as no two lines start at the same byte.
@@ -98,6 +105,11 @@ export async function drawLog(
             Newer
           </Button>
         )}
+        {isLive(page) && lines.length > 0 && (
+          <Button key="clear" hotkey="c" onPress={() => update($, cleared, () => page.lines.at(-1) ?? null)}>
+            Clear
+          </Button>
+        )}
         <Text>
           page {page.newerEnds.length + 1}
           {isLive(page) && ', live'}
@@ -105,6 +117,21 @@ export async function drawLog(
       </Box>
     </Box>
   );
+}
+
+/**
+ * The lines that came after `mark`, the newest line when Clear was pressed. It returns all of `lines` in three cases:
+ * - `mark` is null, as Clear hasn't been pressed;
+ * - no line on the page starts where `mark` did, as more lines came since Clear than a page holds;
+ * - the line there isn't `mark`, as the log is a new file, for example when pr-feedback starts a new log.
+ */
+function afterClear(lines: LogLine[], mark: LogLine | null): LogLine[] {
+  if (mark === null) return lines;
+  const at = lines.findIndex(({ start }) => start === mark.start);
+  const line = lines[at];
+  const isSame =
+    line !== undefined && line.time === mark.time && line.level === mark.level && line.message === mark.message;
+  return isSame ? lines.slice(at + 1) : lines;
 }
 
 async function showPage($: EngineInterface, page: LogPage): Promise<void> {
