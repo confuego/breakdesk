@@ -41,12 +41,12 @@ export type SavedRequest = Selectable<RequestsTable>;
 export type Spending = Readonly<{ todayMicros: number; thisMonthMicros: number }>;
 
 /**
- * The totals as pg returns them. A bigint arrives as text, because it can be larger than a JavaScript number holds
- * exactly. This reads it as a number, and fails if it doesn't fit, so a total is never silently rounded.
+ * The totals as pg returns them. They're written in raw SQL, which Kysely can't type, so this checks them: each is a
+ * bigint, which the connection reads as a number.
  */
 const SpendingSchema = type({
-  todayMicros: 'string.integer.parse',
-  thisMonthMicros: 'string.integer.parse',
+  todayMicros: 'number.integer >= 0',
+  thisMonthMicros: 'number.integer >= 0',
 });
 
 /**
@@ -71,7 +71,7 @@ export class RequestRepository {
    * as spent from now on. Rejects, with nothing saved, if the database refuses it, for example because its cost is
    * negative. Also rejects if the connection fails, and then it may have been saved or not: don't send the request.
    */
-  async start(request: StartedRequest): Promise<string> {
+  async start(request: StartedRequest): Promise<number> {
     // Postgres keeps microseconds and rounds to the nearest, which could move a request made just before midnight into
     // the next day. Rounding down first keeps it in its own.
     const requestedAt = request.requested_at.round({ smallestUnit: 'microsecond', roundingMode: 'floor' });
@@ -87,7 +87,7 @@ export class RequestRepository {
    * The request with this ID, every column of it, or null if there's none. Only the database owner's login can call it. The
    * gateway's login may read only a request's ID, status, cost and time, so Postgres refuses this query for it.
    */
-  async byId(requestId: string): Promise<SavedRequest | null> {
+  async byId(requestId: number): Promise<SavedRequest | null> {
     const request = await this.db
       .selectFrom('requests')
       .selectAll()
@@ -103,7 +103,7 @@ export class RequestRepository {
    * changed, if the end makes no sense, such as a finished request that cost nothing or
    * is missing a token count.
    */
-  async end(requestId: string, end: RequestEnd): Promise<boolean> {
+  async end(requestId: number, end: RequestEnd): Promise<boolean> {
     const { status, claude_request_id } = end;
     // Claude's answers always use tokens, so this is a bug in the gateway. Saving it would hide what the request cost.
     if (end.status === 'finished' && !(end.cost_micros > 0)) {

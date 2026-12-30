@@ -20,11 +20,8 @@ export type { RequestStatus } from './tables.generated.ts';
  */
 type SetAtEnd<Read, Update> = ColumnType<Read, never, Update>;
 
-/**
- * A token count. It's 0 until the request is finished, so only a finished request's count is real. It reads as text:
- * it's a bigint, and pg reads a bigint as text so that it's never rounded.
- */
-type TokenCount = SetAtEnd<string, number>;
+/** A token count. It's 0 until the request is finished, so only a finished request's count is real. */
+type TokenCount = SetAtEnd<number, number>;
 
 /**
  * One request to Claude. Its columns are explained in src/migrations/. `requested_at` reads as a Temporal.Instant, and
@@ -34,7 +31,7 @@ export type RequestsTable = Narrow<
   Requests,
   {
     /** Postgres picks it, and refuses a row that sets one. */
-    request_id: GeneratedAlways<string>;
+    request_id: GeneratedAlways<number>;
     /** Always 'started' at first, so it can't be set when the request is saved. */
     status: ColumnType<RequestStatus, never, RequestStatus>;
     /** Empty if Claude never sent one. */
@@ -44,8 +41,6 @@ export type RequestsTable = Narrow<
     cache_write_1h_tokens: TokenCount;
     cache_read_tokens: TokenCount;
     output_tokens: TokenCount;
-    /** In millionths of a dollar. Written as a number, and read as text like the token counts. */
-    cost_micros: ColumnType<string, number, number>;
   }
 >;
 

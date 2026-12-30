@@ -41,6 +41,9 @@ Feature: What calls to Claude cost is saved and added up
   Scenario: A call can't have a negative cost, which would lower the total
     Then saving a call with a negative cost is refused
 
+  Scenario: A total too large to read exactly fails, rather than being rounded
+    Then adding up calls that together could cost over $9 billion fails
+
   # A call is saved before Claude is asked, so one that's cut off is never missing from the total.
 
   Scenario: A call in progress counts as the most it could cost

@@ -122,6 +122,16 @@ Then('saving a call with a negative cost is refused', async (world) => {
   await expect(world.requireGatewayData().requests.start(callUpTo(-1))).rejects.toThrow(/cost_micros_check/u);
 });
 
+// A number holds whole numbers exactly up to 2^53, about $9 billion in millionths of a dollar. Each call here fits, but
+// their total doesn't, so reading it must fail instead of rounding it.
+Then('adding up calls that together could cost over $9 billion fails', async (world) => {
+  const requests = world.requireGatewayData().requests;
+  const half = 2 ** 52 + 1;
+  await requests.start(callUpTo(half));
+  await requests.start(callUpTo(half));
+  await expect(requests.spendingAt(Temporal.Now.instant())).rejects.toThrow(/too large for a JavaScript number/u);
+});
+
 // OVERRIDING SYSTEM VALUE is how SQL sets an ID that Postgres would otherwise generate.
 Then('saving a call with an ID of its own choosing is refused', async (world) => {
   const insert = `
@@ -216,14 +226,14 @@ Then('a saved and finished request reads back with the same values, as the same 
     model: 'claude-haiku-5-5',
     status: 'finished',
     claude_request_id: 'req_synthetic',
-    input_tokens: '1000',
-    cache_write_5m_tokens: '0',
-    cache_write_1h_tokens: '0',
-    cache_read_tokens: '0',
-    output_tokens: '100',
-    cost_micros: '250000',
+    input_tokens: 1000,
+    cache_write_5m_tokens: 0,
+    cache_write_1h_tokens: 0,
+    cache_read_tokens: 0,
+    output_tokens: 100,
+    cost_micros: 250_000,
   });
   expect(savedAt).toBeInstanceOf(Temporal.Instant);
   expect(savedAt.equals(requestedAt)).toBe(true);
-  expect(await requests.byId('0')).toBeNull();
+  expect(await requests.byId(0)).toBeNull();
 });

@@ -9,22 +9,20 @@ export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
 
-export type Int8 = ColumnType<string, bigint | number | string, bigint | number | string>;
-
 export type RequestStatus = "api_failed" | "api_rejected" | "finished" | "gateway_stopped" | "started";
 
 export interface Requests {
   agent: string;
-  cache_read_tokens: Generated<Int8>;
-  cache_write_1h_tokens: Generated<Int8>;
-  cache_write_5m_tokens: Generated<Int8>;
+  cache_read_tokens: Generated<number>;
+  cache_write_1h_tokens: Generated<number>;
+  cache_write_5m_tokens: Generated<number>;
   case_id: string;
   claude_request_id: string | null;
-  cost_micros: Int8;
-  input_tokens: Generated<Int8>;
+  cost_micros: number;
+  input_tokens: Generated<number>;
   model: string;
-  output_tokens: Generated<Int8>;
-  request_id: Generated<Int8>;
+  output_tokens: Generated<number>;
+  request_id: Generated<number>;
   requested_at: ColumnType<Temporal.Instant, string, string>;
   status: Generated<RequestStatus>;
 }
