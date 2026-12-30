@@ -17,6 +17,9 @@ plus uncommitted ones) and, if a PR exists, its description's checklist (`gh pr 
    regular expressions, string-built formats and `child_process` calls that a library in the repo (or a new one)
    should handle. List each one as a gap. Also list each thing the diff relies on a library or tool to do, with the
    source line or experiment that shows it. One without either is a gap.
+   List each new exported name and helper. For each, write what a caller would guess it does from the name alone, and
+   whether it matches a well-known library, global or built-in (such as `moment`, `fetch` or `URL`). A wrong guess or a
+   match is a gap.
 4. **Report** as a short table: check, scenario, result. Then one line: "Verified" only if every check has a passing scenario, all affected suites pass and step 3 found no gaps. Otherwise "Not verified" plus the list of gaps.
 5. **Don't fix anything in this skill.** Offer to fill the gaps; the user decides.
 
