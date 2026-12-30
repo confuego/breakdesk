@@ -1,6 +1,6 @@
 // Steps about the gateway every Claude call goes through: its budget, starting it, and calling Claude through it
 // as an agent does, with Anthropic's SDK. Steps about its agents file are in agents-file.steps.ts.
-import Anthropic, { APIError } from '@anthropic-ai/sdk';
+import { APIError } from '@anthropic-ai/sdk';
 import { type } from 'arktype';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { expect } from 'vitest';
 import { parse } from 'yaml';
 import { createLogger, startGateway as gatewayStarted } from '@breakdesk/gateway';
+import { agentCalls, agentClient, QUESTION } from '../agent-client.ts';
 import { agentsFileText, mountSecret } from '../agents-file.ts';
 import { startFakeClaude } from '../fake-claude.ts';
 import { Given, Then, When } from '../steps.ts';
@@ -138,30 +139,6 @@ Then('it refuses to start, saying: {text}', (world, problem) => {
   expect(world.gateway.refusal?.message).toContain(problem);
 });
 
-/** Anthropic's SDK as an agent sets it up: the gateway as its base URL, and its own token as the API key. */
-function agentClient(world: BreakdeskWorld, headers: Record<string, string>) {
-  return new Anthropic({
-    baseURL: world.requireGateway().url,
-    apiKey: world.gateway.agentToken,
-    defaultHeaders: headers,
-    // The SDK retries some errors by default; a scenario checks what one call does.
-    maxRetries: 0,
-  });
-}
-
-const QUESTION = {
-  model: 'claude-haiku-5-5',
-  max_tokens: 200,
-  messages: [{ role: 'user' as const, content: 'Why did 600 shares of the order never reach client accounts?' }],
-};
-
-/** Runs an agent's call, keeping Claude's answer or the error the agent's SDK reported. */
-async function agentCalls(world: BreakdeskWorld, call: () => Promise<Anthropic.Message>) {
-  world.gateway.agentsReply = await call().catch((err: unknown) =>
-    err instanceof Error ? err : new Error(String(err)),
-  );
-}
-
 When('an agent asks Claude a question for a case', (world) =>
   agentCalls(world, async () => {
     const { data, response } = await agentClient(world, { 'breakdesk-case': 'CASE-1' })
@@ -201,14 +178,7 @@ When("someone asks Claude a question with the agent's old token", (world) => {
 
 /** A call from Anthropic's SDK with the given token as its API key. */
 function callWithToken(world: BreakdeskWorld, token: string) {
-  return agentCalls(world, () =>
-    new Anthropic({
-      baseURL: world.requireGateway().url,
-      apiKey: token,
-      defaultHeaders: { 'breakdesk-case': 'CASE-1' },
-      maxRetries: 0,
-    }).messages.create(QUESTION),
-  );
+  return agentCalls(world, () => agentClient(world, { 'breakdesk-case': 'CASE-1' }, token).messages.create(QUESTION));
 }
 
 // The SDK won't send a call without a key, so these two are sent as plain HTTP requests, as anyone could.
