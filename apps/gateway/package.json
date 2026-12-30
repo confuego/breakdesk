@@ -17,6 +17,7 @@
     "better-result": "3.0.1",
     "chokidar": "6.0.1",
     "hono": "5.0.1",
+    "hono-rate-limiter": "0.5.5",
     "pino": "10.4.0",
     "yaml": "2.9.1"
   },

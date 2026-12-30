@@ -5,11 +5,23 @@ import { join } from 'node:path';
 import { stringify } from 'yaml';
 import type { BreakdeskWorld } from './world.ts';
 
-/** The agents file for the scenario's one agent, "an-agent", with its token's hash and the day it expires. */
+/**
+ * The agents file for the scenario's agent, "an-agent", with its token's hash and the day it expires, and
+ * "another-agent" if the scenario has one.
+ */
 export function agentsFileText(world: BreakdeskWorld): string {
-  const { agentToken, agentTokenExpires } = world.gateway;
-  const hash = createHash('sha256').update(agentToken).digest('hex');
-  return stringify({ agents: { 'an-agent': { hash, expires: agentTokenExpires } } });
+  const { agentToken, agentTokenExpires, anotherAgentToken } = world.gateway;
+  const agents: Record<string, { hash: string; expires: string }> = {
+    'an-agent': { hash: sha256(agentToken), expires: agentTokenExpires },
+  };
+  if (anotherAgentToken !== undefined) {
+    agents['another-agent'] = { hash: sha256(anotherAgentToken), expires: agentTokenExpires };
+  }
+  return stringify({ agents });
+}
+
+function sha256(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
 }
 
 /**

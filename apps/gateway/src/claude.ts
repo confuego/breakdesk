@@ -3,20 +3,22 @@
 //
 //   new Anthropic({ baseURL: gatewayUrl, apiKey: agentToken, defaultHeaders: { 'breakdesk-case': caseId } })
 //
-// Each call goes through four steps, in order, and stops at the first that refuses it:
+// Each call goes through five steps, in order, and stops at the first that refuses it:
 // 1. `checkToken`: the agent's token is one the gateway knows, and it hasn't expired;
-// 2. `checkCase`: the call names its case;
-// 3. `limitSize` and `checkPrice`: the call isn't too large, and the gateway can work out what it will cost
+// 2. `limitCalls`: the agent hasn't used up its calls for this minute;
+// 3. `checkCase`: the call names its case;
+// 4. `limitSize` and `checkPrice`: the call isn't too large, and the gateway can work out what it will cost
 //    (priced-call.ts);
-// 4. `passOn`: the call goes to Anthropic with the gateway's own API key, and Claude's answer comes back.
+// 5. `passOn`: the call goes to Anthropic with the gateway's own API key, and Claude's answer comes back.
 import { type } from 'arktype';
 import { Result } from 'better-result';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { defineMiddleware } from 'hono/handler';
 import { proxy } from 'hono/proxy';
+import { rateLimiter, type MemoryStore, type RateLimitInfo } from 'hono-rate-limiter';
 import type { Agent, Agents } from './agents.ts';
-import type { Models } from './budget.ts';
+import type { Budget } from './budget.ts';
 import type { Logger } from './log.ts';
 import { pricedCall } from './priced-call.ts';
 
@@ -31,7 +33,22 @@ type CallVariables = {
   caseId: string;
   /** The call to send to Claude, as JSON text, once `checkPrice` has checked it. Never sent back to the agent. */
   checkedCall: string;
+  /** How many calls the agent has made this minute, and when the count starts again. Set by `limitCalls`. */
+  rateLimit: RateLimitInfo;
 };
+
+/** The Hono environment of the route agents call Claude through. */
+export type CallEnv = { Variables: CallVariables };
+
+/** What `claudeRoutes` needs. */
+export type ClaudeRoutesOptions = Readonly<{
+  agents: Agents;
+  budget: Budget;
+  anthropic: Anthropic;
+  /** Where each agent's calls this minute are counted. The caller shuts it down when the gateway closes. */
+  callCounts: MemoryStore<CallEnv>;
+  log: Logger;
+}>;
 
 /** A case ID: letters, digits, dots, dashes and underscores, so it's safe to write in a log line. */
 const CASE = /^[A-Za-z0-9._-]{1,100}$/u;
@@ -70,7 +87,8 @@ const WARN_BEFORE = Temporal.Duration.from({ hours: 14 * 24 });
 const ClaudeErrorSchema = type({ error: { type: 'string', message: 'string' } });
 
 /** The route agents call Claude through. */
-export function claudeRoutes(agents: Agents, models: Models, anthropic: Anthropic, log: Logger) {
+export function claudeRoutes({ agents, budget, anthropic, callCounts, log }: ClaudeRoutesOptions) {
+  const { models, callsAMinutePerAgent } = budget;
   const checkToken = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
     const bearer = bearerToken(c.req.header('authorization'));
     const agent = agents.named(bearer ?? c.req.header('x-api-key'));
@@ -90,6 +108,41 @@ export function claudeRoutes(agents: Agents, models: Models, anthropic: Anthropi
     c.set('agent', agent);
     c.set('bearer', bearer !== undefined);
     return next();
+  });
+
+  // Counts each agent's calls in a minute, by its name, so one agent can't crowd out the others. It comes before the
+  // call is read, so a flood of calls costs the gateway little. Calls it refuses count too, until the minute is up.
+  const limitCalls = rateLimiter<CallEnv>({
+    windowMs: 60_000,
+    limit: callsAMinutePerAgent,
+    keyGenerator: (c) => c.var.agent.name,
+    store: callCounts,
+    // Its own headers would tell the agent how many calls it has left; the gateway passes back only Retry-After.
+    standardHeaders: false,
+    handler: (c) => {
+      const { resetTime, used } = c.var.rateLimit;
+      // Whole seconds, rounded up, so an agent that waits that long is never refused again for the same minute. The
+      // store always sets `resetTime`; a whole minute is the safe answer if it ever didn't.
+      const wait =
+        resetTime === undefined
+          ? 60
+          : Math.max(1, Math.ceil((resetTime.getTime() - Temporal.Now.instant().epochMilliseconds) / 1000));
+      // Only the first refusal in each minute is logged, so an agent sending calls in a loop can't flood the log.
+      if (used === callsAMinutePerAgent + 1) {
+        log.warn(
+          { 'breakdesk.agent.name': c.var.agent.name, 'breakdesk.agent.calls_a_minute': callsAMinutePerAgent },
+          'Refused a call: the agent has made all its calls for this minute. Its next ones this minute are refused without a log line',
+        );
+      }
+      c.header('retry-after', String(wait));
+      // The library's type says this returns nothing, so the refusal is set as the answer instead.
+      c.res = refuse(
+        c,
+        429,
+        'rate_limit_error',
+        `The agent may make ${callsAMinutePerAgent} calls a minute: try again in ${wait} seconds`,
+      );
+    },
   });
 
   const checkCase = defineMiddleware<{ Variables: CallVariables }>(async (c, next) => {
@@ -204,6 +257,7 @@ export function claudeRoutes(agents: Agents, models: Models, anthropic: Anthropi
   return new Hono<{ Variables: CallVariables }>().post(
     '/v1/messages',
     checkToken,
+    limitCalls,
     checkCase,
     limitSize,
     checkPrice,
@@ -212,6 +266,6 @@ export function claudeRoutes(agents: Agents, models: Models, anthropic: Anthropi
 }
 
 /** Refuses a call with an error in Anthropic's format, so the agent's SDK reports it like one of Claude's own. */
-function refuse(c: Context, status: 400 | 401 | 413 | 502, errorType: string, message: string) {
+function refuse(c: Context, status: 400 | 401 | 413 | 429 | 502, errorType: string, message: string) {
   return c.json({ type: 'error', error: { type: errorType, message } }, status);
 }
