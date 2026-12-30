@@ -21,7 +21,7 @@ const OLD_SHARED_LOG = 'pr-feedback.log';
  * by you. On a run's first line, and on the first line of each new day, it also deletes the old logs.
  *
  * A failure never stops the run. A line that can't be written is lost, and `problems` gets one warning a run; the next
- * line is still tried. A log that can't be deleted gets a warning too, and any others wait until deleting is next tried.
+ * line is still tried. Logs that can't be deleted get one warning too, and the others are still deleted.
  */
 export function dailyFile(folder: string, problems: Logger): DestinationStream {
   let lastDay: string | undefined;
@@ -48,17 +48,30 @@ export function dailyFile(folder: string, problems: Logger): DestinationStream {
  * that old. A log that another process deletes first is skipped.
  */
 function deleteOldLogs(folder: string, today: Temporal.PlainDate, problems: Logger): void {
-  const oldest = today.subtract({ days: KEEP_DAYS });
-  try {
-    for (const name of readdirSync(folder)) {
-      const path = join(folder, name);
-      const day = name === OLD_SHARED_LOG ? lastWritten(path) : DAY_LOG.exec(name)?.[1];
-      // Dates written as year-month-day sort in the order of time, so they can be compared as text.
-      if (day !== undefined && day < oldest.toString()) rmSync(path, { force: true });
+  const oldest = today.subtract({ days: KEEP_DAYS }).toString();
+  const failures: unknown[] = [];
+  const attempt = (step: () => void) => {
+    try {
+      step();
+    } catch (err) {
+      failures.push(err);
     }
-  } catch (err) {
-    problems.warn({ err }, `Couldn't delete the old log files, so they're still there: ${text(err)}`);
-  }
+  };
+  attempt(() => {
+    for (const name of readdirSync(folder)) {
+      // Each file is tried on its own, so the others are still deleted when one can't be.
+      attempt(() => {
+        const path = join(folder, name);
+        const day = name === OLD_SHARED_LOG ? lastWritten(path) : DAY_LOG.exec(name)?.[1];
+        // Dates written as year-month-day sort in the order of time, so they can be compared as text.
+        if (day !== undefined && day < oldest) rmSync(path, { force: true });
+      });
+    }
+  });
+  const [err] = failures;
+  if (err === undefined) return;
+  // One warning for all of them, with the first one's reason, so a full folder can't fill the terminal.
+  problems.warn({ err, failures: failures.length }, `Couldn't delete some old log files: ${text(err)}`);
 }
 
 /** The day a file was last written, such as `2026-12-30`, or undefined if it's gone. */

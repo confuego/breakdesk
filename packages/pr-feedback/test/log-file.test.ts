@@ -102,12 +102,21 @@ describe('the shared log', () => {
     await chmod(folder, 0o500);
     try {
       const { stderr } = await pr('git', 'status');
-      expect(stderr.match(/warning: Couldn't delete the old log files, so they're still there: EACCES/gu)).toHaveLength(
-        1,
-      );
+      expect(stderr.match(/warning: Couldn't delete some old log files: EACCES/gu)).toHaveLength(1);
     } finally {
       await chmod(folder, 0o700);
     }
     expect(await readFile(sharedLog(), 'utf8')).toContain('Running git status');
+  });
+
+  test("when some old logs can't be deleted, the others still are, and there's one warning", async () => {
+    // Folders with a log's name, which come before and after the real log in the list.
+    const folders = [sharedLog(30), sharedLog(16)];
+    await Promise.all(folders.map((path) => mkdir(path, { recursive: true })));
+    await write(sharedLog(20));
+    const { stderr, exitCode } = await pr('git', 'status');
+    expect(exitCode).toBe(0);
+    expect(stderr.match(/warning: Couldn't delete some old log files/gu)).toHaveLength(1);
+    expect(await logs()).toEqual([...folders, sharedLog()].map((path) => basename(path)).toSorted());
   });
 });

@@ -31,8 +31,8 @@ export function isLive(page: LogPage): boolean {
 }
 
 /**
- * Page 1 as the log is now, from the newest day's file. It's `page` itself when nothing was added, so nothing is read or
- * drawn again.
+ * Page 1 as the log is now, from the day's file that was last written. It's `page` itself when nothing was added, so
+ * nothing is read or drawn again.
  */
 export async function newest($: EngineInterface, page: LogPage): Promise<LogPage> {
   try {
@@ -81,18 +81,17 @@ function problemWith(err: unknown): string {
 }
 
 /**
- * The newest day's log, such as `pr-feedback.2026-12-30.log`, in the folder where pr-feedback writes them
- * (packages/pr-feedback/src/log-file.ts). Null when the folder has none.
+ * The day's log that was last written, such as `pr-feedback.2026-12-30.log`, in the folder where pr-feedback writes them
+ * (packages/pr-feedback/src/log-file.ts). Null when the folder has none. The latest date in a name can be wrong: if the
+ * computer's clock was once ahead, that file has a later date, but nothing writes to it any more.
  */
 async function newestLog($: EngineInterface): Promise<string | null> {
   const state = (await $.env.get('XDG_STATE_HOME')) ?? `${(await $.env.get('HOME')) ?? '~'}/.local/state`;
-  const names = (await $.fs.list(`${state}/pr-feedback`)).map(({ name }) => name);
-  // The date is written year first, so the newest day's name sorts last.
-  const newest = names
-    .filter((name) => /^pr-feedback\.\d{4}-\d\d-\d\d\.log$/.test(name))
-    .toSorted()
+  const newest = (await $.fs.list(`${state}/pr-feedback`))
+    .filter(({ kind, name }) => kind === 'file' && /^pr-feedback\.\d{4}-\d\d-\d\d\.log$/.test(name))
+    .toSorted((a, b) => a.mtimeMs - b.mtimeMs)
     .at(-1);
-  return newest === undefined ? null : `${state}/pr-feedback/${newest}`;
+  return newest === undefined ? null : `${state}/pr-feedback/${newest.name}`;
 }
 
 /** The whole lines of the log that end at or before the byte `end`, oldest first. None when there's no log. */

@@ -232,6 +232,36 @@ test('when the watcher ends without saying why, the question says where its log 
   ]);
 });
 
+test("a problem with the watcher's log file is shown in a toast, and its other steps aren't", async ($, on) => {
+  const toasts: string[] = [];
+  const asked = new Promise<void>((resolve) => {
+    on('command.register', () => ({ value: { command: 'pr-watch' } }));
+    on('session.start', (_, e) => ({ cwd: e.cwd }));
+    on('ui.toast', (_, e) => (toasts.push(e.text ?? ''), { value: undefined }));
+    on('process.run', () => ({ value: { exitCode: 0, stdout: NOTHING_REMOVED, stderr: '' } }));
+    on('process.spawn', async function* (_$, _e, _next) {
+      yield { stream: 'stderr', text: "pr-feedback: Fetching from origin\npr-feedback: warning: Couldn't wri" };
+      yield { stream: 'stderr', text: 'te to the log file, so it misses lines: a \u001B[31mfull disk\n' };
+      yield { stream: 'stderr', text: "pr-feedback: warning: Couldn't delete some old log files: EACCES\n" };
+      yield { stream: 'stderr', text: 'pr-feedback: warning: No answer from GitHub\n' };
+      return { value: { code: 1, signal: null } };
+    });
+    on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+      resolve();
+      return { result: { questions: e.questions, answers: { [e.questions[0]?.question ?? '']: 'Stop watching' } } };
+    });
+  });
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await asked;
+
+  expect(toasts).toEqual([
+    "Couldn't write to the log file, so it misses lines: a [31mfull disk",
+    "Couldn't delete some old log files: EACCES",
+  ]);
+});
+
 test('when the watcher fails, "Try again" starts it again', async ($, on) => {
   let watches = 0;
   let releaseSecond: () => void = () => undefined;

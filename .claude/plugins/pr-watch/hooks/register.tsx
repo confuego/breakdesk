@@ -15,7 +15,7 @@ import type { EngineInterface, Register } from 'claude-code';
 import { printable } from './log';
 import { closePanel, isPanelOpen, registerPanel, togglePanel } from './panel';
 import { note, readStatus, show, timeOfDay } from './state';
-import { isChecked, isCleaned, parsed, reported, type Checked, type Ended } from './watcher-output';
+import { isChecked, isCleaned, logProblem, parsed, reported, type Checked, type Ended } from './watcher-output';
 
 /** How the plugin runs pr-feedback. `pnpm exec` passes on only what pr-feedback prints; a pnpm script adds its own lines. */
 const PR_FEEDBACK = ['pnpm', 'exec', 'pr-feedback'];
@@ -238,11 +238,18 @@ async function watchOnce($: EngineInterface, run: Watching): Promise<Ended> {
   await show($, { kind: 'working', doing: 'checking GitHub' });
   // With `--progress` the watcher prints one JSON value a line, and a line can arrive in pieces. `rest` is the line
   // still arriving, and `last` the newest whole one, which ends up being what it found or why it failed.
+  // `stderrRest` is the same for stderr.
   let rest = '';
+  let stderrRest = '';
   let last: unknown;
   for await (const { stream, text } of child) {
-    // Its steps, on stderr, are in its log.
-    if (stream !== 'stdout') continue;
+    if (stream !== 'stdout') {
+      // Its steps are in its log, so only a problem with the log itself needs showing.
+      const lines = (stderrRest + text).split('\n');
+      stderrRest = lines.pop() ?? '';
+      for (const problem of lines.map(logProblem)) if (problem !== undefined) $.ui.toast(printable(problem));
+      continue;
+    }
     const lines = (rest + text).split('\n');
     rest = lines.pop() ?? '';
     for (const line of lines) {

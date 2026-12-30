@@ -29,11 +29,13 @@ const DAY = 'pr-feedback.2026-12-18.log';
 
 /**
  * Stands for Claude Code, with a watcher that never finishes cleaning up, and one day's log holding `text`. `log.files` has
- * each file in pr-feedback's folder by its name; with `text` null there's no folder.
+ * each file in pr-feedback's folder by its name; with `text` null there's no folder. A file counts as written later than
+ * those before it in `log.files`, unless `log.written` gives its time.
  */
 function fakes(on: On, text: string | null, env: Record<string, string> = { HOME: '/home/analyst' }) {
   const log = {
     files: { [DAY]: text ?? '' } as Record<string, string>,
+    written: {} as Record<string, number>,
     reads: [] as { path: string; length: number | undefined }[],
     isOpen: true,
   };
@@ -53,11 +55,11 @@ function fakes(on: On, text: string | null, env: Record<string, string> = { HOME
     text === null
       ? { deny: 'no such file' }
       : {
-          value: Object.keys(log.files).map((name) => ({
+          value: Object.keys(log.files).map((name, place) => ({
             name,
             kind: 'file' as const,
             size: contents(name).length,
-            mtimeMs: 0,
+            mtimeMs: log.written[name] ?? place,
             isLink: false,
           })),
         },
@@ -170,6 +172,19 @@ test("once a new day's log starts, page 1 follows it, and an older page stays in
   expect(await text()).toBe(`StatusPRsLog${TIME}  b1Newerpage 2`);
   await panel.press({ key: 'newer' });
   expect(await text()).toBe(`StatusPRsLog${TIME}  c1page 1, live`);
+});
+
+test('page 1 shows the file last written, even when another has a later date in its name', async ($, on) => {
+  const { clock, log } = fakes(on, line('now'));
+  // Written while the computer's clock was a year ahead, then put right.
+  log.files['pr-feedback.2027-12-18.log'] = line('clock ahead');
+  log.written = { [DAY]: 2, 'pr-feedback.2027-12-18.log': 1 };
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true });
+  await $.command.run({ command: 'pr-watch', args: '' });
+  await clock.settle();
+  const panel = await $.ui.mount(PANEL);
+  await panel.press({ key: 'log' });
+  expect((await panel.find({ type: 'Box' }))?.text).toBe(`StatusPRsLog${TIME}  nowpage 1, live`);
 });
 
 test('before pr-feedback has written a log, the Log tab says there is nothing in it', async ($, on) => {
