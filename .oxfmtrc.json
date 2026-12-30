@@ -9,6 +9,7 @@
     "study/**",
     "python/**",
     "**/CHANGELOG.md",
-    "packages/oms-data/src/tables.generated.ts"
+    "packages/oms-data/src/tables.generated.ts",
+    "packages/gateway-data/src/tables.generated.ts"
   ]
 }
