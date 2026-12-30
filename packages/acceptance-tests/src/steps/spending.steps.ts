@@ -122,6 +122,16 @@ Then('saving a call with a negative cost is refused', async (world) => {
   await expect(world.requireGatewayData().requests.start(callUpTo(-1))).rejects.toThrow(/cost_micros_check/u);
 });
 
+// A number holds whole numbers exactly up to 2^53, about $9 billion in millionths of a dollar. Each call here fits, but
+// their total doesn't, so reading it must fail instead of rounding it.
+Then('adding up calls that together could cost over $9 billion fails', async (world) => {
+  const requests = world.requireGatewayData().requests;
+  const half = 2 ** 52 + 1;
+  await requests.start(callUpTo(half));
+  await requests.start(callUpTo(half));
+  await expect(requests.spendingAt(Temporal.Now.instant())).rejects.toThrow(/too large for a JavaScript number/u);
+});
+
 // OVERRIDING SYSTEM VALUE is how SQL sets an ID that Postgres would otherwise generate.
 Then('saving a call with an ID of its own choosing is refused', async (world) => {
   const insert = `
@@ -179,6 +189,12 @@ Then('it can read nothing about a call except its ID, status, cost and time', as
   expect(readable).toEqual([]);
 });
 
+Then('reading a whole call back is refused', async (world) => {
+  const requests = world.requireGatewayData().requests;
+  const requestId = await requests.start(callUpTo(100_000));
+  await expect(requests.byId(requestId)).rejects.toThrow(PERMISSION_DENIED);
+});
+
 Then('looking up the allocations for the order is refused', async (world) => {
   await expect(world.requireOms().allocations.summaryFor(world.requireOrderId())).rejects.toThrow(PERMISSION_DENIED);
 });
@@ -191,4 +207,33 @@ Then('looking up what has been spent is refused', async (world) => {
 
 Then('saving what a call cost is refused', async (world) => {
   await expect(world.requireGatewayData().requests.start(callUpTo(100_000))).rejects.toThrow(PERMISSION_DENIED);
+});
+
+Then('a saved and finished request reads back with the same values, as the same types', async (world) => {
+  // Text, bigints, an enum and a moment with microseconds. toStrictEqual tells the number 1000 from the text '1000'.
+  const requests = world.requireGatewayData().requests;
+  const requestedAt = Temporal.Instant.from('2027-02-20T09:00:00.123456Z');
+  const requestId = await requests.start({ ...callUpTo(400_000), requested_at: requestedAt });
+  await requests.end(requestId, finishedAt(250_000));
+
+  const saved = await requests.byId(requestId);
+  if (saved === null) throw new Error('The saved request was not found');
+  const { requested_at: savedAt, ...rest } = saved;
+  expect(rest).toStrictEqual({
+    request_id: requestId,
+    agent: 'investigator',
+    case_id: 'CASE-1',
+    model: 'claude-haiku-5-5',
+    status: 'finished',
+    claude_request_id: 'req_synthetic',
+    input_tokens: 1000,
+    cache_write_5m_tokens: 0,
+    cache_write_1h_tokens: 0,
+    cache_read_tokens: 0,
+    output_tokens: 100,
+    cost_micros: 250_000,
+  });
+  expect(savedAt).toBeInstanceOf(Temporal.Instant);
+  expect(savedAt.equals(requestedAt)).toBe(true);
+  expect(await requests.byId(0)).toBeNull();
 });
