@@ -16,6 +16,7 @@ Feature: Each agent may make only so many calls a minute
     When the agent asks Claude 3 questions for a case
     Then the agent is refused with status 429: The agent may make 2 calls a minute: try again in 60 seconds
     And the agent is told to wait 60 seconds
+    And the agent's first 2 questions get Claude's answer, and its 3rd is refused
     And Claude was called 2 times
     And the gateway logs a warning: Refused a call: the agent has made all its calls for this minute
 
@@ -37,6 +38,7 @@ Feature: Each agent may make only so many calls a minute
     When 1 minute passes
     And the agent asks Claude 1 question for a case
     Then the agent gets Claude's answer
+    And the agent's first 2 questions get Claude's answer, and its 3rd is refused
 
   Scenario: Another agent's calls aren't held up by the first agent's
     Given there is another agent
@@ -44,6 +46,7 @@ Feature: Each agent may make only so many calls a minute
     And the agent asks Claude 3 questions for a case
     When the other agent asks Claude a question for a case
     Then the other agent gets Claude's answer
+    And the first agent's first 2 questions get Claude's answer, and its 3rd is refused
 
   # A Scenario Outline is a scenario run once for each row of its Examples table, with <calls> and <problem> replaced
   # by that row's values.

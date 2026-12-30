@@ -20,12 +20,31 @@ Given('there is another agent', (world) => {
   world.gateway.anotherAgentToken = randomBytes(32).toString('base64url');
 });
 
-// Each call is made after the one before has its answer. The agent's reply is the last call's.
+// Each call is made after the one before has its answer. The agent's reply is the last call's, and every reply is
+// kept in order, so a later step can check each one.
 When('the agent asks Claude {int} question(s) for a case', async (world, count) => {
   for (let call = 0; call < count; call++) {
     await agentCalls(world, () => agentClient(world, { 'breakdesk-case': 'CASE-1' }).messages.create(QUESTION));
+    const reply = world.gateway.agentsReply;
+    if (reply !== undefined) world.gateway.agentsReplies.push(reply);
   }
 });
+
+Then(
+  "the (first )agent's first {int} questions get Claude's answer, and its {int}rd is refused",
+  (world, answered, refused) => {
+    const replies = world.gateway.agentsReplies;
+    if (refused !== answered + 1) throw new Error(`The question after the first ${answered} is number ${answered + 1}`);
+    for (const reply of replies.slice(0, answered)) {
+      if (reply instanceof Error)
+        throw new TypeError(`One of the first ${answered} questions was refused: ${reply.message}`);
+      expect(reply.content).toEqual([{ type: 'text', text: world.requireClaude().text }]);
+    }
+    const next = replies[answered];
+    if (!(next instanceof APIError)) throw new TypeError(`Question ${refused} wasn't refused: ${JSON.stringify(next)}`);
+    expect(next.status).toBe(429);
+  },
+);
 
 When('the other agent asks Claude a question for a case', (world) => {
   const token = world.gateway.anotherAgentToken;

@@ -71,6 +71,8 @@ type ScenarioGateway = {
   agentsReply: { readonly content: readonly unknown[] } | Error | undefined;
   /** The headers of the agent's last answer, when the step kept them. */
   agentsReplyHeaders: Headers | undefined;
+  /** What the agent got back from each of its questions, in order, when a step asks several. */
+  agentsReplies: Array<{ readonly content: readonly unknown[] } | Error>;
   /** Its log lines, as JSON text. */
   readonly log: string[];
   /** A folder for this scenario's files (the budget and agents files). The @gateway hook deletes it. */
@@ -115,6 +117,7 @@ export class BreakdeskWorld extends QuickPickleWorld {
     agentsCall: undefined,
     agentsReply: undefined,
     agentsReplyHeaders: undefined,
+    agentsReplies: [],
     log: [],
     tempDir: undefined,
   };
