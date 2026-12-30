@@ -82,6 +82,14 @@ function isFailure(printed: unknown): printed is Failure {
   return typeof error.message === 'string' && (!has(error, 'fix') || typeof error.fix === 'string');
 }
 
+/**
+ * The warning in a line of pr-feedback's stderr, if it's about the log file itself, such as "Couldn't write to the log
+ * file, so it misses lines: …" (packages/pr-feedback/src/log-file.ts). Every other step is in the log; these aren't.
+ */
+export function logProblem(line: string): string | undefined {
+  return /^pr-feedback: warning: (Couldn't (?:write to the log file|delete some old log files).*)$/.exec(line)?.[1];
+}
+
 /** Whether `value` is an object with a field called `name`. */
 function has<Name extends string>(value: unknown, name: Name): value is Record<Name, unknown> {
   return typeof value === 'object' && value !== null && name in value;

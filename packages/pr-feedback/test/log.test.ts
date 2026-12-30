@@ -4,13 +4,12 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type } from 'arktype';
 import { describe, expect, test, vi } from 'vitest';
-import { botToken, dir, pr, repo, stateFile } from './harness.ts';
+import { botToken, dir, pr, repo, sharedLog, stateFile } from './harness.ts';
 
 const workingAs = `pr-feedback: Working on ${repo} as example-bot[bot]\n`;
 
 /** A log file's path: the shared one, or one pull request's, e.g. `example-owner/example-repo/pr-27.log`. */
 const logAt = stateFile;
-const sharedLog = () => logAt('pr-feedback.log');
 
 /** One line of a log file, as pino writes it. */
 const LogLineSchema = type('string.json.parse').to({ level: 'number', msg: 'string', time: 'string' });

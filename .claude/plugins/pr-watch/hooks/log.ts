@@ -23,29 +23,35 @@ const LEVELS = [
 ] as const satisfies { from: number; level: LogLine['level'] }[];
 
 /** The page with the newest lines. */
-export const NEWEST: LogPage = { newerEnds: [], end: 0, lines: [], problem: null };
+export const NEWEST: LogPage = { path: null, newerEnds: [], end: 0, lines: [], problem: null };
 
 /** Whether `page` is the one that follows the log as it grows. */
 export function isLive(page: LogPage): boolean {
   return page.newerEnds.length === 0;
 }
 
-/** Page 1 as the log is now. It's `page` itself when nothing was added, so nothing is read or drawn again. */
+/**
+ * Page 1 as the log is now, from the day's file that was last written. It's `page` itself when nothing was added, so
+ * nothing is read or drawn again.
+ */
 export async function newest($: EngineInterface, page: LogPage): Promise<LogPage> {
   try {
-    const path = await logPath($);
-    const { size } = await $.fs.stat(path);
-    if (isLive(page) && page.problem === null && size === page.end) return page;
-    return { newerEnds: [], end: size, lines: await linesBefore($, path, size), problem: null };
+    const path = await newestLog($);
+    const size = path === null ? 0 : (await $.fs.stat(path)).size;
+    if (isLive(page) && page.problem === null && path === page.path && size === page.end) return page;
+    return { path, newerEnds: [], end: size, lines: await linesBefore($, path, size), problem: null };
   } catch (err) {
     return { ...NEWEST, problem: problemWith(err) };
   }
 }
 
-/** The page of lines just before the byte `end`, which is where the first line shown on `page` starts. */
+/**
+ * The page of lines just before the byte `end`, which is where the first line shown on `page` starts. It's from the same
+ * day's file as `page`, also once a new day's has started.
+ */
 export async function older($: EngineInterface, page: LogPage, end: number): Promise<LogPage> {
   const newerEnds = [...page.newerEnds, page.end];
-  return pageEndingAt($, end, newerEnds);
+  return pageEndingAt($, page.path, end, newerEnds);
 }
 
 /** The page after `page`, towards the newest lines. */
@@ -54,14 +60,19 @@ export async function newer($: EngineInterface, page: LogPage): Promise<LogPage>
   const end = page.newerEnds.at(-1);
   // Page 1 starts from the end of the log as it is now, not as it was when the person left it.
   if (end === undefined || newerEnds.length === 0) return newest($, NEWEST);
-  return pageEndingAt($, end, newerEnds);
+  return pageEndingAt($, page.path, end, newerEnds);
 }
 
-async function pageEndingAt($: EngineInterface, end: number, newerEnds: number[]): Promise<LogPage> {
+async function pageEndingAt(
+  $: EngineInterface,
+  path: string | null,
+  end: number,
+  newerEnds: number[],
+): Promise<LogPage> {
   try {
-    return { newerEnds, end, lines: await linesBefore($, await logPath($), end), problem: null };
+    return { path, newerEnds, end, lines: await linesBefore($, path, end), problem: null };
   } catch (err) {
-    return { newerEnds, end, lines: [], problem: problemWith(err) };
+    return { path, newerEnds, end, lines: [], problem: problemWith(err) };
   }
 }
 
@@ -69,14 +80,23 @@ function problemWith(err: unknown): string {
   return printable(`Can't read the log: ${err instanceof Error ? err.message : String(err)}`);
 }
 
-/** Where the log is: the same place pr-feedback writes it (packages/pr-feedback/src/log.ts). */
-async function logPath($: EngineInterface): Promise<string> {
+/**
+ * The day's log that was last written, such as `pr-feedback.2026-12-30.log`, in the folder where pr-feedback writes them
+ * (packages/pr-feedback/src/log-file.ts). Null when the folder has none. The latest date in a name can be wrong: if the
+ * computer's clock was once ahead, that file has a later date, but nothing writes to it any more.
+ */
+async function newestLog($: EngineInterface): Promise<string | null> {
   const state = (await $.env.get('XDG_STATE_HOME')) ?? `${(await $.env.get('HOME')) ?? '~'}/.local/state`;
-  return `${state}/pr-feedback/pr-feedback.log`;
+  const newest = (await $.fs.list(`${state}/pr-feedback`))
+    .filter(({ kind, name }) => kind === 'file' && /^pr-feedback\.\d{4}-\d\d-\d\d\.log$/.test(name))
+    .toSorted((a, b) => a.mtimeMs - b.mtimeMs)
+    .at(-1);
+  return newest === undefined ? null : `${state}/pr-feedback/${newest.name}`;
 }
 
-/** The whole lines of the log that end at or before the byte `end`, oldest first. */
-async function linesBefore($: EngineInterface, path: string, end: number): Promise<LogLine[]> {
+/** The whole lines of the log that end at or before the byte `end`, oldest first. None when there's no log. */
+async function linesBefore($: EngineInterface, path: string | null, end: number): Promise<LogLine[]> {
+  if (path === null) return [];
   const from = Math.max(0, end - READ_BYTES);
   const text = await $.fs.read(path, { offset: from, length: end - from });
   const pieces = text.split('\n');
